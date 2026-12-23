@@ -105,9 +105,8 @@ famille.
   direct, racine mono) OU prédicat participant via `eventId` (`?~`) ; le
   `create` évalue la clause team sur `@request.body.teamId` (le record
   n'existe pas encore).
-  **Contenu** : `content` est limité à **10 000 points de code** (runes) — le
-  schéma par défaut le laisse à `max: 0`, que PocketBase 0.41 interprète comme
-  le défaut de 5 000. Le client
+  **Contenu** : `content` est limité à **10 000 points de code** (runes) —
+  le snapshot porte `max: 10000` sur le champ `teamdocs.content`. Le client
   applique la même limite (`TEAMDOC_CONTENT_MAX_LENGTH` dans
   `$lib/utils/teamdocs.ts`) et compte en points de code, car `String.length`
   compte les unités UTF-16 (un emoji vaut 2) là où le serveur en compte 1.
@@ -253,9 +252,14 @@ peuplée, les équipes restent sans owner jusqu'au rejeu du pipeline — la
 reprise est un rejeu, pas un backfill. Les champs `createdBy` et `roles` sont
 supprimés du schéma (la down migration les recrée vides, sans données).
 
-`isPublic` reste **dormant** : le champ est éditable en UI (`CreateTeamModal`)
-mais aucune règle ne l'utilise — une équipe « publique » n'est visible que de
-ses membres.
+`isPublic` reste **dormant** : aucune règle ne l'utilise et aucune UI ni store
+ne l'écrit (`CreateTeamModal`, `TeamDetailModal.saveSettings`,
+`TeamsStore.createTeam/updateTeam` n'écrivent que `name`/`description`/`city`,
+figé par les tests `native-teams-store-owners.test.ts`,
+`CreateTeamModal.test.ts`, `TeamDetailModal.test.ts`) — une équipe « publique »
+reste visible de ses seuls membres. La publication publique d'une équipe est
+portée par la collection dédiée `team_pages` (spécification :
+[equipes-publiques.md](equipes-publiques.md)) ; `isPublic` n'est pas réutilisé.
 
 ## Collection `materiel_loan` — traçabilité des acteurs
 
@@ -513,11 +517,12 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
    (`filterRecipesForViewer`). À l'inverse `recipe_reviews` protège les avis
    des brouillons (`recipe.draft != true`). Le masquage côté client n'est pas
    une règle d'accès.
-4. **`teams.isPublic`** : le champ existe et est éditable en UI
-   (`CreateTeamModal`), mais **aucune règle ne l'utilise** — une team
-   « publique » n'est visible que de ses membres. Le champ promet ce que
-   les règles ne tiennent pas. Voir § Collection `teams` — autorité
-   `owners`.
+4. **`teams.isPublic`** : le champ existe en base, mais **aucune règle ne
+   l'utilise et aucune UI ne l'écrit** — une team « publique » reste
+   visible de ses seuls membres. Le champ est laissé dormant ; la
+   publication publique d'une équipe passe par `team_pages` (voir
+   [equipes-publiques.md](equipes-publiques.md)). Voir § Collection
+   `teams` — autorité `owners`.
 5. **Soft-delete unifié** : `deleted: bool` sur `materiel` et
    `purchases` survit comme flag serveur, mais le client ne l'utilise plus
    pour masquer des rows. Les suppressions sont des hard deletes ; les

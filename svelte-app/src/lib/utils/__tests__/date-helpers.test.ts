@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   addCalendarDays,
   extractDate,
+  formatDateDayMonthShort,
   formatDateRange,
   formatDateRelativeShort,
   toInputDate,
@@ -94,6 +95,38 @@ describe("formatDateRelativeShort", () => {
     expect(formatDateRelativeShort(null, NOW)).toBe("");
     expect(formatDateRelativeShort(undefined, NOW)).toBe("");
     expect(formatDateRelativeShort("pas-une-date", NOW)).toBe("");
+  });
+});
+
+describe("formatDateDayMonthShort", () => {
+  it("rend une date PocketBase à espace comme sa forme ISO T", () => {
+    const expected = new Date("2026-12-24T12:00:00.000Z").toLocaleDateString(
+      "fr-FR",
+      { day: "numeric", month: "short" },
+    );
+    expect(formatDateDayMonthShort("2026-12-24 12:00:00.000Z")).toBe(expected);
+    expect(formatDateDayMonthShort("2026-12-24T12:00:00.000Z")).toBe(expected);
+  });
+
+  it("ajoute l'heure locale sur deux chiffres avec withTime", () => {
+    const expected = new Date("2026-12-24T12:00:00.000Z").toLocaleDateString(
+      "fr-FR",
+      { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" },
+    );
+    const withTime = formatDateDayMonthShort("2026-12-24 12:00:00.000Z", {
+      withTime: true,
+    });
+    expect(withTime).toBe(expected);
+    expect(withTime).toContain(":");
+    expect(formatDateDayMonthShort("2026-12-24 12:00:00.000Z")).not.toContain(
+      ":",
+    );
+  });
+
+  it("rend une chaîne vide pour une valeur vide ou invalide", () => {
+    expect(formatDateDayMonthShort(null)).toBe("");
+    expect(formatDateDayMonthShort("")).toBe("");
+    expect(formatDateDayMonthShort("pas-une-date")).toBe("");
   });
 });
 

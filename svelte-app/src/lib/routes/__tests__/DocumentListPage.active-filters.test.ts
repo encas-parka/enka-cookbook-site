@@ -123,6 +123,24 @@ describe("DocumentListPage — chip de filtres actifs", () => {
     expect(tagCheckbox(target, "recette").checked).toBe(false);
   });
 
+  it("la recherche sans accent trouve un document dont le contenu est accentué", async () => {
+    const target = await mountPage();
+    expect(target.textContent).toContain("Compte-rendu");
+
+    const search = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Rechercher dans les documents"]',
+    )!;
+    setInputValue(search, "reunion");
+    flushSync();
+    await waitForTick(2);
+    flushSync();
+
+    expect(target.textContent).toContain("Compte-rendu");
+    expect(target.textContent).not.toContain(
+      "Aucun document ne correspond aux critères",
+    );
+  });
+
   it("une recherche active masque le chip, le retour sous le seuil le restaure", async () => {
     const target = await mountPage();
     tagCheckbox(target, "recette").click();

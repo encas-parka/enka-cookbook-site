@@ -80,7 +80,7 @@ export function extractTime(
 export function DayMonthMoment(date: string | null, noDay = false): string {
   if (!date) return "";
   const dayMonth = noDay
-    ? formatDateMinimal(date)
+    ? formatDateDayMonthShort(date)
     : formatDateWdDayMonthShort(date);
 
   const moment = extractTime(date);
@@ -160,13 +160,23 @@ export function formatDateRelativeShort(
 }
 
 /**
- * Formate une date pour l'affichage (français) - jour et mois court
+ * Formate une date pour l'affichage (français) - jour et mois court, en heure
+ * locale. Accepte le format PocketBase (`YYYY-MM-DD HH:mm:ss.SSSZ`, séparateur
+ * espace) et l'ISO `T` ; une chaîne vide ou invalide rend `""`.
+ * `withTime` ajoute l'heure locale sur deux chiffres.
  */
-export function formatDateDayMonthShort(dateStr: string | null): string {
+export function formatDateDayMonthShort(
+  dateStr: string | null,
+  options?: { withTime?: boolean },
+): string {
   if (!dateStr) return "";
-  return new Date(dateStr).toLocaleDateString("fr-FR", {
+  const iso = dateStr.includes("T") ? dateStr : dateStr.replace(" ", "T");
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("fr-FR", {
     day: "numeric",
     month: "short",
+    ...(options?.withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
   });
 }
 
@@ -245,14 +255,6 @@ export function formatDateWdDayMonthShort(dateStr: string | null): string {
   if (!dateStr) return "";
   return new Date(dateStr).toLocaleDateString("fr-FR", {
     weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-}
-
-export function formatDateMinimal(dateStr: string | null): string {
-  if (!dateStr) return "";
-  return new Date(dateStr).toLocaleDateString("fr-FR", {
     day: "numeric",
     month: "short",
   });

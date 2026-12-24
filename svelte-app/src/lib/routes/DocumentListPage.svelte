@@ -5,6 +5,7 @@
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { navigate } from "$lib/router";
+  import { normalizeText } from "$lib/utils/normalize-text";
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
@@ -76,23 +77,13 @@
   const filteredDocs = $derived.by(() => {
     // Si recherche active (>= 2 chars), ignorer les autres filtres
     if (searchQuery.length >= 2) {
-      const normalized = searchQuery
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "");
+      const normalized = normalizeText(searchQuery);
 
       return allDocs.filter((doc) => {
-        const titleMatch = (doc.title ?? "")
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/\p{Diacritic}/gu, "")
-          .includes(normalized);
-
-        const contentMatch = doc.content
-          ?.toLowerCase()
-          .normalize("NFD")
-          .replace(/\p{Diacritic}/gu, "")
-          .includes(normalized);
+        const titleMatch = normalizeText(doc.title ?? "").includes(normalized);
+        const contentMatch = normalizeText(doc.content ?? "").includes(
+          normalized,
+        );
 
         return titleMatch || contentMatch;
       });

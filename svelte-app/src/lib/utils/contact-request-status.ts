@@ -5,6 +5,7 @@
  */
 
 import type { ContactRequestStatus } from "$lib/services/pb-contact-requests";
+import { formatDateDayMonthShort } from "$lib/utils/date-helpers";
 
 const STATUS_LABELS: Record<ContactRequestStatus, string> = {
   new: "Nouvelle",
@@ -30,19 +31,11 @@ export function contactRequestStatusBadgeClass(status: string): string {
 
 /**
  * Formate une date PocketBase (`YYYY-MM-DD HH:mm:ss.SSSZ`) ou ISO en français.
- * La conversion se fait en heure locale ; une chaîne invalide rend `""`.
+ * Délègue à `formatDateDayMonthShort` (heure locale, `""` si invalide).
  */
 export function formatContactRequestDate(
   value: string | null | undefined,
   withTime = false,
 ): string {
-  if (!value) return "";
-  const iso = value.includes("T") ? value : value.replace(" ", "T");
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("fr-FR", {
-    day: "numeric",
-    month: "short",
-    ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-  });
+  return formatDateDayMonthShort(value ?? null, { withTime });
 }

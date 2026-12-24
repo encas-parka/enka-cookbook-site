@@ -15,6 +15,7 @@
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { online } from "svelte/reactivity/window";
   import { formatDateRange } from "$lib/utils/date-helpers";
+  import { normalizeText } from "$lib/utils/normalize-text";
 
   import { route } from "$lib/router";
 
@@ -42,21 +43,12 @@
   // Filtrage par recherche
   const filteredDocs = $derived.by(() => {
     if (searchQuery.length >= 2) {
-      const normalized = searchQuery
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/\p{Diacritic}/gu, "");
+      const normalized = normalizeText(searchQuery);
       return allDocs.filter((doc) => {
-        const titleMatch = (doc.title ?? "")
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/\p{Diacritic}/gu, "")
-          .includes(normalized);
-        const contentMatch = doc.content
-          ?.toLowerCase()
-          .normalize("NFD")
-          .replace(/\p{Diacritic}/gu, "")
-          .includes(normalized);
+        const titleMatch = normalizeText(doc.title ?? "").includes(normalized);
+        const contentMatch = normalizeText(doc.content ?? "").includes(
+          normalized,
+        );
         return titleMatch || contentMatch;
       });
     }

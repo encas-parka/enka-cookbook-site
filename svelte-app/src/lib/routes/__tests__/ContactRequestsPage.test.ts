@@ -241,6 +241,42 @@ describe("ContactRequestsPage — liste et pagination", () => {
     );
   });
 
+  it("la recherche ignore les diacritiques (sans accent trouve un message accentué)", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord(0, {
+        id: "req-ete",
+        senderName: "Alice",
+        message: "Été à Noël : menu de fête ?",
+      }),
+      requestRecord(1, {
+        id: "req-autre",
+        senderName: "Bertrand",
+        message: "Bonjour, pouvez-vous cuisiner samedi ?",
+      }),
+    ]);
+
+    const target = mountSvelte(ContactRequestsPage);
+    await waitForCondition(
+      () => rows(target).length === 2,
+      "les deux demandes sont rendues",
+      100,
+      flushSync,
+    );
+
+    const searchInput = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Rechercher dans les demandes de contact"]',
+    )!;
+    setInputValue(searchInput, "ete");
+    await waitForCondition(
+      () => rows(target).length === 1,
+      "la recherche sans accent trouve le message accentué",
+      100,
+      flushSync,
+    );
+    expect(rows(target)[0]?.getAttribute("data-request-id")).toBe("req-ete");
+  });
+
   it("états : chargement, erreur avec relance, puis liste ; retour au tableau de bord", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord(0)]);

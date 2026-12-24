@@ -19,6 +19,7 @@
     contactRequestStatusLabel,
     formatContactRequestDate,
   } from "$lib/utils/contact-request-status";
+  import { normalizeText } from "$lib/utils/normalize-text";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
@@ -93,13 +94,6 @@
   );
   const loading = $derived(contactRequestsStore.loading);
   const readError = $derived(contactRequestsStore.readError);
-
-  function normalizeText(value: string): string {
-    return value
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/\p{Diacritic}/gu, "");
-  }
 
   function timestamp(value: string | null | undefined): number {
     if (!value) return 0;

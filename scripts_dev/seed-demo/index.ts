@@ -445,7 +445,6 @@ async function createSeed(
   const team = await pb.create<TeamRecord>("teams", {
     name: TEAM_NAME,
     description: TEAM_DESCRIPTION,
-    city: "Démo",
     members: RESPONSIBLE_KEYS.map((key) => users[key].id),
     owners: RESPONSIBLE_KEYS.map((key) => users[key].id),
     isPublic: false,

@@ -486,7 +486,6 @@ export function makeTeam(
     id: TEST_TEAM_ID,
     name: "Team One",
     description: "",
-    city: "",
     created: pbDate(T0),
     updated: pbDate(T0),
     members,
@@ -525,7 +524,6 @@ export function makeTeamRow(overrides: Partial<TeamsRow> = {}): TeamsRow {
     members,
     owners,
     description: "",
-    city: "",
     expand: {
       members: members.map((id, index) =>
         makeTeamMemberRecord({ id, name: `User ${index}` }),
@@ -553,7 +551,6 @@ export function makeTeamServerRecord(
     id: TEST_TEAM_ID,
     name: "Team One",
     description: "",
-    city: "",
     created: pbDate(T0),
     updated: pbDate(T1),
     ...row,

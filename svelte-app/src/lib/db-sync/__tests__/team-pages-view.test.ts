@@ -7,17 +7,22 @@ import { describe, expect, it } from "vitest";
 
 import * as viewModule from "../../../../../pocketbase/pb_hooks/lib/team-pages-view.js";
 
-interface TeamInput {
+interface PageInput {
   name: string;
   city?: string;
+  department?: string;
+  annonces?: string;
   region?: string;
   summary?: string;
   body?: string;
+  slug?: string;
+  contactFormEnabled?: boolean;
 }
 
-interface DirectoryTeamInput {
+interface DirectoryPageInput {
   name: string;
   city?: string;
+  department?: string;
   region?: string;
   summary?: string;
   slug: string;
@@ -36,7 +41,7 @@ interface ViewModel {
   associationEmail: string;
   directoryUrl: string;
   privacyUrl: string;
-  team?: Record<string, unknown>;
+  page?: Record<string, unknown>;
   cards?: Array<Record<string, unknown>>;
   events?: Array<Record<string, unknown>>;
   eventsEmpty?: boolean;
@@ -74,17 +79,20 @@ const view = viewModule as unknown as {
 const BASE = "https://enka.test";
 const CONTACT = "contact@enka.test";
 
-function teamModel(overrides: Record<string, unknown> = {}): ViewModel {
-  const team: TeamInput = {
+function pageModel(overrides: Record<string, unknown> = {}): ViewModel {
+  const page: PageInput = {
     name: "Cantine du Port",
     city: "Rennes",
+    department: "Ille-et-Vilaine",
+    annonces: "Nous cherchons des bénévoles.\n\nVenez nombreux !",
     region: "bretagne",
     summary: "Cuisine solidaire chaque jeudi.",
     body: "Nous cuisinons ensemble.\n\nVenez nombreux !",
+    slug: "cantine-du-port",
+    contactFormEnabled: true,
   };
   return view.buildTeamPageModel({
-    team,
-    page: { slug: "cantine-du-port", contactFormEnabled: true },
+    page,
     baseUrl: BASE,
     associationEmail: CONTACT,
     ...overrides,
@@ -93,7 +101,7 @@ function teamModel(overrides: Record<string, unknown> = {}): ViewModel {
 
 describe("buildTeamPageModel", () => {
   it("produit titre, meta, canonical, OG, Twitter et JSON-LD Organization", () => {
-    const model = teamModel();
+    const model = pageModel();
 
     expect(model.title).toBe("Cantine du Port — Rennes | Enka Cookbook");
     expect(model.metaDescription).toBe("Cuisine solidaire chaque jeudi.");
@@ -120,21 +128,65 @@ describe("buildTeamPageModel", () => {
       address: {
         "@type": "PostalAddress",
         addressLocality: "Rennes",
+        addressRegion: "Bretagne",
         addressCountry: "FR",
       },
+    });
+    expect(model.page).toMatchObject({
+      name: "Cantine du Port",
+      city: "Rennes",
+      department: "Ille-et-Vilaine",
+      annonces: "Nous cherchons des bénévoles.\n\nVenez nombreux !",
+      region: "bretagne",
+      regionLabel: "Bretagne",
+      meta: "Rennes · Ille-et-Vilaine · Bretagne",
+      summary: "Cuisine solidaire chaque jeudi.",
+      body: "Nous cuisinons ensemble.\n\nVenez nombreux !",
+      slug: "cantine-du-port",
+      pageUrl: "https://enka.test/cantines/cantine-du-port",
     });
   });
 
   it("omet la ville du titre quand elle est vide", () => {
-    const model = teamModel({
-      team: { name: "Cantine du Port", city: "", region: "bretagne" },
+    const model = pageModel({
+      page: { name: "Cantine du Port", city: "", region: "bretagne" },
     });
     expect(model.title).toBe("Cantine du Port | Enka Cookbook");
   });
 
+  it("omet les parties vides de meta : ville et departement absents", () => {
+    const withoutDepartment = pageModel({
+      page: {
+        name: "Cantine du Port",
+        city: "Rennes",
+        department: "",
+        region: "bretagne",
+      },
+    });
+    expect(withoutDepartment.page?.meta).toBe("Rennes · Bretagne");
+
+    const withoutCity = pageModel({
+      page: {
+        name: "Cantine du Port",
+        city: "",
+        department: "",
+        region: "bretagne",
+      },
+    });
+    expect(withoutCity.page?.meta).toBe("Bretagne");
+  });
+
+  it("expose les annonces telles quelles, multiligne conservee", () => {
+    const annonces = "Ligne 1\n\nLigne 2\nLigne 3";
+    const model = pageModel({
+      page: { name: "Cantine", slug: "cantine", annonces },
+    });
+    expect(model.page?.annonces).toBe(annonces);
+  });
+
   it("retombe sur le debut du body puis sur une phrase generique", () => {
-    const fromBody = teamModel({
-      team: {
+    const fromBody = pageModel({
+      page: {
         name: "Cantine",
         city: "Rennes",
         summary: "",
@@ -144,31 +196,39 @@ describe("buildTeamPageModel", () => {
     expect(fromBody.metaDescription.endsWith("…")).toBe(true);
     expect(fromBody.metaDescription.length).toBeLessThanOrEqual(161);
 
-    const generic = teamModel({
-      team: { name: "Cantine", city: "Rennes", summary: "", body: "" },
+    const generic = pageModel({
+      page: { name: "Cantine", city: "Rennes", summary: "", body: "" },
     });
     expect(generic.metaDescription).toContain("Rennes");
     expect(generic.metaDescription).toContain("cantine");
   });
 
-  it("n'expose jamais contactEmail ni les membres/owners", () => {
-    const model = teamModel({
+  it("ne lit plus l'equipe et n'expose aucun champ interne", () => {
+    const model = pageModel({
+      // L'ancienne entree `team` interne ne doit plus etre lue du tout.
       team: {
-        name: "Cantine",
-        city: "Rennes",
-        region: "bretagne",
-        summary: "c",
+        name: "Nom Interne Secret",
+        city: "Ville Interne Secrete",
+        summary: "resume interne secret",
         contactEmail: "secret-equipe@enka.test",
         members: ["user-secret"],
         owners: ["owner-secret"],
       },
       page: {
-        slug: "cantine",
-        contactFormEnabled: true,
+        name: "Cantine",
+        city: "Rennes",
+        region: "bretagne",
+        summary: "c",
         contactEmail: "secret-page@enka.test",
+        members: ["user-secret"],
+        owners: ["owner-secret"],
       },
     });
     const serialized = JSON.stringify(model);
+    expect(model.title).toBe("Cantine — Rennes | Enka Cookbook");
+    expect(serialized).not.toContain("Nom Interne Secret");
+    expect(serialized).not.toContain("Ville Interne Secrete");
+    expect(serialized).not.toContain("resume interne secret");
     expect(serialized).not.toContain("secret-equipe@enka.test");
     expect(serialized).not.toContain("secret-page@enka.test");
     expect(serialized).not.toContain("user-secret");
@@ -176,7 +236,7 @@ describe("buildTeamPageModel", () => {
   });
 
   it("apercu : non indexable, sans canonical ni action, assets absolus et CSP meta", () => {
-    const preview = teamModel({ preview: true });
+    const preview = pageModel({ preview: true });
 
     expect(preview.preview).toBe(true);
     expect(preview.robots).toBe("noindex");
@@ -193,7 +253,7 @@ describe("buildTeamPageModel", () => {
       image: "https://enka.test/images/og-default.png",
     });
 
-    const publicPage = teamModel();
+    const publicPage = pageModel();
     expect(publicPage.preview).toBe(false);
     expect(publicPage.robots).toBe("");
     expect(publicPage.canonical).toBe(
@@ -205,18 +265,18 @@ describe("buildTeamPageModel", () => {
   });
 
   it("pilote la section Nous contacter par contactFormEnabled", () => {
-    const withoutForm = teamModel({
+    const withoutForm = pageModel({
       page: { slug: "cantine-du-port", contactFormEnabled: false },
     });
     expect(withoutForm.contactFormEnabled).toBe(false);
 
-    const withForm = teamModel();
+    const withForm = pageModel();
     expect(withForm.contactFormEnabled).toBe(true);
     expect(withForm.contactAction).toBe("/cantines/cantine-du-port/contact");
   });
 
   it("expose des valeurs de formulaire vides et aucune erreur par defaut", () => {
-    const model = teamModel();
+    const model = pageModel();
     expect(model.contactValues).toEqual({
       senderName: "",
       senderEmail: "",
@@ -233,7 +293,7 @@ describe("buildTeamPageModel", () => {
   });
 
   it("re-rendu d'erreurs : valeurs conservees, erreurs par champ, sans URL absolue ni OG", () => {
-    const model = teamModel({
+    const model = pageModel({
       baseUrl: "",
       errorPage: true,
       contactForm: {
@@ -277,7 +337,7 @@ describe("buildTeamPageModel", () => {
   });
 
   it("les erreurs sont ordonnees nom, email, message", () => {
-    const model = teamModel({
+    const model = pageModel({
       baseUrl: "",
       errorPage: true,
       contactForm: {
@@ -297,7 +357,7 @@ describe("buildTeamPageModel", () => {
   });
 
   it("mappe les cartes d'evenements publics produites par team-page-events", () => {
-    const model = teamModel({
+    const model = pageModel({
       events: [
         {
           name: "Cantine de mars",
@@ -317,16 +377,17 @@ describe("buildTeamPageModel", () => {
       },
     ]);
 
-    const empty = teamModel({ events: [] });
+    const empty = pageModel({ events: [] });
     expect(empty.eventsEmpty).toBe(true);
   });
 });
 
 describe("buildDirectoryModel", () => {
-  const teams: DirectoryTeamInput[] = [
+  const pages: DirectoryPageInput[] = [
     {
       name: "Zeste",
       city: "Lyon",
+      department: "Rhône",
       region: "auvergne-rhone-alpes",
       summary: "Cantine lyonnaise",
       slug: "zeste",
@@ -334,6 +395,7 @@ describe("buildDirectoryModel", () => {
     {
       name: "Cantine du Port",
       city: "Rennes",
+      department: "Ille-et-Vilaine",
       region: "bretagne",
       summary: "Cantine bretonne",
       slug: "cantine-du-port",
@@ -341,6 +403,7 @@ describe("buildDirectoryModel", () => {
     {
       name: "Les Marmites",
       city: "Brest",
+      department: "",
       region: "bretagne",
       summary: "Cuisine de quartier",
       slug: "les-marmites",
@@ -349,14 +412,14 @@ describe("buildDirectoryModel", () => {
 
   function directory(overrides: Record<string, unknown> = {}): ViewModel {
     return view.buildDirectoryModel({
-      teams,
+      pages,
       baseUrl: BASE,
       associationEmail: CONTACT,
       ...overrides,
     });
   }
 
-  it("liste toutes les equipes triees par nom, indexable", () => {
+  it("liste toutes les pages triees par nom, indexable", () => {
     const model = directory();
     expect(model.title).toBe("Cantines — annuaire | Enka Cookbook");
     expect(model.canonical).toBe("https://enka.test/cantines");
@@ -369,11 +432,20 @@ describe("buildDirectoryModel", () => {
       "Zeste",
     ]);
     expect((model.cards ?? [])[0]).toMatchObject({
+      name: "Cantine du Port",
       city: "Rennes",
+      department: "Ille-et-Vilaine",
+      region: "bretagne",
       regionLabel: "Bretagne",
-      meta: "Rennes · Bretagne",
+      meta: "Rennes · Ille-et-Vilaine · Bretagne",
       summary: "Cantine bretonne",
+      slug: "cantine-du-port",
       pageUrl: "https://enka.test/cantines/cantine-du-port",
+    });
+    // Departement vide omis de la meta, ville conservee.
+    expect((model.cards ?? [])[1]).toMatchObject({
+      department: "",
+      meta: "Brest · Bretagne",
     });
   });
 
@@ -406,7 +478,7 @@ describe("buildDirectoryModel", () => {
       "Aucune équipe dans cette région pour le moment",
     );
 
-    const emptyGlobal = directory({ teams: [] });
+    const emptyGlobal = directory({ pages: [] });
     expect(emptyGlobal.cards).toEqual([]);
     expect(emptyGlobal.emptyMessage).toBe(
       "Aucune équipe publiée pour le moment",
@@ -426,9 +498,9 @@ describe("modeles 404 et merci", () => {
     expect(model.jsonLd).toBeNull();
   });
 
-  it("merci : titre avec le nom de l'equipe, lien retour", () => {
+  it("merci : titre avec le nom public, lien retour", () => {
     const model = view.buildThanksModel({
-      teamName: "Cantine du Port",
+      pageName: "Cantine du Port",
       slug: "cantine-du-port",
       associationEmail: CONTACT,
     });

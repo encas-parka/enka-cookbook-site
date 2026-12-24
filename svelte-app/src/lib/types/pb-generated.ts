@@ -706,14 +706,22 @@ export const TeamPagesRegionOptions = {
 } as const
 export type TeamPagesRegionOptions = typeof TeamPagesRegionOptions[keyof typeof TeamPagesRegionOptions]
 export type TeamPagesRecord = {
+	/** Annonces publiques multi-ligne (section Annonces de la page, juste apres A propos). */
+	annonces?: string
 	/** Presentation publique en texte simple (paragraphes sur lignes vides). */
 	body?: string
+	/** Ville publique affichee sur la page et dans l'annuaire. */
+	city?: string
 	/** Adresse de reponse de l'equipe : jamais affichee sur la page publique. */
 	contactEmail?: string
 	/** Formulaire de contact actif sur la page publiee (defaut vrai a la creation). */
 	contactFormEnabled?: boolean
 	created: IsoAutoDateString
+	/** Libelle du departement tel que saisi (ex. Gironde) ; texte libre, aucune liste serveur. */
+	department?: string
 	id: string
+	/** Nom public affiche sur la page et dans l'annuaire ; requis pour publier. */
+	name?: string
 	/** Bascule de publication : seul un record publie est servi au public. */
 	published?: boolean
 	/** Region francaise (slug), requise pour publier la page. */
@@ -740,7 +748,6 @@ export type TeamdocsRecord<Ttags = unknown> = {
 }
 
 export type TeamsRecord = {
-	city?: string
 	created: IsoAutoDateString
 	description?: string
 	id: string

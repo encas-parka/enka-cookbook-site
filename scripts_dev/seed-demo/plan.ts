@@ -631,6 +631,8 @@ export function buildTeamPageCreatePayload(
 ): Record<string, unknown> {
   return {
     team: teamId,
+    name: fixture.name,
+    city: fixture.city,
     summary: fixture.summary,
     body: fixture.body,
     contactEmail: fixture.contactEmail,

@@ -546,16 +546,23 @@ describe("page publique, demandes de contact et événement publié", () => {
   test("la page publique naît en brouillon puis se publie séparément", () => {
     const create = buildTeamPageCreatePayload(TEAM_PAGE_FIXTURE, "team-1");
     expect(create.team).toBe("team-1");
+    expect(create.name).toBe(TEAM_PAGE_FIXTURE.name);
+    expect(create.city).toBe(TEAM_PAGE_FIXTURE.city);
     expect(create.published).toBe(false);
     expect(create.contactFormEnabled).toBe(true);
     expect(create.region).toBe(TEAM_PAGE_FIXTURE.region);
     expect(create.contactEmail).toBe(TEAM_PAGE_FIXTURE.contactEmail);
+    expect(String(create.name).length).toBeLessThanOrEqual(50);
+    expect(String(create.city).length).toBeLessThanOrEqual(50);
     expect(String(create.summary).length).toBeLessThanOrEqual(350);
     expect(String(create.body).length).toBeLessThanOrEqual(2000);
     expect(buildTeamPagePublishPayload()).toEqual({ published: true });
   });
 
-  test("la fixture de page porte une région connue et un email valide", () => {
+  test("la fixture de page porte un nom public, une ville, une région connue et un email valide", () => {
+    expect(TEAM_PAGE_FIXTURE.name.length).toBeGreaterThan(0);
+    expect(TEAM_PAGE_FIXTURE.name.length).toBeLessThanOrEqual(50);
+    expect(TEAM_PAGE_FIXTURE.city.length).toBeGreaterThan(0);
     expect(TEAM_PAGE_FIXTURE.contactFormEnabled).toBe(true);
     expect(
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(TEAM_PAGE_FIXTURE.contactEmail),

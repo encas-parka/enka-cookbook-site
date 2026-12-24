@@ -51,7 +51,6 @@ function serverTeam(
     owners?: string[];
     updated?: string;
     description?: string;
-    city?: string;
   } = {},
 ) {
   const { members, owners, ...rest } = overrides;
@@ -59,7 +58,6 @@ function serverTeam(
     id: TEAM_ID,
     name: "Équipe moteur",
     description: "La brigade",
-    city: "Lyon",
     ...rest,
     members: members ?? [USER_ID, OTHER_ID],
     owners: owners ?? [OTHER_ID],
@@ -92,7 +90,6 @@ describe("TeamsStore — moteur de sync", () => {
       members: [USER_ID, OTHER_ID],
       owners: [OTHER_ID],
       description: "La brigade",
-      city: "Lyon",
     });
     // La table porte la forme serveur, pas la vue enrichie.
     expect(row?.expand?.members?.map((member) => member.id)).toEqual([
@@ -105,7 +102,6 @@ describe("TeamsStore — moteur de sync", () => {
     const team = teamsStore.getTeamById(TEAM_ID);
     expect(team?.name).toBe("Équipe moteur");
     expect(team?.description).toBe("La brigade");
-    expect(team?.city).toBe("Lyon");
     expect(team?.members).toHaveLength(2);
     expect(team).not.toHaveProperty("prefs");
     expect(team).not.toHaveProperty("total");

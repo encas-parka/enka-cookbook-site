@@ -26,7 +26,6 @@
   // État du formulaire
   let teamName = $state("");
   let teamDescription = $state("");
-  let teamCity = $state("");
   let loading = $state(false);
   let error = $state<string | null>(null);
   let step = $state<"create" | "invite">("create");
@@ -42,7 +41,6 @@
   function resetForm() {
     teamName = "";
     teamDescription = "";
-    teamCity = "";
     error = null;
     step = "create";
     createdTeamId = null;
@@ -66,7 +64,6 @@
     try {
       const prefs = {
         description: teamDescription.trim() || undefined,
-        city: teamCity.trim() || undefined,
       };
 
       const team = await teamsStore.createTeam(
@@ -153,7 +150,6 @@
         <TeamFormFields
           bind:name={teamName}
           bind:description={teamDescription}
-          bind:city={teamCity}
           disabled={loading}
           onNameKeydown={handleKeydown}
         />

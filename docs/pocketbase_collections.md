@@ -263,12 +263,20 @@ supprimés du schéma (la down migration les recrée vides, sans données).
 
 `isPublic` reste **dormant** : aucune règle ne l'utilise et aucune UI ni store
 ne l'écrit (`CreateTeamModal`, `TeamDetailModal.saveSettings`,
-`TeamsStore.createTeam/updateTeam` n'écrivent que `name`/`description`/`city`,
-figé par les tests `native-teams-store-owners.test.ts`,
+`TeamsStore.createTeam/updateTeam` n'écrivent que `name`/`description`, figé
+par les tests `native-teams-store-owners.test.ts`,
 `CreateTeamModal.test.ts`, `TeamDetailModal.test.ts`) — une équipe « publique »
 reste visible de ses seuls membres. Le champ n'est réutilisé par aucune
 fonctionnalité : la page publique d'équipe vit dans sa collection dédiée
 `team_pages` (ci-dessous).
+
+`city` a été **retirée** de `teams` par la migration
+`1797800400_team_pages_public_identity.js` : l'identité publique (nom, ville,
+département, annonces) vit désormais sur `team_pages`. La migration backfill
+les pages existantes depuis `teams.name`/`teams.city` (champ vide seulement,
+équipe lisible) avant le retrait ; la ville Appwrite d'une équipe n'est donc
+pas reportée au cutover (`scripts_dev/2-transform-data.ts` ne la produit
+plus).
 
 ## Collection `materiel_loan` — traçabilité des acteurs
 
@@ -442,18 +450,29 @@ Arbitrage complet (règle des trois questions, matrice descendante) :
 
 Une ligne au plus par équipe (index unique `idx_team_pages_team`), un slug
 public unique et immuable (index unique `idx_team_pages_slug`, pattern
-`^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migration `1797800000_team_pages.js`.
-**Hors moteur de sync** (ADR 0027) : ni registre, ni tombstone, ni table
+`^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migrations `1797800000_team_pages.js`
+puis `1797800400_team_pages_public_identity.js`. **Hors moteur de sync**
+(ADR 0027) : ni registre, ni tombstone, ni table
 Dexie ; service direct `svelte-app/src/lib/services/pb-team-pages.ts` + store
 mémoire TTL 60 s (`TeamPageStore.svelte.ts`, vidé au changement d'identité).
 La suppression d'une équipe purge ses `team_pages`
 (`cascade-delete-teams.pb.js`).
 
+La page est un **objet public à part entière** : son rendu ne lit plus aucun
+champ de `teams` (`name`, `city`, `department`, `annonces`, `region`, `summary`,
+`body` viennent tous de la page) ; la relation `team` ne sert qu'à
+l'appartenance (règles API owners), au slug de création, au `lastmod` du
+sitemap et aux données internes (owners de l'aperçu, emails de contact).
+
 | Champ               | Type                | Rôle / contrainte                                                                                                              |
 | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `team`              | relation mono `teams` | requis ; immuable sur update                                                                                                  |
-| `slug`              | text                | requis, unique, pattern ci-dessus, max 60 ; **généré côté serveur** à la création, immuable ensuite                          |
+| `slug`              | text                | requis, unique, pattern ci-dessus, max 60 ; **généré côté serveur** à la création (`teams.name`), immuable ensuite           |
 | `published`         | bool                | défaut faux ; **forcé faux à la création** (la publication est une écriture explicite `published = true`)                      |
+| `name`              | text                | max 50 ; nom public affiché (page, annuaire, titre, JSON-LD, merci) ; **requis pour publier**                                 |
+| `city`              | text                | max 50 ; ville publique (titre, meta, annuaire, JSON-LD `addressLocality`)                                                    |
+| `department`        | text                | max 60 ; libellé libre du département tel que saisi (ex. Gironde), aucune liste serveur ; omis des meta s'il est vide         |
+| `annonces`          | text                | max 1200 ; annonces multi-ligne optionnelles, section « Annonces » juste après « À propos »                                   |
 | `summary`           | text                | max 350 ; résumé public (meta description, carte d'annuaire)                                                                    |
 | `body`              | text                | max 2000 ; présentation publique en texte simple (paragraphes sur lignes vides)                                               |
 | `contactEmail`      | email               | adresse de réponse de l'équipe ; requis pour publier **si le formulaire est actif** ; jamais rendu sur la page publique       |
@@ -487,14 +506,17 @@ Hooks (`pocketbase/pb_hooks/team-pages.pb.js`, tag `team_pages`) :
   `contactFormEnabled = true` sauf envoi explicite de `false`. Mesuré sur
   0.41.1 : s'exécute avant la validation du champ requis, tout `slug` client
   est ignoré ; le superuser passe aussi par le hook.
-- **`onRecordValidate`** (toute sauvegarde) : bornes `summary` ≤ 350,
-  `body` ≤ 2000 ; `published = true` exige une `region` connue et, si
+- **`onRecordValidate`** (toute sauvegarde) : bornes `name` ≤ 50, `city` ≤ 50,
+  `department` ≤ 60, `annonces` ≤ 1200, `summary` ≤ 350, `body` ≤ 2000 ;
+  `published = true` exige une `region` connue et un `name` non vide (message
+  « Renseignez un nom public pour publier la page. ») et, si
   `contactFormEnabled = true`, un `contactEmail` non vide et valide (format
   simple, sans CR/LF, ≤ 254 — `lib/public-base-url.js::isValidEmailAddress`) ;
   `slug` et `team` immuables sur update (comparaison à `record.original()`) ;
   rejet `throw new BadRequestError(message)` → HTTP 400 + message
   (`ValidationError` non utilisé). Formulaire désactivé : `contactEmail` non
-  requis pour publier.
+  requis pour publier. `name`, `city`, `department` et `annonces` restent
+  facultatifs au brouillon.
 
 ## Collection `team_contact_requests` — hors sync, demandes de contact
 
@@ -789,7 +811,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
 | `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only **atomique** (transaction du hook, fusion par `entryId` sur le stocké frais, acteur + action dérivés côté serveur) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
 | `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné et header partiel conservé — voir § Route event-loan-reduce ci-dessous                                                |
-| `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire par défaut), validation de publication (région, email), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
+| `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire par défaut), validation de publication (région, nom public, email), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
 | `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation, stockage `new`, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, réponse par email transactionnelle (`Reply-To`), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
 | `events-public-fields.pb.js`               | events, `onRecordValidate`                      | `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` ; bornes `publicDescription`/`publicLocation` (400 + message)                                                                                                      |
 
@@ -882,12 +904,12 @@ HTML, aucune redirection en v1.
 
 | Route | Contrat |
 | --- | --- |
-| `GET /cantines` | 200 HTML annuaire des équipes publiées (tri nom) ; `?region=<slug>` connu filtre (`noindex, follow` + canonical auto-référent, titre dédié) ; région absente/inconnue = liste complète indexable ; états vides explicites ; `Cache-Control: public, max-age=60, s-maxage=300` |
-| `GET /cantines/{slug}` | 200 HTML page publiée (title, meta, canonical absolu, OG/Twitter, JSON-LD `Organization`, contenu, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
+| `GET /cantines` | 200 HTML annuaire des pages publiées (nom, ville, département, région, résumé ; tri nom) ; `?region=<slug>` connu filtre (`noindex, follow` + canonical auto-référent, titre dédié) ; région absente/inconnue = liste complète indexable ; états vides explicites ; `Cache-Control: public, max-age=60, s-maxage=300` |
+| `GET /cantines/{slug}` | 200 HTML page publiée (title, meta — ville · département · région, canonical absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et `addressRegion`, sections À propos / Annonces / Nos prochaines cantines / Nous contacter, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
 | `GET /sitemap.xml` | 200 `application/xml; charset=utf-8` ; URLs absolues échappées ; `<lastmod>` = max réel (`team_pages.updated`, `teams.updated`, `events.updated` des événements publiés visibles de la page ; `/cantines` = max des pages publiées, omis sans donnée) |
 | `POST /cantines/{slug}/contact` | middlewares `$apis.bodyLimit(16 * 1024)` (413 JSON au-delà, avant handler) ; page publiée avec formulaire sinon 404 HTML ; corps urlencodé lu par `e.request.postFormValue(nom)` ; honeypot `website` non vide → 303 `/merci` sans écriture ; validation (`lib/team-contact.js`) → erreurs : 200 HTML `no-store` + `noindex` (résumé `role="alert"`, messages `aria-describedby`, valeurs conservées, n'exige pas `ENKA_BASE_URL` mais exige `ENKA_PUBLIC_CONTACT_EMAIL`) ; valide : `$app.save` du record `status: "new"`, `replies: []` puis notification best-effort (dry-run `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run]`), `e.redirect(303, "/cantines/{slug}/merci")` (`Location` relatif, `no-store`, `noindex`) — base URL absente : demande enregistrée, notification sautée avec log |
 | `GET /cantines/{slug}/contact` | 405 `text/plain` `no-store` + `noindex` + `Allow: POST` si page publiée avec formulaire ; 404 HTML sinon |
-| `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (`no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
+| `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (titre sur le nom public `team_pages.name`, `no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
 | `GET /cantines/{path...}` | attrape-tout → 404 HTML autonome « Page introuvable » (`no-store`, `noindex`) |
 | `GET /api/enka/team-page-preview/{slug}` | auth requise (401) + owner (403) ; 404 si pas de record/équipe ; 200 HTML aperçu (`no-store`, `noindex`, formulaire sans `action`, `<meta http-equiv="Content-Security-Policy">` dans le document, URLs d'assets absolues via la base publique) ; échec fermé 500 sur `ENKA_BASE_URL`/`ENKA_PUBLIC_CONTACT_EMAIL` absentes |
 | `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis ≤ 2000) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, email au visiteur (`From` = expéditeur applicatif `getSenderAddress()`, `Reply-To` = `team_pages.contactEmail`, sujet « Re : votre demande à {team.name} », corps échappé), ajout `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |

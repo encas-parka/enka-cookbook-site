@@ -797,17 +797,31 @@ exposés par l'API.
 
 ### Pages HTML et SEO rendues par PocketBase
 
-- `/cantines` : annuaire des équipes publiées (nom, ville, région, résumé,
-  lien vers la page), indexable. Filtre `GET ?region=<slug>` sans JavaScript ;
-  région connue → vue filtrée `noindex, follow` avec canonical auto-référent
-  et titre dédié ; région absente ou inconnue → liste complète ; état vide
-  explicite en 200 indexable.
+L'identité publique vit sur `team_pages` seule : `name`, `city`, `department`,
+`annonces`, `region`, `summary`, `body` viennent de la page ; le rendu ne lit
+aucun champ de `teams` (la relation `team` ne sert qu'aux owners, au slug de
+création et au `lastmod` du sitemap). Migration
+`1797800400_team_pages_public_identity.js` : `name` et `city` des pages
+existantes backfillés depuis `teams.name`/`teams.city` (champ vide seulement,
+équipe lisible), puis `teams.city` retirée. Perte assumée au cutover : la ville
+Appwrite des équipes n'est pas reportée (`2-transform-data.ts` ne produit plus
+de `city`) ; un brouillon de page reste sans nom/ville tant que l'équipe ne les
+saisit pas, et la publication exige un `region` connue et un `name` non vide.
+
+- `/cantines` : annuaire des pages publiées (nom, ville, département, région,
+  résumé, lien vers la page), indexable. Filtre `GET ?region=<slug>` sans
+  JavaScript ; région connue → vue filtrée `noindex, follow` avec canonical
+  auto-référent et titre dédié ; région absente ou inconnue → liste complète ;
+  état vide explicite en 200 indexable.
 - `/cantines/{slug}` : page publiée (`title`, meta description, canonical
-  absolu, OG/Twitter, JSON-LD `Organization`, sections « À propos », « Nos
-  prochaines cantines », « Nous contacter » si `contactFormEnabled`) ; slug
-  inconnu, non publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`)
-  → 404 HTML `no-store` + `noindex`. Jamais `contactEmail`, membres, owners,
-  brouillons ni événements non publiés.
+  absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et
+  `addressRegion`, meta = ville · département · région, sections « À propos »,
+  « Annonces » (juste après, si `annonces` non vide), « Nos prochaines
+  cantines », « Nous contacter » si `contactFormEnabled`) ; slug inconnu, non
+  publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`) → 404 HTML
+  `no-store` + `noindex`. Jamais `contactEmail`, membres, owners, brouillons ni
+  événements non publiés. Un département ou une ville/annonces vide n'affiche
+  rien (aucun repli sur `teams`).
 - `/sitemap.xml` : URLs absolues échappées, `<lastmod>` = max réel des données
   visibles (page = max `team_pages.updated`, `teams.updated`, `events.updated`
   des événements publiés visibles de la page ; `/cantines` = max des pages
@@ -855,7 +869,7 @@ exposés par l'API.
 - `GET /cantines/{slug}/contact` : `405` `no-store` + `noindex` +
   `Allow: POST` si page publiée avec formulaire, 404 sinon. `GET
   /cantines/{slug}/merci` : `200` HTML `thanks.html` `no-store` + `noindex`
-  (titre « Message envoyé — {team.name} »), 404 sinon.
+  (titre « Message envoyé — {team_pages.name} », nom public), 404 sinon.
 - **RGPD** : mention de niveau 1 sous le formulaire et page statique
   `svelte-app/public/confidentialite.html` (servie par Nginx, hors PocketBase,
   styles `/team-pages.css`, aucun placeholder). Seuls nom, email et message
@@ -891,7 +905,9 @@ exposés par l'API.
 - Dans `e.app.runInTransaction(function (txApp) { … })` : relecture fraîche de
   la demande, envoi de l'email au visiteur (`From` = expéditeur applicatif
   `getSenderAddress()`, **`Reply-To` = `team_pages.contactEmail`**, sujet
-  « Re : votre demande à {team.name} », corps échappé), ajout d'une entrée
+  « Re : votre demande à {team.name} » — nom interne de l'équipe, comme les
+  emails de notification de demande, pas le nom public de la page — corps
+  échappé), ajout d'une entrée
   `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`,
   `txApp.save`. Échec d'envoi → transaction avortée, aucune écriture (500).
   Fenêtre résiduelle assumée : envoi réussi puis commit raté — un retry peut

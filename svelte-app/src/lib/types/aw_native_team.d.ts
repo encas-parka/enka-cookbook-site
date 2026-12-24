@@ -5,7 +5,6 @@ export interface EnrichedNativeTeam {
   id: string;
   name: string;
   description: string;
-  city: string;
   created: string;
   updated: string;
   members: NativeTeamMember[];

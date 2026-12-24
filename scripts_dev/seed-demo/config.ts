@@ -1037,9 +1037,12 @@ export const TODO_FIXTURES: Record<"current" | "upcoming", TodoFixture[]> = {
 /**
  * Page publique de l'équipe démo : publiée en deux temps (création brouillon —
  * le hook force `published = false` — puis `update { published: true }`).
+ * Le nom public et la ville vivent sur la page, plus sur l'équipe.
  * `contactEmail` de dev en `.test` : aucune adresse réelle.
  */
 export interface TeamPageFixture {
+  name: string;
+  city: string;
   summary: string;
   body: string;
   region: string;
@@ -1048,6 +1051,8 @@ export interface TeamPageFixture {
 }
 
 export const TEAM_PAGE_FIXTURE: TeamPageFixture = {
+  name: "Cantine Démo",
+  city: "Lille",
   summary:
     "Cantine solidaire de démonstration : repas partagés, matériel prêté et événements ouverts aux bénévoles.",
   body: [

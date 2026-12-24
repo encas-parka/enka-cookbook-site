@@ -378,14 +378,13 @@ async function main(): Promise<void> {
 
     async function createTeam(
       name: string,
-      city: string,
       teamOwners: string[],
       members: string[],
     ) {
       const res = await request("/api/collections/teams/records", {
         method: "POST",
         token: adminToken,
-        json: { name, city, owners: teamOwners, members },
+        json: { name, owners: teamOwners, members },
       });
       if (res.status !== 200 && res.status !== 201) {
         throw new Error(
@@ -407,6 +406,10 @@ async function main(): Promise<void> {
       failures,
       "schema-team-pages",
       schema.status === 200 &&
+        fieldNames.includes("name") &&
+        fieldNames.includes("city") &&
+        fieldNames.includes("department") &&
+        fieldNames.includes("annonces") &&
         fieldNames.includes("slug") &&
         fieldNames.includes("region") &&
         fieldNames.includes("contactFormEnabled") &&
@@ -415,6 +418,19 @@ async function main(): Promise<void> {
         indexStrings.includes("idx_team_pages_team") &&
         indexStrings.includes("idx_team_pages_slug"),
       `champs=${fieldNames.join(",")} index uniques presents=${indexStrings.includes("idx_team_pages_slug") && indexStrings.includes("idx_team_pages_team")}`,
+    );
+
+    const teamsSchema = await request("/api/collections/teams", {
+      token: adminToken,
+    });
+    const teamFieldNames = ((teamsSchema.json?.fields ?? []) as any[]).map(
+      (f) => f.name,
+    );
+    check(
+      failures,
+      "schema-teams-sans-city",
+      teamsSchema.status === 200 && !teamFieldNames.includes("city"),
+      `champs=${teamFieldNames.join(",")}`,
     );
 
     const contactSchema = await request(
@@ -460,70 +476,56 @@ async function main(): Promise<void> {
     );
 
     // --- 2. Fixtures equipes ----------------------------------------------
+    // L'identite publique (nom, ville) vit sur `team_pages`, plus sur `teams`.
     const teamA = await createTeam(
       "Cantine du Port Élégance",
-      "Rennes",
       [owner.id],
       [owner.id, member.id, optIn.id],
     );
     const teamOtherRegion = await createTeam(
       "Cantine de Metz",
-      "Metz",
       [owner.id],
       [owner.id],
     );
     const teamReservedContact = await createTeam(
       "Contact",
-      "Lyon",
       [owner.id],
       [owner.id],
     );
-    const teamReservedMerci = await createTeam(
-      "Merci",
-      "Nantes",
-      [owner.id],
-      [owner.id],
-    );
+    const teamReservedMerci = await createTeam("Merci", [owner.id], [owner.id]);
     const teamDuplicate = await createTeam(
       "Cantine du Port Élégance",
-      "Vannes",
       [owner.id],
       [owner.id],
     );
-    const teamFallback = await createTeam("!!!", "", [owner.id], [owner.id]);
+    const teamFallback = await createTeam("!!!", [owner.id], [owner.id]);
     const teamTruncated = await createTeam(
       "Cantine solidaire des quartiers nord de la ville avec un nom vraiment tres tres long pour tester la troncature",
-      "Lille",
       [owner.id],
       [owner.id],
     );
     const teamDraft = await createTeam(
       "Brouillon Secret",
-      "Paris",
       [owner.id],
       [owner.id],
     );
     const teamRename = await createTeam(
       "Équipe Renommée",
-      "Rennes",
       [owner.id],
       [owner.id],
     );
     const teamCascade = await createTeam(
       "Equipe Cascade",
-      "Caen",
       [owner.id],
       [owner.id],
     );
     const teamFormOff = await createTeam(
       "Sans Formulaire",
-      "Brest",
       [owner.id],
       [owner.id],
     );
     const teamXss = await createTeam(
       `<script>alert("team")</script> & Cie`,
-      `<img src=x onerror=alert(1)>`,
       [owner.id],
       [owner.id],
     );
@@ -555,6 +557,10 @@ async function main(): Promise<void> {
     // --- 3. onRecordCreateRequest + slug -----------------------------------
     const pageARes = await createPageRaw({
       team: teamA.id,
+      name: "Cantine du Port Élégance",
+      city: "Rennes",
+      department: "Ille-et-Vilaine",
+      annonces: "Nous cherchons des bénévoles.\n\nVenez nombreux !",
       slug: "slug-client-ignore",
       published: true,
     });
@@ -578,7 +584,11 @@ async function main(): Promise<void> {
       `contactFormEnabled=${pageA?.contactFormEnabled} (attendu true par defaut)`,
     );
 
-    const pageOtherRes = await createPageRaw({ team: teamOtherRegion.id });
+    const pageOtherRes = await createPageRaw({
+      team: teamOtherRegion.id,
+      name: "Cantine de Metz",
+      city: "Metz",
+    });
     const pageOther = createdRecord(pageOtherRes, "create-page-other");
     check(
       failures,
@@ -653,7 +663,11 @@ async function main(): Promise<void> {
       `slug=${pageTruncated?.slug} (longueur ${pageTruncated?.slug?.length})`,
     );
 
-    const pageDraftRes = await createPageRaw({ team: teamDraft.id });
+    const pageDraftRes = await createPageRaw({
+      team: teamDraft.id,
+      name: "Brouillon Secret",
+      city: "Paris",
+    });
     const pageDraft = createdRecord(pageDraftRes, "create-page-draft");
     check(
       failures,
@@ -686,7 +700,11 @@ async function main(): Promise<void> {
       `slug avant=${renameSlug} apres renommage=${pageRenameAfter.json?.slug} (PATCH team ${teamRenameRes.status})`,
     );
 
-    const pageCascadeRes = await createPageRaw({ team: teamCascade.id });
+    const pageCascadeRes = await createPageRaw({
+      team: teamCascade.id,
+      name: "Equipe Cascade",
+      city: "Caen",
+    });
     const pageCascade = createdRecord(pageCascadeRes, "create-page-cascade");
     check(
       failures,
@@ -697,6 +715,8 @@ async function main(): Promise<void> {
 
     const pageFormOffRes = await createPageRaw({
       team: teamFormOff.id,
+      name: "Sans Formulaire",
+      city: "Brest",
       contactFormEnabled: false,
     });
     const pageFormOff = createdRecord(pageFormOffRes, "create-page-form-off");
@@ -707,7 +727,11 @@ async function main(): Promise<void> {
       `contactFormEnabled=${pageFormOff?.contactFormEnabled} (attendu false)`,
     );
 
-    const pageXssRes = await createPageRaw({ team: teamXss.id });
+    const pageXssRes = await createPageRaw({
+      team: teamXss.id,
+      name: `<script>alert("team")</script> & Cie`,
+      city: `<img src=x onerror=alert(1)>`,
+    });
     const pageXss = createdRecord(pageXssRes, "create-page-xss");
     check(
       failures,
@@ -903,6 +927,23 @@ async function main(): Promise<void> {
         `body 2001 -> ${longBody.status}`,
       );
 
+      const longName = await patchPage(pageA.id, { name: "x".repeat(51) });
+      const longCity = await patchPage(pageA.id, { city: "x".repeat(51) });
+      const longDepartment = await patchPage(pageA.id, {
+        department: "x".repeat(61),
+      });
+      const longAnnonces = await patchPage(pageA.id, {
+        annonces: "x".repeat(1201),
+      });
+      check(
+        failures,
+        "reject-bornes-identite-publique",
+        [longName, longCity, longDepartment, longAnnonces].every(
+          (res) => res.status === 400,
+        ),
+        `name=${longName.status}, city=${longCity.status}, department=${longDepartment.status}, annonces=${longAnnonces.status}`,
+      );
+
       const published = await patchPage(pageA.id, {
         published: true,
         region: "bretagne",
@@ -953,6 +994,20 @@ async function main(): Promise<void> {
         teamUpdateAdmin.status === 400 &&
           afterTeamAttempt.json?.team === teamA.id,
         `team update admin -> ${teamUpdateAdmin.status}, equipe conservee=${afterTeamAttempt.json?.team === teamA.id}`,
+      );
+    }
+
+    if (pageReservedContact) {
+      const noName = await patchPage(pageReservedContact.id, {
+        published: true,
+        region: "bretagne",
+        contactEmail: "contact@example.test",
+      });
+      check(
+        failures,
+        "reject-publish-sans-nom-public",
+        noName.status === 400 && noName.text.includes("nom public"),
+        `published sans nom public -> ${noName.status} ${noName.text.slice(0, 140)}`,
       );
     }
 
@@ -1083,6 +1138,7 @@ async function main(): Promise<void> {
           parsed.description === "Cuisine solidaire chaque jeudi." &&
           parsed.address?.["@type"] === "PostalAddress" &&
           parsed.address?.addressLocality === "Rennes" &&
+          parsed.address?.addressRegion === "Bretagne" &&
           parsed.address?.addressCountry === "FR";
         jsonLdDetail = `type=${parsed["@type"]}, name=${parsed.name}, address=${JSON.stringify(parsed.address)}`;
       } catch (err) {
@@ -1090,16 +1146,28 @@ async function main(): Promise<void> {
       }
     }
     check(failures, "page-jsonld-organization", jsonLdOk, jsonLdDetail);
+    const aProposIdx = pageHtml.indexOf('<h2 id="a-propos">À propos</h2>');
+    const annoncesIdx = pageHtml.indexOf('<h2 id="annonces">Annonces</h2>');
+    const prochainesIdx = pageHtml.indexOf(
+      '<h2 id="prochaines-cantines">Nos prochaines cantines</h2>',
+    );
     check(
       failures,
       "page-contenu-complet",
       pageHtml.includes("<h1>Cantine du Port Élégance</h1>") &&
-        pageHtml.includes('id="a-propos">À propos</h2>') &&
+        pageHtml.includes(
+          '<p class="page-meta">Rennes · Ille-et-Vilaine · Bretagne</p>',
+        ) &&
+        aProposIdx !== -1 &&
+        annoncesIdx > aProposIdx &&
+        annoncesIdx < prochainesIdx &&
+        pageHtml.includes(
+          '<p class="body-text">Nous cherchons des bénévoles.',
+        ) &&
+        pageHtml.includes("Venez nombreux !") &&
         pageHtml.includes("Cuisine solidaire chaque jeudi.") &&
         pageHtml.includes("Nous cuisinons ensemble.") &&
-        pageHtml.includes(
-          '<h2 id="prochaines-cantines">Nos prochaines cantines</h2>',
-        ) &&
+        prochainesIdx !== -1 &&
         pageHtml.includes("Aucun événement confirmé à venir pour le moment.") &&
         pageHtml.includes('id="nous-contacter">Nous contacter</h2>') &&
         pageHtml.includes(`action="/cantines/${pageSlug}/contact"`) &&
@@ -1110,7 +1178,7 @@ async function main(): Promise<void> {
         pageHtml.includes("/confidentialite.html") &&
         pageHtml.includes(`href="mailto:${contactEmailEnv}"`) &&
         pageHtml.includes("4000 caractères maximum"),
-      "sections, formulaire, mention CNIL et pied de page presents",
+      "meta (ville/departement/region), sections dont Annonces apres A propos, formulaire, mention CNIL et pied de page presents",
     );
     check(
       failures,
@@ -1369,12 +1437,12 @@ async function main(): Promise<void> {
       failures,
       "annuaire-liste-equipe-publiee",
       directoryHtml.includes("Cantine du Port Élégance") &&
-        directoryHtml.includes("Rennes · Bretagne") &&
+        directoryHtml.includes("Rennes · Ille-et-Vilaine · Bretagne") &&
         directoryHtml.includes("Cuisine solidaire chaque jeudi.") &&
         directoryHtml.includes(`/cantines/${pageSlug}`) &&
         directoryHtml.includes("Cantine de Metz") &&
         directoryHtml.includes("Sans Formulaire"),
-      `port=${directoryHtml.includes("Cantine du Port Élégance")}, meta=${directoryHtml.includes("Rennes · Bretagne")}, resume=${directoryHtml.includes("Cuisine solidaire chaque jeudi.")}, lien=${directoryHtml.includes(`/cantines/${pageSlug}`)}, metz=${directoryHtml.includes("Cantine de Metz")}, sansForm=${directoryHtml.includes("Sans Formulaire")}`,
+      `port=${directoryHtml.includes("Cantine du Port Élégance")}, meta=${directoryHtml.includes("Rennes · Ille-et-Vilaine · Bretagne")}, resume=${directoryHtml.includes("Cuisine solidaire chaque jeudi.")}, lien=${directoryHtml.includes(`/cantines/${pageSlug}`)}, metz=${directoryHtml.includes("Cantine de Metz")}, sansForm=${directoryHtml.includes("Sans Formulaire")}`,
     );
     check(
       failures,
@@ -2154,12 +2222,13 @@ async function main(): Promise<void> {
     // Cascade : suppression d'equipe purge team_contact_requests
     const cascadeContactOwner = await createTeam(
       "Equipe Contact Cascade",
-      "Brest",
       [owner.id],
       [owner.id],
     );
     const cascadeContactPageRes = await createPageRaw({
       team: cascadeContactOwner.id,
+      name: "Equipe Contact Cascade",
+      city: "Brest",
     });
     const cascadeContactPage = createdRecord(
       cascadeContactPageRes,
@@ -2434,7 +2503,6 @@ async function main(): Promise<void> {
     // Page absente pour l'equipe : erreur explicite, aucune ecriture.
     const teamNoPage = await createTeam(
       "Equipe Sans Page Contact",
-      "Quimper",
       [owner.id],
       [owner.id, member.id],
     );
@@ -2571,19 +2639,16 @@ async function main(): Promise<void> {
 
     const teamPublicA = await createTeam(
       "Cantine Publique Alpha",
-      "Tours",
       [owner.id],
       [owner.id, member.id],
     );
     const teamPublicB = await createTeam(
       "Cantine Publique Beta",
-      "Blois",
       [owner.id],
       [owner.id],
     );
     const teamPublicDraft = await createTeam(
       "Cantine Publique Brouillon",
-      "Orléans",
       [owner.id],
       [owner.id],
     );
@@ -2616,13 +2681,20 @@ async function main(): Promise<void> {
       }
       return published.json as Record<string, any>;
     }
-    const pagePublicA = await publishPublicPage(teamPublicA.id, "publicA");
+    const pagePublicA = await publishPublicPage(teamPublicA.id, "publicA", {
+      name: "Cantine Publique Alpha",
+      city: "Tours",
+    });
     const pagePublicB = await publishPublicPage(teamPublicB.id, "publicB", {
+      name: "Cantine Publique Beta",
+      city: "Blois",
       contactFormEnabled: false,
     });
     const draftPageRes = await createPageRaw(
       {
         team: teamPublicDraft.id,
+        name: "Cantine Publique Brouillon",
+        city: "Orléans",
         region: "centre-val-de-loire",
         contactEmail: "publicdraft@example.test",
       },

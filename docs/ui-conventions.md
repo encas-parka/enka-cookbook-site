@@ -890,7 +890,7 @@ par-dessus. En plein écran, seul le contenu décide de son propre débordement.
 
 Un groupe est **solidaire** quand ses contrôles n'ont de sens qu'ensemble —
 par exemple email + rôle + bouton d'ajout de l'invitation. Une suite de champs
-indépendants (nom, description, ville) reste en sections + filets, quelle que
+indépendants (nom, description) reste en sections + filets, quelle que
 soit la largeur de la modale.
 
 Le `Fieldset` reste aux formulaires, filtres et leftPanels ; son prop `shadow`
@@ -1189,7 +1189,7 @@ aux sections qui partagent une rangée (carte équipe).
 
 ### Carte équipe (`TeamDashboardCard`)
 
-L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom, ville,
+L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom,
 compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
 limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`). Le nom
 garde l'échelle native du `h2` ; les quatre sections (« Événements »,

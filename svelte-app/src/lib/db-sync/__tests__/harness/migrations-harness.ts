@@ -104,6 +104,13 @@ export function applyMigrations() {
     importCollections(snapshot: Record<string, unknown>[]) {
       for (const raw of snapshot) register(new FakeCollection(raw));
     },
+    /** Aucune donnee en base : le replay de schema ignore les backfills. */
+    findAllRecords() {
+      return [];
+    },
+    findRecordById(_collection: string, id: string) {
+      throw new Error(`Record introuvable: ${id}`);
+    },
   };
 
   const ups: Array<(app: typeof app) => void> = [];

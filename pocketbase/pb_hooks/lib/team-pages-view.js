@@ -6,8 +6,10 @@
  * valeurs produites ici : titres, meta description tronquee proprement,
  * canonical, balises Open Graph/Twitter, JSON-LD Organization, booleens
  * d'affichage, cartes de l'annuaire, filtre par region, modeles 404 et
- * merci. Les champs sensibles (contactEmail de l'equipe, membres, owners)
- * ne sont jamais copies dans le modele.
+ * merci. Toutes les valeurs publiques viennent de la page (`team_pages` :
+ * name, city, department, annonces, region, summary, body) ; les champs
+ * sensibles (contactEmail, membres, owners) ne sont jamais copies dans le
+ * modele.
  *
  * `jsonLd` est un objet simple : dans un `<script type="application/ld+json">`,
  * `html/template` serialise un objet Go/JS en JSON en echappant `<`, `>`, `&`
@@ -161,9 +163,12 @@ function genericMetaDescription(teamName, city) {
 /**
  * Modele d'une page d'equipe publiee.
  *
+ * Toutes les donnees publiques viennent de la page (`team_pages`) : la page
+ * publique ne lit plus le contenu de `teams`.
+ *
  * @param {Object} options
- * @param {Object} options.team  { name, city, region, summary, body }
- * @param {Object} options.page  { slug, contactFormEnabled }
+ * @param {Object} options.page  { name, city, department, annonces, region,
+ *                 summary, body, slug, contactFormEnabled }
  * @param {string} options.baseUrl base publique normalisee, sans slash final
  * @param {string} options.associationEmail email public de l'association
  * @param {Array}  [options.events] cartes d'evenements publies produites par
@@ -183,23 +188,20 @@ function genericMetaDescription(teamName, city) {
  */
 function buildTeamPageModel(options) {
   var input = options || {};
-  var teamInput = input.team || {};
   var pageInput = input.page || {};
   var baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   var associationEmail = String(input.associationEmail || "");
   var preview = input.preview === true;
   var errorPage = input.errorPage === true;
   var slug = String(pageInput.slug || "");
-  var name = String(
-    teamInput.name === undefined || teamInput.name === null
-      ? ""
-      : teamInput.name,
-  ).trim();
-  var city = cleanText(teamInput.city);
-  var region = String(teamInput.region || "").trim();
+  var name = cleanText(pageInput.name);
+  var city = cleanText(pageInput.city);
+  var department = cleanText(pageInput.department);
+  var annonces = keepParagraphs(pageInput.annonces);
+  var region = String(pageInput.region || "").trim();
   var regionLabel = getRegionLabel(region);
-  var summary = keepParagraphs(teamInput.summary);
-  var body = keepParagraphs(teamInput.body);
+  var summary = keepParagraphs(pageInput.summary);
+  var body = keepParagraphs(pageInput.body);
   var contactFormEnabled = pageInput.contactFormEnabled !== false;
 
   var title = city
@@ -222,6 +224,7 @@ function buildTeamPageModel(options) {
     address: {
       "@type": "PostalAddress",
       addressLocality: city,
+      addressRegion: regionLabel,
       addressCountry: "FR",
     },
   };
@@ -265,6 +268,7 @@ function buildTeamPageModel(options) {
 
   var metaParts = [];
   if (city) metaParts.push(city);
+  if (department) metaParts.push(department);
   if (regionLabel) metaParts.push(regionLabel);
 
   var model = baseModel(associationEmail);
@@ -278,9 +282,11 @@ function buildTeamPageModel(options) {
   model.og = errorPage ? null : social.og;
   model.twitter = errorPage ? null : social.twitter;
   model.jsonLd = errorPage ? null : organization;
-  model.team = {
+  model.page = {
     name: name,
     city: city,
+    department: department,
+    annonces: annonces,
     region: region,
     regionLabel: regionLabel,
     meta: metaParts.join(" · "),
@@ -322,10 +328,12 @@ function compareByName(a, b) {
 /**
  * Modele de l'annuaire `/cantines` (liste complete ou filtree par region).
  * Le filtre region est applique ici : une region inconnue ou absente rend la
- * liste complete, une region connue filtre sur `team.region`.
+ * liste complete, une region connue filtre sur `page.region`. Les cartes
+ * viennent des pages publiques (`team_pages`), jamais de `teams`.
  *
  * @param {Object} options
- * @param {Array}  options.teams equipes publiees { name, city, region, summary, slug }
+ * @param {Array}  options.pages pages publiees { name, city, department,
+ *                 region, summary, slug }
  * @param {string} options.baseUrl
  * @param {string} options.associationEmail
  * @param {string} [options.regionFilter]
@@ -339,26 +347,30 @@ function buildDirectoryModel(options) {
   var filteredRegion = isKnownRegion(rawRegion) ? rawRegion : "";
   var regionLabel = filteredRegion ? getRegionLabel(filteredRegion) : "";
 
-  var sourceTeams = Array.isArray(input.teams) ? input.teams.slice() : [];
-  sourceTeams.sort(compareByName);
+  var sourcePages = Array.isArray(input.pages) ? input.pages.slice() : [];
+  sourcePages.sort(compareByName);
 
   var cards = [];
-  for (var i = 0; i < sourceTeams.length; i++) {
-    var team = sourceTeams[i] || {};
-    var slug = String(team.slug || "");
-    var region = String(team.region || "");
+  for (var i = 0; i < sourcePages.length; i++) {
+    var page = sourcePages[i] || {};
+    var slug = String(page.slug || "");
+    var region = String(page.region || "");
     if (filteredRegion && region !== filteredRegion) continue;
     var cardRegionLabel = getRegionLabel(region);
+    var cardCity = cleanText(page.city);
+    var cardDepartment = cleanText(page.department);
     var cardMetaParts = [];
-    if (cleanText(team.city)) cardMetaParts.push(cleanText(team.city));
+    if (cardCity) cardMetaParts.push(cardCity);
+    if (cardDepartment) cardMetaParts.push(cardDepartment);
     if (cardRegionLabel) cardMetaParts.push(cardRegionLabel);
     cards.push({
-      name: cleanText(team.name),
-      city: cleanText(team.city),
+      name: cleanText(page.name),
+      city: cardCity,
+      department: cardDepartment,
       region: region,
       regionLabel: cardRegionLabel,
       meta: cardMetaParts.join(" · "),
-      summary: keepParagraphs(team.summary),
+      summary: keepParagraphs(page.summary),
       slug: slug,
       pageUrl: baseUrl + DIRECTORY_PATH + "/" + slug,
     });
@@ -418,18 +430,18 @@ function buildNotFoundModel(options) {
  * Modele de la page de confirmation d'envoi `/cantines/{slug}/merci`.
  *
  * @param {Object} options
- * @param {string} options.teamName
+ * @param {string} options.pageName nom public porte par `team_pages.name`
  * @param {string} options.slug
  * @param {string} options.associationEmail
  * @returns {Object}
  */
 function buildThanksModel(options) {
   var input = options || {};
-  var teamName = cleanText(input.teamName);
+  var pageName = cleanText(input.pageName);
   var slug = String(input.slug || "");
   var model = baseModel(String(input.associationEmail || ""));
-  model.title = "Message envoyé — " + teamName + " | " + SITE_NAME;
-  model.heading = "Message envoyé — " + teamName;
+  model.title = "Message envoyé — " + pageName + " | " + SITE_NAME;
+  model.heading = "Message envoyé — " + pageName;
   model.message =
     "Votre message a bien été envoyé. L'équipe vous répondra par email.";
   model.robots = "noindex";

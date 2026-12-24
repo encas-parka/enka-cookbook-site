@@ -159,8 +159,10 @@ Transforme les données Appwrite en format PB-ready avec remappage d'IDs.
   - Users : extraction depuis les documents events (labels = accès) + export users séparé
   - Teams : déduplication des noms, `members` en refIds ; `owners` (sous-ensemble
     de `members`) dérivé des `_memberships[].roles` Appwrite contenant `"owner"` ;
-    `prefs` aplati en `description` / `city` / `isPublic` (dormant, aucune règle) —
-    `location` abandonné (pas de champ PB), plus de clé `roles`
+    `prefs` aplati en `description` / `isPublic` (dormant, aucune règle) —
+    `location` et `city` abandonnés (pas de champ PB ; l'identité publique vit
+    sur `team_pages`, la ville Appwrite d'une équipe n'est pas reportée au
+    cutover), plus de clé `roles`
   - Events : `contributors`, `todos`, `date`, `meals` préservés en JSON
   - Relations : remplacées par des refIds (résolus lors de l'import)
   - Champs texte : `null` → `""` ou omission

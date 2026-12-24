@@ -18,10 +18,11 @@
  *  - non-owner ouvert sur `initialTab="invitations"` : l'onglet effectif est
  *    ramené à Membres
  *  - `isPublic` (dormant en base) et `location` (sans champ PB) absents des
- *    paramètres ; l'enregistrement transmet description/ville
+ *    paramètres ; `city` n'est plus portée par `teams` ; l'enregistrement
+ *    transmet description
  *  - paramètres : dirty dérivé d'une baseline (save → Enregistrer inactif),
  *    une mise à jour distante ne réinitialise pas la saisie ; vider
- *    description/ville les efface côté serveur
+ *    description l'efface côté serveur
  *  - fermeture : dirty → confirmation (boutons et croix), propre → directe
  */
 
@@ -171,16 +172,13 @@ describe("TeamDetailModal — gating owner", () => {
     const name = target.querySelector<HTMLInputElement>(
       'input[placeholder="Ex: Équipe Marketing"]',
     );
-    const city = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Ex: Paris"]',
-    );
     const description = target.querySelector<HTMLTextAreaElement>("textarea");
-    if (!name || !city || !description) {
+    if (!name || !description) {
       throw new Error("Champs paramètres introuvables");
     }
     expect(name.disabled).toBe(true);
-    expect(city.disabled).toBe(true);
     expect(description.disabled).toBe(true);
+    expect(target.querySelector('input[placeholder="Ex: Paris"]')).toBeNull();
   });
 
   it("non-owner ouvert sur l'onglet Invitations : ramené à Membres", () => {
@@ -193,11 +191,10 @@ describe("TeamDetailModal — gating owner", () => {
 });
 
 describe("TeamDetailModal — paramètres", () => {
-  it("enregistre les champs modifiés, sans location", async () => {
+  it("enregistre les champs modifiés, sans location ni ville", async () => {
     const team = makeTeam({
       members: [ME_OWNER, MARION],
       description: "La brigade",
-      city: "Lyon",
     });
     const { target } = mountModal(team);
 
@@ -208,9 +205,7 @@ describe("TeamDetailModal — paramètres", () => {
     if (!description) throw new Error("Zone description introuvable");
     setInputValue(description, "Nouvelle brigade");
 
-    expect(
-      target.querySelector('input[placeholder="Ex: Paris"]'),
-    ).not.toBeNull();
+    expect(target.querySelector('input[placeholder="Ex: Paris"]')).toBeNull();
     expect(target.textContent).not.toContain("Département");
 
     getByText(target, "button", "Enregistrer").click();
@@ -228,13 +223,12 @@ describe("TeamDetailModal — paramètres", () => {
     const team = makeTeam({
       members: [ME_OWNER, MARION],
       description: "La brigade",
-      city: "Lyon",
     });
     teamsStoreMock.updateTeam.mockImplementation(
       async (
         id: string,
         name: string | undefined,
-        prefs: { description?: string; city?: string } | undefined,
+        prefs: { description?: string } | undefined,
       ) => {
         const current = teamsById.get(id);
         if (!current) return;
@@ -242,7 +236,6 @@ describe("TeamDetailModal — paramètres", () => {
           ...current,
           name: name ?? current.name,
           description: prefs?.description ?? current.description,
-          city: prefs?.city ?? current.city,
         });
       },
     );
@@ -277,7 +270,6 @@ describe("TeamDetailModal — paramètres", () => {
     const team = makeTeam({
       members: [ME_OWNER, MARION],
       description: "La brigade",
-      city: "Lyon",
     });
     const { target } = mountModal(team);
 
@@ -293,7 +285,6 @@ describe("TeamDetailModal — paramètres", () => {
       makeTeam({
         members: [ME_OWNER, MARION],
         description: "MAJ distante",
-        city: "Lyon",
       }),
     );
     flushSync();
@@ -336,7 +327,6 @@ describe("TeamDetailModal — paramètres", () => {
       makeTeam({
         members: [ME_OWNER, MARION],
         description: "MAJ distante",
-        city: "Lyon",
       }),
     );
     flushSync();
@@ -350,11 +340,10 @@ describe("TeamDetailModal — paramètres", () => {
     expect(save.disabled).toBe(false);
   });
 
-  it("vider description et ville les efface côté serveur", async () => {
+  it("vider la description l'efface côté serveur", async () => {
     const team = makeTeam({
       members: [ME_OWNER, MARION],
       description: "La brigade",
-      city: "Lyon",
     });
     const { target } = mountModal(team);
 
@@ -362,13 +351,8 @@ describe("TeamDetailModal — paramètres", () => {
     flushSync();
 
     const description = target.querySelector<HTMLTextAreaElement>("textarea");
-    const city = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Ex: Paris"]',
-    );
-    if (!description || !city)
-      throw new Error("Champs paramètres introuvables");
+    if (!description) throw new Error("Champ description introuvable");
     setInputValue(description, "");
-    setInputValue(city, "");
 
     getByText(target, "button", "Enregistrer").click();
 
@@ -376,7 +360,7 @@ describe("TeamDetailModal — paramètres", () => {
       expect(teamsStoreMock.updateTeam).toHaveBeenCalledWith(
         TEST_TEAM_ID,
         undefined,
-        { description: "", city: "" },
+        { description: "" },
       );
     });
   });

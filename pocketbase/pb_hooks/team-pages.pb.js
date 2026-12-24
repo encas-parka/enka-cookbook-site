@@ -7,9 +7,9 @@
  *   - `onRecordCreateRequest` : force `published = false`, `contactFormEnabled`
  *     a vrai sauf envoi explicite de faux, et `slug = slugify(teams.name)`
  *     (slug client ignore, reserves suffixes, collisions `-2`, `-3`...) ;
- *   - `onRecordValidate` : bornes summary/body, publication (region requise,
- *     contactEmail valide si le formulaire est actif), slug et equipe
- *     immuables sur update.
+ *   - `onRecordValidate` : bornes summary/body/name/city/department/annonces,
+ *     publication (region connue et nom public requis, contactEmail valide si
+ *     le formulaire est actif), slug et equipe immuables sur update.
  *
  * Routes (GET, enregistrees avant l'attrape-tout) :
  *   - `/cantines` : annuaire des equipes publiees, filtre `?region=` ;
@@ -95,11 +95,35 @@ onRecordValidate(function (e) {
   var formEnabled = record.getBool("contactFormEnabled") === true;
   var contactEmail = String(record.getString("contactEmail") || "").trim();
   var region = String(record.getString("region") || "");
+  var name = String(record.getString("name") || "");
+  var city = String(record.getString("city") || "");
+  var department = String(record.getString("department") || "");
+  var annonces = String(record.getString("annonces") || "");
   var summary = String(record.getString("summary") || "");
   var body = String(record.getString("body") || "");
   var slug = String(record.getString("slug") || "");
   var team = String(record.getString("team") || "");
 
+  if (name.length > 50) {
+    throw new BadRequestError(
+      "Le nom public ne doit pas dépasser 50 caractères.",
+    );
+  }
+  if (city.length > 50) {
+    throw new BadRequestError(
+      "La ville publique ne doit pas dépasser 50 caractères.",
+    );
+  }
+  if (department.length > 60) {
+    throw new BadRequestError(
+      "Le département ne doit pas dépasser 60 caractères.",
+    );
+  }
+  if (annonces.length > 1200) {
+    throw new BadRequestError(
+      "Les annonces ne doivent pas dépasser 1200 caractères.",
+    );
+  }
   if (summary.length > 350) {
     throw new BadRequestError(
       "Le résumé public ne doit pas dépasser 350 caractères.",
@@ -114,6 +138,9 @@ onRecordValidate(function (e) {
     throw new BadRequestError(
       "Choisissez une région pour publier la page publique.",
     );
+  }
+  if (published && !name.trim()) {
+    throw new BadRequestError("Renseignez un nom public pour publier la page.");
   }
   if (published && formEnabled) {
     if (!contactEmail || !envLib.isValidEmailAddress(contactEmail)) {
@@ -203,18 +230,13 @@ routerAdd("GET", "/cantines", function (e) {
     offset += 500;
   }
 
-  var teams = [];
+  var directoryPages = [];
   for (var j = 0; j < pages.length; j++) {
     var page = pages[j];
-    var team;
-    try {
-      team = $app.findRecordById("teams", page.getString("team"));
-    } catch (err) {
-      continue;
-    }
-    teams.push({
-      name: team.getString("name") || "",
-      city: team.getString("city") || "",
+    directoryPages.push({
+      name: page.getString("name") || "",
+      city: page.getString("city") || "",
+      department: page.getString("department") || "",
       region: page.getString("region") || "",
       summary: page.getString("summary") || "",
       slug: page.getString("slug") || "",
@@ -224,7 +246,7 @@ routerAdd("GET", "/cantines", function (e) {
   var html;
   try {
     var model = viewLib.buildDirectoryModel({
-      teams: teams,
+      pages: directoryPages,
       baseUrl: baseUrl,
       associationEmail: associationEmail,
       regionFilter: String(rawRegion || ""),
@@ -315,13 +337,6 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
   }
   if (!page) return renderNotFound();
 
-  var team;
-  try {
-    team = $app.findRecordById("teams", page.getString("team"));
-  } catch (err) {
-    return renderNotFound();
-  }
-
   var html;
   try {
     var eventsLib = require(__hooks + "/lib/team-page-events.js");
@@ -332,14 +347,14 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
       now,
     );
     var model = viewLib.buildTeamPageModel({
-      team: {
-        name: team.getString("name") || "",
-        city: team.getString("city") || "",
+      page: {
+        name: page.getString("name") || "",
+        city: page.getString("city") || "",
+        department: page.getString("department") || "",
+        annonces: page.getString("annonces") || "",
         region: page.getString("region") || "",
         summary: page.getString("summary") || "",
         body: page.getString("body") || "",
-      },
-      page: {
         slug: page.getString("slug") || "",
         contactFormEnabled: page.getBool("contactFormEnabled"),
       },
@@ -532,14 +547,14 @@ routerAdd("GET", "/api/enka/team-page-preview/{slug}", function (e) {
       now,
     );
     var model = viewLib.buildTeamPageModel({
-      team: {
-        name: team.getString("name") || "",
-        city: team.getString("city") || "",
+      page: {
+        name: page.getString("name") || "",
+        city: page.getString("city") || "",
+        department: page.getString("department") || "",
+        annonces: page.getString("annonces") || "",
         region: page.getString("region") || "",
         summary: page.getString("summary") || "",
         body: page.getString("body") || "",
-      },
-      page: {
         slug: page.getString("slug") || "",
         contactFormEnabled: page.getBool("contactFormEnabled"),
       },

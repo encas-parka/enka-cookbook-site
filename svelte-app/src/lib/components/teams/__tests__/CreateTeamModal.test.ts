@@ -7,15 +7,15 @@
  *
  * Seam : vraie modale (avec ses enfants TeamFormFields et InviteMembersForm)
  * montée en happy-dom ; `teamsStore` est remplacé par des espions — le
- * contrat du composant est l'appel store (nom + prefs description/city,
+ * contrat du composant est l'appel store (nom + prefs description,
  * emails + message), la bascule d'étape, la fermeture AVANT l'envoi des
  * invitations et la remontée `onSuccess`.
  *
  * Contrats épinglés :
  *  - nom requis : bouton désactivé à vide, Entrée sur champ vide → erreur
  *    locale, zéro write
- *  - « Créer l'équipe » → createTeam(nom, prefs description/city) puis étape
- *    invitation ; ni isPublic ni location dans le payload
+ *  - « Créer l'équipe » → createTeam(nom, prefs description) puis étape
+ *    invitation ; ni isPublic, ni location, ni city dans le payload
  *  - « Passer cette étape » → onSuccess(teamId) + fermeture, zéro invitation
  *  - invitations : la modale ferme D'ABORD, puis inviteTeamMember (emails,
  *    rôle, message éventuel) et fetchTeam en arrière-plan
@@ -120,15 +120,11 @@ describe("CreateTeamModal — création", () => {
     expect(teamsStoreMock.createTeam).not.toHaveBeenCalled();
   });
 
-  it("« Créer l'équipe » transmet description/ville puis passe à l'invitation", async () => {
+  it("« Créer l'équipe » transmet description puis passe à l'invitation", async () => {
     const { target } = mountModal();
 
     setInputValue(nameInput(target), "Équipe Test");
-    const cityInput = target.querySelector<HTMLInputElement>(
-      'input[placeholder="Ex: Paris"]',
-    );
-    if (!cityInput) throw new Error("Champ ville introuvable");
-    setInputValue(cityInput, "Lyon");
+    expect(target.querySelector('input[placeholder="Ex: Paris"]')).toBeNull();
     const description = target.querySelector<HTMLTextAreaElement>("textarea");
     if (!description) throw new Error("Zone description introuvable");
     setInputValue(description, "La brigade");
@@ -143,12 +139,13 @@ describe("CreateTeamModal — création", () => {
     );
     expect(teamsStoreMock.createTeam).toHaveBeenCalledWith(
       "Équipe Test",
-      { description: "La brigade", city: "Lyon" },
+      { description: "La brigade" },
       expect.anything(),
     );
     const prefs = teamsStoreMock.createTeam.mock.calls[0][1];
     expect(prefs).not.toHaveProperty("isPublic");
     expect(prefs).not.toHaveProperty("location");
+    expect(prefs).not.toHaveProperty("city");
     expect(modalDialog(target)).not.toBeNull();
   });
 

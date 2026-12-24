@@ -1,16 +1,23 @@
 {{define "body"}}
 <article class="team-page">
 <header class="page-header">
-<h1>{{.team.name}}</h1>
-{{if .team.meta}}<p class="page-meta">{{.team.meta}}</p>{{end}}
+<h1>{{.page.name}}</h1>
+{{if .page.meta}}<p class="page-meta">{{.page.meta}}</p>{{end}}
 </header>
 
 <section class="section" aria-labelledby="a-propos">
 <h2 id="a-propos">À propos</h2>
-{{if .team.summary}}<p class="summary">{{.team.summary}}</p>{{end}}
-{{if .team.body}}<p class="body-text">{{.team.body}}</p>{{end}}
-{{if and (not .team.summary) (not .team.body)}}<p class="muted">Cette équipe n'a pas encore rédigé de présentation.</p>{{end}}
+{{if .page.summary}}<p class="summary">{{.page.summary}}</p>{{end}}
+{{if .page.body}}<p class="body-text">{{.page.body}}</p>{{end}}
+{{if and (not .page.summary) (not .page.body)}}<p class="muted">Cette équipe n'a pas encore rédigé de présentation.</p>{{end}}
 </section>
+
+{{if .page.annonces}}
+<section class="section" aria-labelledby="annonces">
+<h2 id="annonces">Annonces</h2>
+<p class="body-text">{{.page.annonces}}</p>
+</section>
+{{end}}
 
 <section class="section" aria-labelledby="prochaines-cantines">
 <h2 id="prochaines-cantines">Nos prochaines cantines</h2>

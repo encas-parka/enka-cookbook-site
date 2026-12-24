@@ -84,6 +84,26 @@ describe("team_pages — coherence du schema", () => {
 
     expect(pages.fields.getByName("published").type).toBe("bool");
 
+    const name = pages.fields.getByName("name");
+    expect(name.type).toBe("text");
+    expect(name.required).toBe(false);
+    expect(name.max).toBe(50);
+
+    const city = pages.fields.getByName("city");
+    expect(city.type).toBe("text");
+    expect(city.required).toBe(false);
+    expect(city.max).toBe(50);
+
+    const department = pages.fields.getByName("department");
+    expect(department.type).toBe("text");
+    expect(department.required).toBe(false);
+    expect(department.max).toBe(60);
+
+    const annonces = pages.fields.getByName("annonces");
+    expect(annonces.type).toBe("text");
+    expect(annonces.required).toBe(false);
+    expect(annonces.max).toBe(1200);
+
     const summary = pages.fields.getByName("summary");
     expect(summary.type).toBe("text");
     expect(summary.max).toBe(350);
@@ -109,6 +129,14 @@ describe("team_pages — coherence du schema", () => {
     expect(updated.type).toBe("autodate");
     expect(updated.onCreate).toBe(true);
     expect(updated.onUpdate).toBe(true);
+  });
+
+  it("teams ne porte plus city (identite publique sur team_pages)", () => {
+    const teams = app.findCollectionByNameOrId("teams");
+    expect(() => teams.fields.getByName("city")).toThrow(
+      /Champ introuvable: city/,
+    );
+    expect(JSON.stringify(teams.indexes ?? [])).not.toContain("city");
   });
 
   it("la cascade de suppression des equipes purge team_pages", () => {

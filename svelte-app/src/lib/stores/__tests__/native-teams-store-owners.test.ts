@@ -95,10 +95,9 @@ beforeEach(async () => {
 });
 
 describe("TeamsStore — payloads owners", () => {
-  it("createTeam envoie members + owners, sans createdBy/roles/isPublic", async () => {
+  it("createTeam envoie members + owners, sans createdBy/roles/isPublic/city", async () => {
     await teamsStore.createTeam("Cuisiniers", {
       description: "La brigade",
-      city: "Lyon",
     });
 
     const records = currentFakePb().records("teams");
@@ -109,27 +108,26 @@ describe("TeamsStore — payloads owners", () => {
       members: [USER_ID],
       owners: [USER_ID],
       description: "La brigade",
-      city: "Lyon",
     });
     expect(record).not.toHaveProperty("createdBy");
     expect(record).not.toHaveProperty("roles");
     expect(record).not.toHaveProperty("isPublic");
+    expect(record).not.toHaveProperty("city");
   });
 
-  it("updateTeam n'écrit plus isPublic", async () => {
+  it("updateTeam n'écrit plus isPublic ni city", async () => {
     seedTeam();
     await teamsStore.updateTeam(TEAM_ID, "Nouveau nom", {
       description: "maj",
-      city: "Nantes",
     });
 
     const record = currentFakePb().records("teams")[0];
     expect(record).toMatchObject({
       name: "Nouveau nom",
       description: "maj",
-      city: "Nantes",
     });
     expect(record).not.toHaveProperty("isPublic");
+    expect(record).not.toHaveProperty("city");
   });
 });
 
@@ -149,7 +147,6 @@ describe("TeamsStore — dérivation des rôles depuis owners", () => {
     expect(
       team?.members.find((member) => member.userId === OTHER_ID)?.roles,
     ).toEqual(["owner"]);
-    expect(team?.city).toBe("");
     expect(team).not.toHaveProperty("prefs");
     expect(team).not.toHaveProperty("total");
     expect(team?.members[0]).not.toHaveProperty("confirmed");

@@ -80,7 +80,6 @@
   // État du formulaire de paramètres
   let editName = $state("");
   let editDescription = $state("");
-  let editCity = $state("");
   // Baseline d'ouverture : signature des champs au remplissage puis après
   // save. Le dirty est dérivé, jamais recalculé par un effet (canon
   // LoanReturnForm, docs/ui-conventions.md § Formulaires d'édition).
@@ -188,7 +187,7 @@
   });
 
   function currentSignature(): string {
-    return JSON.stringify([editName, editDescription, editCity]);
+    return JSON.stringify([editName, editDescription]);
   }
 
   function pageSignature(): string {
@@ -204,7 +203,6 @@
   function fillFormFrom(source: EnrichedTeam): void {
     editName = source.name;
     editDescription = source.description || "";
-    editCity = source.city || "";
   }
 
   function fillPageFormFrom(page: TeamPage | null): void {
@@ -251,10 +249,9 @@
     // Baseline = valeurs d'ouverture. N'envoyer que les champs modifiés :
     // un champ intact ne doit pas réécrire une mise à jour distante arrivée
     // pendant l'édition (le formulaire ne se réinitialise plus sur SSE).
-    const opening = JSON.parse(baseline) as [string, string, string];
+    const opening = JSON.parse(baseline) as [string, string];
     const name = editName.trim();
     const description = editDescription.trim();
-    const city = editCity.trim();
 
     loading = true;
     try {
@@ -263,7 +260,6 @@
         name !== opening[0] ? name || undefined : undefined,
         {
           ...(description !== opening[1] ? { description } : {}),
-          ...(city !== opening[2] ? { city } : {}),
         },
       );
       // Relit l'état persisté : un nom vide n'est pas un renommage. La
@@ -621,7 +617,6 @@
           <TeamFormFields
             bind:name={editName}
             bind:description={editDescription}
-            bind:city={editCity}
             disabled={loading || !isOwner}
           />
         {/if}

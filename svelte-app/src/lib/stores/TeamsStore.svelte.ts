@@ -42,7 +42,6 @@ const TEAMS_DECLARATION_TOPIC = "teams/*";
  */
 export interface TeamPrefs {
   description?: string;
-  city?: string;
 }
 
 /**
@@ -74,7 +73,6 @@ function enrichTeamFromPB(raw: Record<string, any>): EnrichedNativeTeam {
     id: raw.id,
     name: raw.name || "",
     description: raw.description || "",
-    city: raw.city || "",
     created: raw.created || "",
     updated: raw.updated || "",
     members: memberArray.map((user: Record<string, any>) => ({
@@ -490,7 +488,6 @@ export class TeamsStore {
         members: [userId],
         owners: [userId],
         description: prefs?.description || "",
-        city: prefs?.city || "",
       },
       intent?.key() ?? newPbId(),
       { accept: (record) => (record.members ?? []).includes(userId) },
@@ -513,7 +510,6 @@ export class TeamsStore {
     if (name) data.name = name;
     if (prefs) {
       if (prefs.description !== undefined) data.description = prefs.description;
-      if (prefs.city !== undefined) data.city = prefs.city;
     }
 
     if (Object.keys(data).length > 0) {

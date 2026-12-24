@@ -435,7 +435,6 @@ function main() {
     pbTeams.push({
       name: team.name,
       description: team.prefs?.description || null,
-      city: team.prefs?.city || null,
       isPublic: team.prefs?.isPublic === true,
       members: members.length > 0 ? members : null,
       owners: owners.length > 0 ? owners : null,
@@ -493,7 +492,6 @@ function main() {
     pbTeams.push({
       name,
       description: null,
-      city: null,
       isPublic: false,
       members: null,
       owners: null, // teams orphelines : aucun membership exporté

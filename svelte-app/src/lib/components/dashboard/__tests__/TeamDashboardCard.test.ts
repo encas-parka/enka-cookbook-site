@@ -86,7 +86,6 @@ function makeTeam(memberCount = 12): EnrichedNativeTeam {
     id: TEAM,
     name: "Les Marmitons",
     description: "Une équipe de cuisine collective.",
-    city: "Lyon",
     created: "2026-01-01T00:00:00.000Z",
     updated: "2026-01-01T00:00:00.000Z",
     members: Array.from({ length: memberCount }, (_, index) => ({

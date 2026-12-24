@@ -2,7 +2,6 @@
   import { untrack } from "svelte";
   import {
     Users,
-    MapPin,
     Settings,
     Plus,
     ArrowRight,
@@ -47,8 +46,6 @@
   let showAllUpcoming = $state(false);
 
   // Dérivés - Informations équipe
-  const teamCity = $derived(team.city || null);
-
   const teamMembers = $derived(team.members || []);
 
   const memberNames = $derived(teamsStore.getTeamMemberNames(team.id));
@@ -122,12 +119,6 @@
         <div class="flex min-w-0 flex-wrap items-center gap-3">
           <Users class="text-primary size-6 shrink-0 stroke-3" />
           <h2 class="min-w-0 truncate">{team.name}</h2>
-          {#if teamCity}
-            <div class="badge badge-soft badge-secondary gap-1">
-              <MapPin class="h-3 w-3 shrink-0" />
-              {teamCity}
-            </div>
-          {/if}
         </div>
 
         <button

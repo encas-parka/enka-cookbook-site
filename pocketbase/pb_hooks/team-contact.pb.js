@@ -161,14 +161,17 @@ routerAdd(
           eventsNow,
         );
         var errorModel = viewLib.buildTeamPageModel({
-          team: {
-            name: team.getString("name") || "",
-            city: team.getString("city") || "",
+          page: {
+            name: page.getString("name") || "",
+            city: page.getString("city") || "",
+            department: page.getString("department") || "",
+            annonces: page.getString("annonces") || "",
             region: page.getString("region") || "",
             summary: page.getString("summary") || "",
             body: page.getString("body") || "",
+            slug: slug,
+            contactFormEnabled: true,
           },
-          page: { slug: slug, contactFormEnabled: true },
           baseUrl: "",
           associationEmail: associationEmail,
           events: publicEvents,
@@ -383,14 +386,6 @@ routerAdd("GET", "/cantines/{slug}/merci", function (e) {
   }
   if (!page) return renderNotFound();
 
-  var team = null;
-  try {
-    team = $app.findRecordById("teams", page.getString("team"));
-  } catch (err) {
-    team = null;
-  }
-  if (!team) return renderNotFound();
-
   var associationEmail;
   try {
     associationEmail = envLib.getPublicContactEmail();
@@ -401,7 +396,7 @@ routerAdd("GET", "/cantines/{slug}/merci", function (e) {
   var html;
   try {
     var model = viewLib.buildThanksModel({
-      teamName: team.getString("name") || "",
+      pageName: page.getString("name") || "",
       slug: slug,
       associationEmail: associationEmail,
     });

@@ -57,7 +57,6 @@ vi.mock("$lib/stores/TeamsStore.svelte", () => ({
         id: h.TEAM_ID,
         name: "Équipe test",
         description: "",
-        city: "",
         created: "",
         updated: "",
         members: h.members,

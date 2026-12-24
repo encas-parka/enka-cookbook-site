@@ -82,7 +82,6 @@ function teamWithRole(role: "owner" | "member"): Record<string, unknown> {
     id: TEAM_ID,
     name: "Les Marmitons",
     description: "",
-    city: "Lyon",
     created: "",
     updated: "",
     members: [

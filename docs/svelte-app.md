@@ -242,9 +242,11 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `ENKA_CONTACT_MAIL_DRY_RUN=1`.
 - **Service worker** : `vite.config.ts::pwaConfig.workbox.navigateFallbackDenylist`
   = `[/^\/cantines(\/|$)/, /^\/(sitemap\.xml|confidentialite(\.html)?)$/]` — la
-  coque SPA n'est jamais servie sur ces chemins. Constat de build : `index.html`
-  n'est pas dans le precache alors que `createHandlerBoundToURL("index.html")`
-  est appelé (finding SW séparé, correctif hors périmètre des pages publiques).
+  coque SPA n'est jamais servie sur ces chemins. `pwaConfig.workbox.globPatterns`
+  inclut l'entrée explicite `"index.html"` (pas `*.html` : `public/confidentialite.html`
+  reste hors precache) pour que `createHandlerBoundToURL("index.html")` dispose
+  de son entrée dans le `sw.js` construit (135 entrées de precache, denylist
+  conservée).
   **SvelteKit 3 service-worker** (sorti 01-10-2026) : `$service-worker` est
   supprimé au profit de `$app/service-worker` (contexte typé dans un projet TS
   séparé `src/service-worker/`), `$app/env`, `$app/manifest`, `$app/paths` ; la

@@ -522,9 +522,10 @@ reste posé par `teams`.
   et retire la clé quand elle rattache une invitation existante à un id de
   compte ; une invitation encore en attente (aucun id) garde son email.
   (le registre porte la confirmation).
-- **L'éditeur écrit les canaux en bloc** : les règles ne séparent pas « qui
-  pose les grants » de « qui confirme son RSVP » — même updateRule pour
-  tous les éditeurs ; modèle de confiance documenté dans l'ADR.
+- **Le porteur d'écriture écrit les canaux en bloc** : les règles ne séparent
+  pas « qui pose les grants » de « qui confirme son RSVP » — même updateRule
+  pour tous les porteurs d'écriture serveur (créateur, invités, membres
+  d'équipe) ; modèle de confiance documenté dans l'ADR.
 - **Le droit d'édition produit n'est pas la garde serveur** : le client
   applique `EventsStore.svelte.ts::canUserEditEvent` (créateur + participants
   confirmés) pour l'édition, le partage, `listedPublicly` et les champs

@@ -848,10 +848,21 @@ saisit pas, et la publication exige un `region` connue et un `name` non vide.
 ### Formulaire public et demande de contact
 
 - Champs : `senderName` (≤ 100), `senderEmail` (≤ 254), `message` (≤ 4000),
-  plus honeypot `website` (caché, `tabindex=-1`, `autocomplete=off`,
-  `aria-hidden`). La page publique est en HTML sans JavaScript : le champ
-  message porte un indice statique « 4000 caractères maximum », pas de
-  compteur dynamique (les compteurs vivent côté éditeur SPA). Corps urlencodé
+  `requestType` (`event` proposition d'événement / `other` autre demande,
+  défaut effectif `other`), puis pour un événement `eventDate` (requise,
+  `YYYY-MM-DD`), `eventCovers` (entier 1..10000 optionnel, 0 ou absent = non
+  renseigné) et `eventLocation` (≤ 200, optionnel) ; plus honeypot `website`
+  (caché, `tabindex=-1`, `autocomplete=off`, `aria-hidden`). Un envoi `other`
+  jette les champs événement côté serveur (valeurs normalisées vides, aucune
+  écriture) et un type inconnu ou vide vaut `other`. La page publique est en
+  HTML sans JavaScript : le champ message porte un indice statique « 4000
+  caractères maximum », pas de compteur dynamique (les compteurs vivent côté
+  éditeur SPA) ; le choix du type est un `fieldset` de deux radios-cartes,
+  les champs événement sont un bloc frère des radios révélé par
+  `.kind-event:checked ~ .event-fields` dans `public/team-pages.css` (aucun
+  script, aucun style inline ; sans CSS tous les champs restent visibles) ;
+  la date porte `aria-required="true"` sans `required` HTML (un champ
+  `display: none` avec `required` bloquerait la soumission). Corps urlencodé
   borné à 16 Ko (`$apis.bodyLimit` → 413 avant handler). Rate-limit `_params`
   sur deux labels `@guest` (`/cantines` et `/cantines/`, 20 requêtes / 10 s
   proposés, compteurs indépendants, `/sitemap.xml` épargné ; 429 de
@@ -862,17 +873,19 @@ saisit pas, et la publication exige un `region` connue et un `name` non vide.
   `no-store` + `noindex` avec résumé `role="alert"`, messages liés par
   `aria-describedby`, valeurs conservées (`ENKA_PUBLIC_CONTACT_EMAIL` requise,
   `ENKA_BASE_URL` non). Valide → `$app.save` d'une demande
-  `team_contact_requests` (`status: "new"`, `replies: []`), notification
-  best-effort, `303 Location: /cantines/{slug}/merci` relatif. `ENKA_BASE_URL`
-  absente : la demande est tout de même enregistrée, la notification sautée
-  avec log.
+  `team_contact_requests` (`status: "new"`, `replies: []`, `requestType` et,
+  pour une proposition d'événement seulement, `eventDate`, `eventCovers` si
+  > 0, `eventLocation` si non vide), notification best-effort, `303 Location:
+  /cantines/{slug}/merci` relatif. `ENKA_BASE_URL` absente : la demande est
+  tout de même enregistrée, la notification sautée avec log.
 - `GET /cantines/{slug}/contact` : `405` `no-store` + `noindex` +
   `Allow: POST` si page publiée avec formulaire, 404 sinon. `GET
   /cantines/{slug}/merci` : `200` HTML `thanks.html` `no-store` + `noindex`
   (titre « Message envoyé — {team_pages.name} », nom public), 404 sinon.
 - **RGPD** : mention de niveau 1 sous le formulaire et page statique
   `svelte-app/public/confidentialite.html` (servie par Nginx, hors PocketBase,
-  styles `/team-pages.css`, aucun placeholder). Seuls nom, email et message
+  styles `/team-pages.css`, aucun placeholder). Seuls nom, email, message — et
+  pour une proposition d'événement la date, le nombre de couverts et le lieu —
   sont stockés ; ni IP ni cookie. Responsable de traitement, base légale et
   durée consignés dans la page à confirmer par l'association avant la mise en
   prod. L'adresse de `confidentialite.html` doit rester égale à
@@ -889,9 +902,11 @@ saisit pas, et la publication exige un `region` connue et un `name` non vide.
   Emails résolus côté serveur (`users.emailVisibility = false`) et dédoublonnés
   par adresse (insensible à la casse) ; contenu identique → `mailer.sendBatch`
   (BCC), un email par personne.
-- Contenu `buildContactRequestEmail` (`lib/email-templates.js`) : nom, email,
-  message échappés, lien `/dashboard/teams/{teamId}/contact/{requestId}` (routes
-  SPA membres), mention « répondre depuis le tableau de bord ».
+- Contenu `buildContactRequestEmail` (`lib/email-templates.js`) : type
+  (`Proposition d'événement` / `Autre demande`) et, pour un événement, date
+  (`JJ/MM/AAAA`), couverts (> 0) et lieu — puis nom, email, message échappés,
+  lien `/dashboard/teams/{teamId}/contact/{requestId}` (routes SPA membres),
+  mention « répondre depuis le tableau de bord ».
 - `ENKA_CONTACT_MAIL_DRY_RUN=1` (dev) couvre **les deux** emails (notification
   et réponse) : aucun SMTP, succès simulé loggé `[contact][dry-run]` ; la
   réponse stocke `emailOk: true` et pose `answered`. Best-effort : un échec de

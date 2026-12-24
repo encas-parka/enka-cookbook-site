@@ -96,3 +96,15 @@ produit en v1 ; le TTL court et la relecture forcée suffisent.
 - **Modération/autorité superuser outillée par l'API** : la gestion passe
   aujourd'hui par la console ou le superuser ; une surface dédiée devient un
   autre contrat d'accès.
+
+## Amendement 24-12-2026 — formulaire de contact enrichi
+
+Quatre champs optionnels sont ajoutés à `team_contact_requests` (`requestType`,
+`eventDate`, `eventCovers`, `eventLocation`, migration
+`1797800500_team_contact_request_type.js`) pour distinguer « Proposition
+d'événement » d'« Autre demande » et recueillir la date (requise pour un
+événement), le nombre de couverts et le lieu (facultatifs). La décision reste
+inchangée : collection hors moteur de sync, aucune règle API modifiée. Ces
+quatre champs sont écrits par la route publique et ne figurent pas dans la
+clause `:changed` de l'`updateRule` — contrairement aux champs du visiteur
+antérieurs, un update API par un membre peut les modifier.

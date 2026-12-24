@@ -318,10 +318,13 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   dernières, lien « Voir toutes les demandes », états chargement /
   `RetryNotice` / vide ; jamais de badge sur le déclencheur du dock ni dans
   `StatusBar`) ; pages `ContactRequestsPage.svelte` (filtre statut, recherche,
-  pagination 20, `PageBack` → `/dashboard`) et `ContactRequestDetailPage.svelte`
-  (`PageHeader`, message, fil de réponses, formulaire de réponse, archivage
-  membres, suppression owners avec `ConfirmModal`, passage `new → read` par
-  update partiel `{ status: "read" }` à l'ouverture du détail). Utils de
+  pagination 20, `PageBack` → `/dashboard`, badge « Proposition d'événement »
+  sur la ligne quand `requestType === "event"`) et
+  `ContactRequestDetailPage.svelte` (`PageHeader`, message, fil de réponses,
+  formulaire de réponse, archivage membres, suppression owners avec
+  `ConfirmModal`, passage `new → read` par update partiel `{ status: "read" }`
+  à l'ouverture du détail, section « Proposition d'événement » — date, couverts
+  et lieu — rendue seulement pour `requestType === "event"`). Utils de
   libellés/badges : `utils/contact-request-status.ts`.
 - **Préférence utilisateur** : troisième interrupteur dans
   `NotificationPreferencesCard.svelte` (« Nouvelles demandes de contact de mes

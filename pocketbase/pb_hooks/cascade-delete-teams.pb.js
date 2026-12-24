@@ -19,6 +19,8 @@
  *     equipe propriétaire n'a pas de sens (delete, pas de detach)
  *   - team_pages (teamId reference directe, hors sync)
  *   - team_contact_requests (team reference directe, hors sync)
+ *   - team_borrowers (team reference directe, hors sync)
+ *   - team_borrower_settings (team reference directe, hors sync)
  *   - events.teams : retrait de l'id de la team des relations events.
  *     PB purgerait l'id lui-meme, mais sans bump de `updated` — le
  *     save explicite resynchronise les clients (delta sync).
@@ -196,7 +198,59 @@ onRecordDelete(function (e) {
       String(contactRequestsCount),
     );
 
-  // --- 7. Retirer l'id de la team des relations events.teams ---
+  // --- 7. Supprimer les emprunteurs de la team (hors sync) ---
+  var borrowersRecords = $app.findRecordsByFilter(
+    "team_borrowers",
+    "team = {:teamId}",
+    "",
+    999,
+    0,
+    { teamId: teamId },
+  );
+  var borrowersCount = borrowersRecords.length;
+  for (var br = 0; br < borrowersCount; br++) {
+    $app.delete(borrowersRecords[br]);
+  }
+  totalDeleted += borrowersCount;
+  $app
+    .logger()
+    .info(
+      "Cascade delete team: team_borrowers supprimes",
+      "teamId",
+      teamId,
+      "teamName",
+      teamName,
+      "count",
+      String(borrowersCount),
+    );
+
+  // --- 8. Supprimer les reglages emprunteurs de la team (hors sync) ---
+  var borrowerSettingsRecords = $app.findRecordsByFilter(
+    "team_borrower_settings",
+    "team = {:teamId}",
+    "",
+    999,
+    0,
+    { teamId: teamId },
+  );
+  var borrowerSettingsCount = borrowerSettingsRecords.length;
+  for (var bs = 0; bs < borrowerSettingsCount; bs++) {
+    $app.delete(borrowerSettingsRecords[bs]);
+  }
+  totalDeleted += borrowerSettingsCount;
+  $app
+    .logger()
+    .info(
+      "Cascade delete team: team_borrower_settings supprimes",
+      "teamId",
+      teamId,
+      "teamName",
+      teamName,
+      "count",
+      String(borrowerSettingsCount),
+    );
+
+  // --- 9. Retirer l'id de la team des relations events.teams ---
   // events.teams est une relation multi (maxSelect 999) : accessor natif
   // des champs multi, `record.getStringSlice()` (pas le piege goja des
   // champs JSON, autre canon : getString).

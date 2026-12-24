@@ -31,6 +31,8 @@ export const Collections = {
 	RecipeStats: "recipe_stats",
 	Recipes: "recipes",
 	ShareLinks: "share_links",
+	TeamBorrowerSettings: "team_borrower_settings",
+	TeamBorrowers: "team_borrowers",
 	TeamContactRequests: "team_contact_requests",
 	TeamPages: "team_pages",
 	Teamdocs: "teamdocs",
@@ -659,6 +661,53 @@ export type ShareLinksRecord = {
 	useCount?: number
 }
 
+export type TeamBorrowerSettingsRecord = {
+	/** Autorise l'emprunteur a declarer un retour (defaut faux). */
+	allowBorrowerReturn?: boolean
+	created: IsoAutoDateString
+	id: string
+	/** Lien emprunteur actif (absent de la ligne = defaut effectif faux). */
+	linkEnabled?: boolean
+	/** Date de la derniere rotation du jeton. */
+	rotatedAt?: IsoDateString
+	/** Equipe proprietaire des reglages (une ligne au plus par equipe). */
+	team: RecordIdString
+	/** Jeton URL-safe du lien emprunteur (genere cote serveur, unique). */
+	token: string
+	updated: IsoAutoDateString
+}
+
+export const TeamBorrowersStatusOptions = {
+	"active": "active",
+	"revoked": "revoked",
+} as const
+export type TeamBorrowersStatusOptions = typeof TeamBorrowersStatusOptions[keyof typeof TeamBorrowersStatusOptions]
+
+export const TeamBorrowersSourceOptions = {
+	"link": "link",
+	"invitation": "invitation",
+} as const
+export type TeamBorrowersSourceOptions = typeof TeamBorrowersSourceOptions[keyof typeof TeamBorrowersSourceOptions]
+export type TeamBorrowersRecord = {
+	created: IsoAutoDateString
+	id: string
+	/** Responsable auteur de l'invitation (nullifie a la suppression du compte). */
+	invitedBy?: RecordIdString
+	/** Date de la revocation (absente tant que la ligne est active). */
+	revokedAt?: IsoDateString
+	/** Responsable auteur de la revocation (nullifie a la suppression du compte). */
+	revokedBy?: RecordIdString
+	/** Origine de l'acces : lien emprunteur ou invitation d'un responsable. */
+	source: TeamBorrowersSourceOptions
+	/** Statut de la ligne : active ou revoked (historique conserve). */
+	status: TeamBorrowersStatusOptions
+	/** Equipe qui accorde le droit d'emprunt. */
+	team: RecordIdString
+	updated: IsoAutoDateString
+	/** Compte emprunteur (jamais membre actuel de l'equipe). */
+	user: RecordIdString
+}
+
 export const TeamContactRequestsStatusOptions = {
 	"new": "new",
 	"read": "read",
@@ -827,6 +876,8 @@ export type RecipeRevisionsResponse<Tsnapshot = unknown, Texpand = unknown> = Re
 export type RecipeStatsResponse<Texpand = unknown> = Required<RecipeStatsRecord> & BaseSystemFields<Texpand>
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
+export type TeamBorrowerSettingsResponse<Texpand = unknown> = Required<TeamBorrowerSettingsRecord> & BaseSystemFields<Texpand>
+export type TeamBorrowersResponse<Texpand = unknown> = Required<TeamBorrowersRecord> & BaseSystemFields<Texpand>
 export type TeamContactRequestsResponse<Treplies = unknown, Texpand = unknown> = Required<TeamContactRequestsRecord<Treplies>> & BaseSystemFields<Texpand>
 export type TeamPagesResponse<Texpand = unknown> = Required<TeamPagesRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
@@ -861,6 +912,8 @@ export type CollectionRecords = {
 	recipe_stats: RecipeStatsRecord
 	recipes: RecipesRecord
 	share_links: ShareLinksRecord
+	team_borrower_settings: TeamBorrowerSettingsRecord
+	team_borrowers: TeamBorrowersRecord
 	team_contact_requests: TeamContactRequestsRecord
 	team_pages: TeamPagesRecord
 	teamdocs: TeamdocsRecord
@@ -894,6 +947,8 @@ export type CollectionResponses = {
 	recipe_stats: RecipeStatsResponse
 	recipes: RecipesResponse
 	share_links: ShareLinksResponse
+	team_borrower_settings: TeamBorrowerSettingsResponse
+	team_borrowers: TeamBorrowersResponse
 	team_contact_requests: TeamContactRequestsResponse
 	team_pages: TeamPagesResponse
 	teamdocs: TeamdocsResponse

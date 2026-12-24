@@ -295,7 +295,10 @@ async function main(): Promise<void> {
       {
         name: `ProbeRace owner ${suffix}`,
         owners: [actorB.id],
-        members: [actorB.id],
+        // Les règles `materiel_loan` durcies réservent l'update direct aux
+        // membres de l'équipe propriétaire : les deux acteurs de la course
+        // doivent y être membres (le borrowerUser seul n'ouvre plus l'accès).
+        members: [actorB.id, actorA.id],
       },
       created.teams,
     );

@@ -12,7 +12,10 @@
  *      - `proceed` : suppression des équipes dont le compte est le seul membre
  *        (cascade `teams` existante), re-sauvegarde des autres (bump `updated`
  *        → `teams-resync-events` publie `team_left`), puis scrub des snapshots
- *        `events` (`guestUsers`, `contributors`), enfin `e.next()`.
+ *        `events` (`guestUsers`, `contributors`), suppression de ses lignes
+ *        `team_borrowers` (lignes des autres comptes dont il est
+ *        `invitedBy`/`revokedBy` : PocketBase nullifie la référence sans
+ *        cascade, ADR 0014), enfin `e.next()`.
  *
  * 2. `GET /api/enka/account-deletion-audit` — mêmes faits, sans écriture :
  *    bloqueurs à corriger et avertissements (matériel possédé, équipes qui
@@ -100,6 +103,21 @@ onRecordDelete(function (e) {
   // 3. Snapshots d'événements : `contributors` n'est pas une relation.
   var scrubbedEventIds = factsLib.scrubEventSnapshots(app, userId);
 
+  // 3b. Lignes emprunteur du compte (hors sync) : `invitedBy`/`revokedBy`
+  // des lignes d'autres comptes sont nullifiés par PocketBase (relations
+  // `users` sans cascade — ADR 0014).
+  var borrowerLines = app.findRecordsByFilter(
+    "team_borrowers",
+    "user = {:userId}",
+    "",
+    factsLib.PAGE_SIZE,
+    0,
+    { userId: userId },
+  );
+  for (var bl = 0; bl < borrowerLines.length; bl++) {
+    app.delete(borrowerLines[bl]);
+  }
+
   // 4. Trace exploitable (avec `PB_DEV=1` ou dans les logs du conteneur).
   app
     .logger()
@@ -113,6 +131,8 @@ onRecordDelete(function (e) {
       String(decision.teamUpdates.length),
       "eventsScrubbed",
       String(scrubbedEventIds.length),
+      "borrowerLinesRemoved",
+      String(borrowerLines.length),
     );
 
   e.next();

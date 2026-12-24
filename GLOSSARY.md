@@ -28,7 +28,7 @@ Liste individuelle des invitations et des RSVP portées par un événement. Sour
 _Avoid_: contributors (nom de champ), liste des gens
 
 **Éditeur**:
-Personne autorisée à modifier un événement : le créateur, et les participants confirmés. L'invitation et la gestion du partage sont des pouvoirs d'éditeur.
+Personne autorisée à modifier un événement : le créateur, et les participants confirmés. L'invitation et la gestion du partage sont des pouvoirs d'éditeur. Droit produit appliqué par le client (`EventsStore.svelte.ts::canUserEditEvent`) ; `events.updateRule` est une garde serveur grossière de visibilité (créateur, `guestUsers`, membres d'une équipe rattachée), héritée d'ADR 0002, qui ne définit pas l'Éditeur (ADR 0028 § Conséquences).
 _Avoid_: éditeur (pour une recette — dire collaborateur)
 
 ## Accès & partage

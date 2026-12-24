@@ -525,6 +525,13 @@ reste posé par `teams`.
 - **L'éditeur écrit les canaux en bloc** : les règles ne séparent pas « qui
   pose les grants » de « qui confirme son RSVP » — même updateRule pour
   tous les éditeurs ; modèle de confiance documenté dans l'ADR.
+- **Le droit d'édition produit n'est pas la garde serveur** : le client
+  applique `EventsStore.svelte.ts::canUserEditEvent` (créateur + participants
+  confirmés) pour l'édition, le partage, `listedPublicly` et les champs
+  publics ; `events.updateRule` (créateur, `guestUsers`, membres d'une équipe
+  rattachée) reste la garde serveur grossière de visibilité (ADR 0002,
+  ADR 0028 § Conséquences). `eventIsEditableByUser` (`recipe-share-view.ts`)
+  gouverne le grant de recette par audience, pas l'édition d'un événement.
 
 ### Ce que ce choix coûte
 
@@ -929,7 +936,9 @@ exposés par l'API.
   d'équipe publiée rattachée et reste sur les autres si une équipe est
   dépubliée ; sans aucune page publiée il n'apparaît nulle part. Le `<lastmod>`
   de la page inclut `events.updated` des événements publiés visibles.
-- Droit d'écriture inchangé : `events.updateRule` (créateur, `guestUsers`,
-  membres d'une équipe rattachée ; le registre RSVP `contributors` n'entre
-  pas). Le glossaire « Éditeur » diverge de cette règle et reste à trancher
-  séparément ; la fonctionnalité suit la règle serveur.
+- Droit d'écriture inchangé : le gate produit d'édition (`canUserEditEvent` :
+  créateur + participants confirmés, `EventsStore.svelte.ts`) gouverne la
+  modale d'édition et l'opt-in `listedPublicly` ; `events.updateRule`
+  (créateur, `guestUsers`, membres d'une équipe rattachée ; le registre RSVP
+  `contributors` n'entre pas) reste la garde serveur grossière commune aux
+  champs publics (ADR 0002, ADR 0028).

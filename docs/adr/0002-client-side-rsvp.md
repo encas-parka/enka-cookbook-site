@@ -59,3 +59,7 @@ API) avait déjà enterré le champ : aucune règle ne le lisait.
 - Une invitation fine côté serveur (réservation d'adresse, RSVP par email
   sans lien) demandera un nouvel ADR : le champ supprimé n'est pas
   réintroduit.
+- Amendement 24-12-2026 — le droit d'édition produit (`canUserEditEvent` :
+  créateur + participants confirmés) et la garde serveur grossière ci-dessus
+  sont deux étages distincts ; l'arbitrage est consigné dans ADR 0028
+  § Conséquences, sans modifier la présente décision.

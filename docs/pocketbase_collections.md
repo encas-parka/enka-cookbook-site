@@ -83,7 +83,12 @@ famille.
   `eventId.teams.members` chez les enfants), invité (`guestUsers ~`, champ
   multi direct), ou créateur (`createdBy =`). Les enfants le rejouent via
   `eventId.*` ; `teamdocs` ajoute `teamId.members ~` (racine mono, feuille
-  multi → LIKE).
+  multi → LIKE). C'est la **garde serveur grossière de visibilité** (ADR 0002) ;
+  le droit d'édition produit est côté client
+  `EventsStore.svelte.ts::canUserEditEvent` (créateur + participants
+  confirmés), appliqué à la modale d'édition, au partage et à `listedPublicly`
+  (ADR 0028 § Conséquences) ; `eventIsEditableByUser` (`recipe-share-view.ts`)
+  gouverne le grant de recette par audience, pas l'édition d'un événement.
 - **Garde d'identité au create** : le client revendique sa propre identité
   (`@request.body.createdBy = @request.auth.id`, ou `userId` /
   `responsibleId` selon la collection).
@@ -550,7 +555,10 @@ v1).
 Migration `1797800300_events_public_fields.js` : delta sur la collection
 existante, cinq champs, **aucune règle API modifiée** — les champs publics
 suivent `events.updateRule` (créateur, `guestUsers`, membres d'une équipe
-rattachée ; le registre RSVP `contributors` n'entre pas).
+rattachée ; le registre RSVP `contributors` n'entre pas), garde serveur
+grossière ; l'opt-in `listedPublicly` est gouverné côté client par le gate
+produit `canUserEditEvent` (créateur + participants confirmés), comme la
+modale d'édition (ADR 0028 § Conséquences).
 
 | Champ              | Type   | Contrainte / rôle                                                                |
 | ------------------ | ------ | ---------------------------------------------------------------------------------- |

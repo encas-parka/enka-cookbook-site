@@ -77,9 +77,16 @@ sont dispersées en France et le besoin est local à chaque page ; l'expérience
 - Deux jeux de champs coexistent sur un événement ; la modale d'édition copie
   les valeurs internes au premier remplissage puis vit sa vie (mention
   affichée que les valeurs copiées ne suivront plus l'événement interne).
-- Le droit d'écriture reste celui de la règle serveur de l'événement ; le
-  glossaire « Éditeur » (créateur + participants confirmés) diverge de cette
-  règle et n'est pas réécrit par cette décision.
+- Deux étages distincts (arbitrage 24-12-2026) : le droit d'édition produit
+  est « créateur + participants confirmés » (`EventsStore.svelte.ts::canUserEditEvent`,
+  appliqué par la modale d'édition, le partage, `listedPublicly` et les champs
+  publics) ; `events.updateRule` est une garde serveur grossière de visibilité
+  héritée d'ADR 0002 (créateur, `guestUsers`, membres d'une équipe rattachée).
+  Un invité ou membre non confirmé qui forge une requête API passe encore la
+  garde serveur ; un contributeur `accepted` hors canal de visibilité voit
+  l'UI éditable et sera refusé par le serveur (cas limite documenté).
+  `eventIsEditableByUser` (`recipe-share-view.ts`) gouverne le grant de
+  recette par audience, pas l'édition d'un événement.
 - Les dates publiques sont des journées locales Europe/Paris calculées par
   arithmétique pure, indépendante du fuseau du processus (tests sous plusieurs
   `TZ`) ; `TZ=Europe/Paris` reste requis pour l'heure murale des crons serveur
@@ -95,8 +102,12 @@ sont dispersées en France et le besoin est local à chaque page ; l'expérience
   dédiée et un modèle de flux sont à créer ; le bloc local ne suffit plus.
 - **Rich snippets événementiels requis** (JSON-LD `Event`) : exigerait une
   page-feuille par événement et une révision du rendu public.
-- **Droit d'édition des événements réconcilié avec le glossaire** : si
-  `events.updateRule` change (participants confirmés), l'opt-in public suit la
-  règle sans autre changement.
+- **Refus serveur d'un invité non confirmé exigé par le mainteneur** : rouvre
+  ADR 0002 et exige une autorité RSVP serveur (route ou hook de contrôle,
+  `contributors` JSON non traversable), la mise à jour des 5 collections
+  sœurs (`event_materiel`, `event_todos`, `products`, `purchases`, `teamdocs`)
+  et la préservation de l'écriture du passage `invited → accepted` par
+  l'invité ; `events.updateRule` suit alors ce périmètre et l'opt-in public
+  suit sans autre changement.
 - **Brouillon séparé du publié pour les événements** : les champs publics
   actuels ne portent pas de cycle brouillon/public en deux états.

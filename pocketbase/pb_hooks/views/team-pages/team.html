@@ -34,24 +34,35 @@
 <section class="section" aria-labelledby="nous-contacter">
 <h2 id="nous-contacter">Nous contacter</h2>
 <p class="form-intro">Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.</p>
+{{if .contactErrorList}}
+<div class="error-summary" role="alert" tabindex="-1">
+<h3>Le message n'a pas pu être envoyé</h3>
+<ul>
+{{range .contactErrorList}}<li>{{.}}</li>{{end}}
+</ul>
+</div>
+{{end}}
 <form class="contact-form" method="post"{{if .contactAction}} action="{{.contactAction}}"{{end}}>
 <p class="form-hint">Les champs marqués d'un astérisque (*) sont obligatoires.</p>
 <div class="hp" aria-hidden="true">
 <label for="website">Site web</label>
-<input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+<input id="website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
 </div>
 <div class="field">
 <label for="senderName">Votre nom *</label>
-<input id="senderName" name="senderName" type="text" autocomplete="name" maxlength="100" required>
+<input id="senderName" name="senderName" type="text" autocomplete="name" maxlength="100" required value="{{.contactValues.senderName}}"{{if .contactErrors.senderName}} aria-describedby="{{.contactAria.senderName}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.senderName}}<p class="field-error" id="senderName-error">{{.contactErrors.senderName}}</p>{{end}}
 </div>
 <div class="field">
 <label for="senderEmail">Votre adresse email *</label>
-<input id="senderEmail" name="senderEmail" type="email" autocomplete="email" maxlength="254" required>
+<input id="senderEmail" name="senderEmail" type="email" autocomplete="email" maxlength="254" required value="{{.contactValues.senderEmail}}"{{if .contactErrors.senderEmail}} aria-describedby="{{.contactAria.senderEmail}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.senderEmail}}<p class="field-error" id="senderEmail-error">{{.contactErrors.senderEmail}}</p>{{end}}
 </div>
 <div class="field">
 <label for="message">Votre message *</label>
-<textarea id="message" name="message" rows="8" maxlength="4000" required aria-describedby="message-hint"></textarea>
+<textarea id="message" name="message" rows="8" maxlength="4000" required aria-describedby="{{.contactAria.message}}"{{if .contactErrors.message}} aria-invalid="true"{{end}}>{{.contactValues.message}}</textarea>
 <p class="field-hint" id="message-hint">4000 caractères maximum.</p>
+{{if .contactErrors.message}}<p class="field-error" id="message-error">{{.contactErrors.message}}</p>{{end}}
 </div>
 <p class="privacy-note">Vos nom, adresse email et message sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
 <button type="submit" class="button">Envoyer le message</button>

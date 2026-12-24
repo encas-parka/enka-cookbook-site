@@ -260,6 +260,12 @@ function genericMetaDescription(teamName, city) {
  * @param {Date}   [options.now]
  * @param {boolean} [options.preview] apercu owner : non indexable, sans
  *                 canonical ni action de formulaire, assets absolus
+ * @param {boolean} [options.errorPage] re-rendu 200 du formulaire en erreur :
+ *                 non indexable, sans canonical/OG/Twitter/JSON-LD (aucune
+ *                 URL absolue : la base publique peut manquer)
+ * @param {{ values?: Object, errors?: Object }} [options.contactForm] saisie
+ *                 conservee et erreurs par champ (`senderName`,
+ *                 `senderEmail`, `message`)
  * @returns {Object}
  */
 function buildTeamPageModel(options) {
@@ -269,6 +275,7 @@ function buildTeamPageModel(options) {
   var baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   var associationEmail = String(input.associationEmail || "");
   var preview = input.preview === true;
+  var errorPage = input.errorPage === true;
   var slug = String(pageInput.slug || "");
   var name = String(
     teamInput.name === undefined || teamInput.name === null
@@ -289,7 +296,8 @@ function buildTeamPageModel(options) {
     summary || body || genericMetaDescription(name, city),
     META_DESCRIPTION_MAX,
   );
-  var canonical = preview ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
+  var canonical =
+    preview || errorPage ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
   var pageUrl = baseUrl + DIRECTORY_PATH + "/" + slug;
   var social = buildSocialMeta(title, metaDescription, pageUrl, baseUrl);
 
@@ -326,6 +334,26 @@ function buildTeamPageModel(options) {
     });
   }
 
+  var formInput = input.contactForm || {};
+  var formValuesInput = formInput.values || {};
+  var formErrorsInput = formInput.errors || {};
+  var contactValues = {
+    senderName: String(formValuesInput.senderName || ""),
+    senderEmail: String(formValuesInput.senderEmail || ""),
+    message: String(formValuesInput.message || ""),
+  };
+  var contactErrors = {};
+  var contactErrorList = [];
+  var errorFields = ["senderName", "senderEmail", "message"];
+  for (var f = 0; f < errorFields.length; f++) {
+    var errorField = errorFields[f];
+    if (formErrorsInput[errorField]) {
+      var errorMessage = String(formErrorsInput[errorField]);
+      contactErrors[errorField] = errorMessage;
+      contactErrorList.push(errorMessage);
+    }
+  }
+
   var metaParts = [];
   if (city) metaParts.push(city);
   if (regionLabel) metaParts.push(regionLabel);
@@ -334,13 +362,13 @@ function buildTeamPageModel(options) {
   model.title = title;
   model.metaDescription = metaDescription;
   model.canonical = canonical;
-  model.robots = preview ? "noindex" : "";
+  model.robots = preview || errorPage ? "noindex" : "";
   model.preview = preview;
   model.metaCsp = preview ? PREVIEW_CSP : "";
   model.assetBase = preview ? baseUrl : "";
-  model.og = social.og;
-  model.twitter = social.twitter;
-  model.jsonLd = organization;
+  model.og = errorPage ? null : social.og;
+  model.twitter = errorPage ? null : social.twitter;
+  model.jsonLd = errorPage ? null : organization;
   model.team = {
     name: name,
     city: city,
@@ -354,6 +382,17 @@ function buildTeamPageModel(options) {
   };
   model.contactFormEnabled = contactFormEnabled;
   model.contactAction = preview ? "" : DIRECTORY_PATH + "/" + slug + "/contact";
+  model.contactValues = contactValues;
+  model.contactErrors = contactErrors;
+  model.contactErrorList = contactErrorList;
+  model.contactHasErrors = contactErrorList.length > 0;
+  model.contactAria = {
+    senderName: contactErrors.senderName ? "senderName-error" : "",
+    senderEmail: contactErrors.senderEmail ? "senderEmail-error" : "",
+    message: contactErrors.message
+      ? "message-error message-hint"
+      : "message-hint",
+  };
   model.events = events;
   model.eventsEmpty = events.length === 0;
   return model;

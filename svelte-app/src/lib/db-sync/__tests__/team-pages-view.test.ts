@@ -42,6 +42,15 @@ interface ViewModel {
   eventsEmpty?: boolean;
   contactFormEnabled?: boolean;
   contactAction?: string;
+  contactValues?: {
+    senderName: string;
+    senderEmail: string;
+    message: string;
+  };
+  contactErrors?: Record<string, string>;
+  contactErrorList?: string[];
+  contactHasErrors?: boolean;
+  contactAria?: { senderName: string; senderEmail: string; message: string };
   preview?: boolean;
   metaCsp?: string;
   assetBase?: string;
@@ -205,6 +214,87 @@ describe("buildTeamPageModel", () => {
     const withForm = teamModel();
     expect(withForm.contactFormEnabled).toBe(true);
     expect(withForm.contactAction).toBe("/cantines/cantine-du-port/contact");
+  });
+
+  it("expose des valeurs de formulaire vides et aucune erreur par defaut", () => {
+    const model = teamModel();
+    expect(model.contactValues).toEqual({
+      senderName: "",
+      senderEmail: "",
+      message: "",
+    });
+    expect(model.contactErrors).toEqual({});
+    expect(model.contactErrorList).toEqual([]);
+    expect(model.contactHasErrors).toBe(false);
+    expect(model.contactAria).toEqual({
+      senderName: "",
+      senderEmail: "",
+      message: "message-hint",
+    });
+  });
+
+  it("re-rendu d'erreurs : valeurs conservees, erreurs par champ, sans URL absolue ni OG", () => {
+    const model = teamModel({
+      baseUrl: "",
+      errorPage: true,
+      contactForm: {
+        values: {
+          senderName: "<script>alert(1)</script> Camille",
+          senderEmail: "pas-un-email",
+          message: "Mon message",
+        },
+        errors: {
+          senderEmail: "Indiquez une adresse email valide.",
+          message: "Écrivez votre message.",
+        },
+      },
+    });
+
+    expect(model.robots).toBe("noindex");
+    expect(model.canonical).toBe("");
+    expect(model.og).toBeNull();
+    expect(model.twitter).toBeNull();
+    expect(model.jsonLd).toBeNull();
+    expect(model.contactAction).toBe("/cantines/cantine-du-port/contact");
+    expect(model.contactValues).toEqual({
+      senderName: "<script>alert(1)</script> Camille",
+      senderEmail: "pas-un-email",
+      message: "Mon message",
+    });
+    expect(model.contactErrors).toEqual({
+      senderEmail: "Indiquez une adresse email valide.",
+      message: "Écrivez votre message.",
+    });
+    expect(model.contactErrorList).toEqual([
+      "Indiquez une adresse email valide.",
+      "Écrivez votre message.",
+    ]);
+    expect(model.contactHasErrors).toBe(true);
+    expect(model.contactAria).toEqual({
+      senderName: "",
+      senderEmail: "senderEmail-error",
+      message: "message-error message-hint",
+    });
+  });
+
+  it("les erreurs sont ordonnees nom, email, message", () => {
+    const model = teamModel({
+      baseUrl: "",
+      errorPage: true,
+      contactForm: {
+        values: { senderName: "", senderEmail: "", message: "" },
+        errors: {
+          message: "Message requis.",
+          senderName: "Nom requis.",
+          senderEmail: "Email requis.",
+        },
+      },
+    });
+    expect(model.contactErrorList).toEqual([
+      "Nom requis.",
+      "Email requis.",
+      "Message requis.",
+    ]);
   });
 
   it("mappe les evenements publics et leur periode formatee", () => {

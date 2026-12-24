@@ -96,7 +96,9 @@
     data-section="public-location"
   >
     <h3 class="text-lg font-semibold">Localisation</h3>
-
+    <span class="fieldset-label text-sm"
+      >Ces information seront affichée sur la page et dans l'annuaire.</span
+    >
     <fieldset class="fieldset">
       <legend class="fieldset-legend flex items-center gap-1">
         <MapPin size={16} />
@@ -114,10 +116,6 @@
           <option value={option.slug}>{option.label}</option>
         {/each}
       </select>
-      <span class="fieldset-label text-xs"
-        >Facultatif : renseignez-la pour que votre page apparaisse dans le
-        filtre par région de l'annuaire.</span
-      >
     </fieldset>
 
     <div class="grid gap-4 sm:grid-cols-2">
@@ -138,10 +136,6 @@
             maxResults={20}
           />
         </div>
-        <span class="fieldset-label text-xs"
-          >Texte libre ; l'auto-complétion propose les départements français (le
-          libellé est enregistré, le code n'est qu'un repère).</span
-        >
       </fieldset>
 
       <fieldset class="fieldset">
@@ -155,9 +149,6 @@
           aria-label="Ville"
           data-role="public-page-city"
         />
-        <span class="fieldset-label text-xs"
-          >Affichée sur la page et dans l'annuaire.</span
-        >
       </fieldset>
     </div>
   </section>
@@ -178,13 +169,15 @@
         {disabled}
         aria-label="Votre cantine, en quelques mots"
         data-role="public-page-summary"></textarea>
-      <span class="fieldset-label text-xs"
-        >Apparaît en tête de votre page, sur votre carte dans l'annuaire des
-        cantines et dans la description de la page.</span
-      >
-      <span class="fieldset-label text-xs"
-        >{summary.length}/{TEAM_PAGE_SUMMARY_MAX} caractères</span
-      >
+      <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+        <span class="fieldset-label text-xs"
+          >Apparaît en tête de votre page, sur votre carte dans l'annuaire des
+          cantines et dans la description de la page.</span
+        >
+        <span class="fieldset-label text-xs"
+          >{summary.length}/{TEAM_PAGE_SUMMARY_MAX} caractères</span
+        >
+      </div>
     </fieldset>
 
     <fieldset class="fieldset">
@@ -197,12 +190,14 @@
         {disabled}
         aria-label="Présentation"
         data-role="public-page-body"></textarea>
-      <span class="fieldset-label text-xs"
-        >Apparaît dans la section « À propos » de votre page, sous le résumé.</span
-      >
-      <span class="fieldset-label text-xs"
-        >{body.length}/{TEAM_PAGE_BODY_MAX} caractères</span
-      >
+      <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+        <span class="fieldset-label text-xs"
+          >Apparaît dans la section « À propos » de votre page, sous le résumé.</span
+        >
+        <span class="fieldset-label text-xs"
+          >{body.length}/{TEAM_PAGE_BODY_MAX} caractères</span
+        >
+      </div>
     </fieldset>
 
     <fieldset class="fieldset">
@@ -215,13 +210,15 @@
         {disabled}
         aria-label="Annonces"
         data-role="public-page-annonces"></textarea>
-      <span class="fieldset-label text-xs"
-        >Apparaît dans une section « Annonces » de votre page, juste après la
-        présentation.</span
-      >
-      <span class="fieldset-label text-xs"
-        >{annonces.length}/{TEAM_PAGE_ANNONCES_MAX} caractères</span
-      >
+      <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+        <span class="fieldset-label text-xs"
+          >Apparaît dans une section « Annonces » de votre page, juste après la
+          présentation.</span
+        >
+        <span class="fieldset-label text-xs"
+          >{annonces.length}/{TEAM_PAGE_ANNONCES_MAX} caractères</span
+        >
+      </div>
     </fieldset>
   </section>
 
@@ -246,7 +243,7 @@
         >Les informations sur ces événements (nom, dates, description, lieu) se
         renseignent depuis la page d'édition de chaque événement, section «
         Pages publiques ». Seuls les événements confirmés et publiés
-        apparaissent.</span
+        apparaitront.</span
       >
     </fieldset>
   </section>

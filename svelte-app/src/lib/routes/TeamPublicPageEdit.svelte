@@ -346,16 +346,7 @@
       </button>
     </div>
   {:else}
-    <PageHeader title="Page publique">
-      {#snippet meta()}
-        <p
-          class="text-base-content/70 text-sm"
-          data-role="public-page-team-name"
-        >
-          {team.name}
-        </p>
-      {/snippet}
-
+    <PageHeader title="Page publique -  {team.name}">
       {#snippet badge()}
         {#if page}
           <span

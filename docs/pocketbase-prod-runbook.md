@@ -4,7 +4,8 @@ Scope: cutover Appwrite → PocketBase en production, promotion du `data.db`
 validé, bootstrap de l'instance, validation, rollback et maintenance sur une
 base vivante. Lire avant tout geste sur la base de production.
 Maintenance: mettre à jour à chaque changement de topologie 1.8, de version
-PocketBase, de script de maintenance ou de politique de backup. Le pipeline
+PocketBase, de script de maintenance, de politique de backup ou des
+dépendances de routage/cache des pages publiques d'équipes (§ 10). Le pipeline
 local (phases A–D, verdicts) reste documenté dans
 [`scripts_dev/doc_migrationPb.md`](../scripts_dev/doc_migrationPb.md) ; ce
 runbook ne le duplique pas, il ajoute la couche prod.
@@ -147,7 +148,7 @@ one-off bâti sur l'image PB.
 | Superuser prod              | `_superusers`       | compte dédié, mot de passe fort, IP allowlist si possible (`superuser ips`)            |
 | Catalogue matériel          | `materiel_catalog`  | seedé au build (§ 3) ; à défaut re-seeder ici : `bun run scripts_dev/materiel-catalog/import.ts --url https://<prod> --allow-remote` (superuser prod en env, jamais le `.env.local` de dev) — critère : 224 lignes en lecture publique, re-jeu sans écriture |
 | `appURL`                    | `_params`           | URL publique de la SPA — base des `{APP_URL}` des templates                            |
-| `ENKA_BASE_URL`             | env du service      | URL publique de la SPA (liens des hooks)                                               |
+| `ENKA_BASE_URL`             | env du service      | URL publique de la SPA (liens des hooks ; pour les pages publiques d'équipes : origine canonique exacte de la SPA, apex/www compris, sans slash final — échec fermé 500 si absente/invalide) |
 | SMTP                        | `_params`           | hôte, port, auth et expéditeur configurés ; sinon `getSenderAddress()` lève            |
 | Batch                       | `_params`           | `{enabled: true, maxRequests: 50, timeout: 3}`                                         |
 | Rate limits                 | `_params`           | relever le dev (`GET /api/settings`) et rejouer                                        |
@@ -155,7 +156,9 @@ one-off bâti sur l'image PB.
 | Délivrabilité email         | DNS + `_params`     | SPF/DKIM/DMARC du domaine d'envoi, expéditeur surveillé ; tester Proton, GMX et Riseup avant l'annonce |
 | Clés legacy navigateur      | app               | `appwrite-user-*`, `cookieFallback`, `enka-cutover-resolved` conservées pendant la fenêtre de stabilité |
 | `ENKA_REVIEW_DIGEST_ENABLED`| env du service      | `1` pour activer le cron du digest                                                     |
-| `TZ`                        | env du service      | `Europe/Paris` (le cron `0 7 * * *` est en heure serveur)                              |
+| `ENKA_PUBLIC_CONTACT_EMAIL` | env du service      | adresse de contact de l'association (pied de page public, page de confidentialité) ; échec fermé 500 des pages HTML publiques et de l'aperçu si absente/invalide ; doit être égale aux `mailto:` de `svelte-app/public/confidentialite.html` (§ 10) |
+| `ENKA_CONTACT_MAIL_DRY_RUN` | env de dev seulement | `1` : aucun SMTP, succès simulé loggé pour la notification et la réponse à une demande de contact ; jamais en prod |
+| `TZ`                        | env du service      | `Europe/Paris` (cron `0 7 * * *` en heure serveur ; aussi prédicat des dates publiques d'événements et cron de purge des demandes de contact) |
 | Backups                     | `_params`           | S3/R2 activé, rétention, alerte d'échec (SMTP requis)                                  |
 | `VITE_POCKETBASE_URL`       | build SPA           | origine prod injectée au build                                                         |
 
@@ -336,6 +339,161 @@ avec un conteneur one-off si le volume n'est pas accessible depuis l'hôte.
   `localhost:8090`), et vérification du build servi.
 - **Garde de cible** : uniformiser le refus des cibles distantes sur les
   scripts destructifs (finding ouvert).
+
+## 10. Pages publiques d'équipes — routage, cache edge et exploitation
+
+Les pages publiques d'équipes (`/cantines`, `/cantines/{slug}`, formulaire et
+page merci, `/sitemap.xml`) sont rendues par PocketBase
+([`pocketbase_collections.md`](pocketbase_collections.md) § Routes des pages
+publiques d'équipes ; flux :
+[`pocketbase-flux-metier.md`](pocketbase-flux-metier.md) § Pages publiques
+d'équipes — annuaire, formulaire, réponse et rétention). L'infrastructure
+Traefik / Cloudflare / Dokploy n'est pas versionnée dans le dépôt : cette
+section consigne les prérequis et les gestes d'exploitation, elle ne les
+configure pas.
+
+### 10.1 Traefik (Dokploy) — routage vers PocketBase
+
+- Routeurs `Path(/cantines) || PathPrefix(/cantines/)` et `Path(/sitemap.xml)`
+  → PocketBase, **prioritaires** sur `/` → Nginx (la SPA).
+- Ne pas capturer `/cantines-*` (le préfixe `/cantines` seul et `/cantines/`
+  seulement ; `/cantines-x` reste SPA ou 404 SPA).
+- Aucune route SPA `/cantines` n'existe : la sidebar et le routage client
+  n'emmènent jamais par sv-router sur ces chemins.
+- `robots.txt` et `confidentialite.html` restent servis par Nginx depuis les
+  assets SPA (`svelte-app/public/`).
+- `/api/*` (aperçu `GET /api/enka/team-page-preview/{slug}`, réponse `POST
+  /api/enka/contact-reply`, crons) reste routé vers PocketBase, hors cache
+  edge.
+
+### 10.2 Cloudflare — cache edge et purge
+
+- **Cache Rule** `GET`/`HEAD` sur `Path(/cantines)`, `PathPrefix(/cantines/)`
+  et `Path(/sitemap.xml)` : *Eligible*, *Edge TTL* suit l'origine
+  (`Cache-Control: public, max-age=60, s-maxage=300` ; `s-maxage` pilote le
+  cache edge, la fraîcheur d'un changement publié est bornée à ≤ 5 min).
+- `404`, erreurs, `303`, `405` et l'aperçu portent `Cache-Control: no-store`.
+  Le 429 porte un `Cache-Control` vide côté PocketBase : vérifier au smoke que
+  POST, 404 et 429 ne sont **pas** servis depuis le cache (`cf-cache-status`
+  différent de `HIT`). Un 404 non caché rend une première publication visible
+  immédiatement.
+- `/api/*` reste hors de l'allowlist de cache (aperçu et réponse).
+- `robots.txt` (ligne `Sitemap: https://<domaine-prod>/sitemap.xml` — valeur
+  actuelle de repli `https://enka-cookbook.app/sitemap.xml`, à figer au
+  déploiement) est cachable par défaut : purger `/robots.txt` après toute
+  modification ou au déploiement de la ligne.
+
+### 10.3 Variables d'environnement et échec fermé
+
+- `ENKA_BASE_URL` — **obligatoire** : origine canonique exacte de la SPA
+  (`window.location.origin` en prod, apex/www compris, sans slash final). Elle
+  sert aux URLs absolues (canonical, Open Graph, sitemap, liens des emails) et
+  le lien public affiché côté SPA est construit depuis `window.location.origin`.
+  Absente ou invalide → 500 + log sur `/cantines`, `/cantines/{slug}`,
+  `/sitemap.xml` et l'aperçu. Exception : `POST /cantines/{slug}/contact`
+  valide enregistre la demande et redirige en relatif même sans elle
+  (notification sautée avec log).
+- `ENKA_PUBLIC_CONTACT_EMAIL` — **obligatoire** : adresse de contact de
+  l'association, portée par le pied de page public (liens Annuaire,
+  Confidentialité, email) et le canal de droits. Absente ou invalide → 500 +
+  log sur les pages HTML publiques (annuaire, page, 404 attrape-tout, `/merci`,
+  re-rendu d'erreurs du POST) et l'aperçu ; le sitemap XML ne rend pas le pied
+  de page et n'en dépend pas. Le pied de page ne l'omet jamais silencieusement.
+  Elle doit être **égale** à l'adresse recopiée à la main dans
+  `svelte-app/public/confidentialite.html` (voir § 10.5).
+- `ENKA_CONTACT_MAIL_DRY_RUN=1` — dev seulement : aucun SMTP, succès simulé
+  loggé `[contact][dry-run]` pour la notification d'une nouvelle demande et
+  pour la réponse (`emailOk: true`, statut `answered`). Jamais en prod.
+- `TZ=Europe/Paris` — prédicat des dates publiques d'événements (fins de
+  journée locales Paris, la lib pure étant indépendante du fuseau processus) et
+  cron de purge `purge_team_contact_requests` (`30 3 * * *`, heure serveur).
+- SMTP déjà configuré (SPF/DKIM/DMARC prérequis) : la réponse à une demande
+  part avec `From` = expéditeur applicatif (`getSenderAddress()`) et `Reply-To`
+  = `team_pages.contactEmail` de l'équipe (jamais de `From` arbitraire).
+- **Dev local** : `scripts_dev/pb-dev.sh` source `scripts_dev/.env.local`
+  (gitignoré) s'il existe ; lignes attendues localement :
+  `ENKA_BASE_URL=http://localhost:5173`,
+  `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
+  `ENKA_CONTACT_MAIL_DRY_RUN=1`.
+
+### 10.4 Rate-limit
+
+- Règles `_params.settings.rateLimits.rules` — audience `@guest`, valeurs
+  relevées en sonde (à ajuster et à rejouer au bootstrap prod) :
+  `{ label: "/cantines", duration: 10, maxRequests: 20 }` et
+  `{ label: "/cantines/", duration: 10, maxRequests: 20 }`. Compteurs
+  indépendants par label, `/sitemap.xml` épargné ; mesuré : 20 × 200 puis 429.
+- Les GET de pages sont absorbés par le cache edge ; la protection réelle porte
+  sur le POST du formulaire.
+- Le 429 porte un `Cache-Control` vide : vérifier au smoke Cloudflare qu'il
+  n'est pas mis en cache. Note locale : le rate-limit `*:auth` (2 requêtes /
+  3 s) peut faire échouer deux invocations rapprochées de scripts/sondes ; ce
+  n'est pas un bug.
+
+### 10.5 Smoke, contrôle d'égalité d'adresse et modération
+
+- **Smoke HTTP** (`scripts_dev/smoke-public-pages.sh`, exécutable depuis le
+  poste opérateur ; la cible prod n'est pas touchée par le run de
+  développement) :
+
+  ```bash
+  bash scripts_dev/smoke-public-pages.sh \
+    --base-url=https://<domaine-prod> --slug=<slug-d-une-equipe-publiee> \
+    [--post] [--expect-cf]
+  ```
+
+  Vérifie `/cantines`, `/cantines/{slug}` (200, `Content-Type:
+  text/html; charset=utf-8`, `Cache-Control: public, max-age=60,
+  s-maxage=300`, CSP exacte, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, aucun `Set-Cookie`,
+  canonical, indexable), `/sitemap.xml` (200
+  `application/xml; charset=utf-8`, lien équipe), 404 HTML (`no-store`,
+  `X-Robots-Tag: noindex`, CSP, « Page introuvable ») ; `--post` : POST
+  formulaire → `303 Location: /cantines/{slug}/merci` (`no-store`, `noindex`)
+  puis GET `/merci` 200 (`no-store`, `noindex`, confirmation) ; `--expect-cf` :
+  2ᵉ GET → `cf-cache-status: HIT` sur `/cantines`, la page et le sitemap, non
+  `HIT` sur le POST et le 404. **`--post` crée une vraie demande de contact**
+  (nom « Smoke test », email `smoke-test@example.test`) : le réserver à une
+  équipe publiée de test et supprimer la demande ensuite. Un run local vert
+  avec `--post` sert de preuve de non-régression ; la cible prod reste à
+  jouer au déploiement.
+- **Contrôle d'égalité de l'adresse de contact** (`scripts_dev/
+  check-public-contact-email.ts`) — à consigner et rejouer après **toute
+  rotation** de l'adresse :
+
+  ```bash
+  ENKA_PUBLIC_CONTACT_EMAIL=<adresse> bun run scripts_dev/check-public-contact-email.ts \
+    [--url=https://<domaine-prod>/cantines/<slug>]
+  ```
+
+  Compare les `mailto:` de `svelte-app/public/confidentialite.html` (adresse
+  présente, unique) à `ENKA_PUBLIC_CONTACT_EMAIL` et, avec `--url`, à
+  l'adresse unique du `<footer>` de la page rendue. Sortie `VERDICT` par
+  contrôle puis `VERDICT global` ; code de sortie 1 à la moindre divergence.
+- **Modération / abus** : retrait plateforme par superuser (`published =
+  false` depuis `/_/`, ou suppression du record), tracé par `updated` et les
+  logs serveur ; canal de signalement `mailto:` de l'association en pied de
+  page et sur `confidentialite.html`. Suppression définitive d'une demande de
+  contact : owner depuis le tableau de bord ; rétention automatique à 12 mois
+  (`purge_team_contact_requests`, lots de 500 ; déclenchement manuel
+  `POST /api/crons/purge_team_contact_requests` → 204).
+- **Service worker** : la denylist `navigateFallbackDenylist` de
+  `svelte-app/vite.config.ts` exclut `/cantines`, `/sitemap.xml` et
+  `/confidentialite(.html)` du fallback de navigation. Constat de build : le
+  `sw.js` construit n'inclut pas `index.html` dans son precache alors que
+  `createHandlerBoundToURL("index.html")` est appelé — finding séparé, correctif
+  hors déploiement des pages publiques. Constat SvelteKit 3 (sorti 01-10-2026) :
+  `$service-worker` supprimé au profit de `$app/service-worker` (projet TS
+  séparé), `$app/env`, `$app/manifest`, `$app/paths` ; la SPA reste hors
+  SvelteKit (`vite-plugin-pwa` + workbox).
+- **Valeurs à confirmer avant publication** (proposées en attendant, à valider
+  par l'association) : identité du responsable de traitement (« Enka
+  Cookbook ») et adresse de contact (`contact@enka-cookbook.app`), base légale
+  (intérêt légitime), durée de conservation (12 mois après dernier échange),
+  hébergement dans l'Union européenne, domaine canonique de production
+  (`ENKA_BASE_URL` et ligne `Sitemap:` de `robots.txt`). Contenu de
+  `confidentialite.html` à recopier dans le dépôt à la main ; aucun placeholder
+  en prod.
 
 ## Références
 

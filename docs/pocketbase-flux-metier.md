@@ -5,7 +5,8 @@ lisent pas dans le schéma seul — modèle de stock `materiel`, cycle de vie de
 emprunts, flux `ingredients`, matériel de recette, version de recette et
 dérivation du label, invitation RSVP, relations vs références faibles,
 suppressions (compte,
-matériel, tombstones `deletions`). Lire avant de toucher un de ces parcours.
+matériel, tombstones `deletions`), pages publiques d'équipes. Lire avant de
+toucher un de ces parcours.
 Maintenance: mettre à jour quand un de ces flux change. Le schéma et les règles
 restent dans [pocketbase_collections.md](pocketbase_collections.md), les avis et
 l'historique dans [avis-et-notes.md](avis-et-notes.md).
@@ -768,3 +769,167 @@ réelle est une sonde sur copie jetable de `pb_data` :
 PATCH superuser → un seul lot, re-sauvegarde → aucun, non-superuser → champ
 Hidden invisible et non modifiable, filtre superuser par groupe → audience
 résolue, rejeu → seuls les échecs repartent.
+
+## Pages publiques d'équipes — annuaire, formulaire, réponse et rétention
+
+Schéma, règles et hooks : [`pocketbase_collections.md`](pocketbase_collections.md)
+§ Collections `team_pages` et `team_contact_requests`, § Champs publics des
+événements, § Routes des pages publiques d'équipes. Arbitrages :
+[ADR 0026](adr/0026-pages-publiques-rendu-pocketbase.md),
+[ADR 0027](adr/0027-pages-publiques-hors-sync.md),
+[ADR 0028](adr/0028-evenements-publies-champs-publics.md). Côté app :
+`svelte-app/src/lib/services/pb-team-pages.ts`, `pb-contact-requests.ts` et
+les stores mémoire TTL 60 s `TeamPageStore` / `ContactRequestsStore`.
+
+Les deux collections vivent **hors du moteur de sync** : aucune table Dexie,
+aucune tombstone, aucun temps réel. La lecture publique passe exclusivement par
+les routes serveur qui contournent les règles via `$app` — aucune règle
+anonyme, donc brouillons, `contactEmail`, membres et owners ne sont jamais
+exposés par l'API.
+
+### Pages HTML et SEO rendues par PocketBase
+
+- `/cantines` : annuaire des équipes publiées (nom, ville, région, résumé,
+  lien vers la page), indexable. Filtre `GET ?region=<slug>` sans JavaScript ;
+  région connue → vue filtrée `noindex, follow` avec canonical auto-référent
+  et titre dédié ; région absente ou inconnue → liste complète ; état vide
+  explicite en 200 indexable.
+- `/cantines/{slug}` : page publiée (`title`, meta description, canonical
+  absolu, OG/Twitter, JSON-LD `Organization`, sections « À propos », « Nos
+  prochaines cantines », « Nous contacter » si `contactFormEnabled`) ; slug
+  inconnu, non publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`)
+  → 404 HTML `no-store` + `noindex`. Jamais `contactEmail`, membres, owners,
+  brouillons ni événements non publiés.
+- `/sitemap.xml` : URLs absolues échappées, `<lastmod>` = max réel des données
+  visibles (page = max `team_pages.updated`, `teams.updated`, `events.updated`
+  des événements publiés visibles de la page ; `/cantines` = max des pages
+  publiées, omis sans donnée ; omis quand aucune donnée).
+- **Échec fermé** : `ENKA_BASE_URL` (origine canonique de la SPA, sans slash
+  final) ou `ENKA_PUBLIC_CONTACT_EMAIL` absente/invalide → 500 + log serveur
+  sur les pages HTML publiques et l'aperçu (le sitemap ne dépend que de
+  `ENKA_BASE_URL`). Aucun repli silencieux vers un autre domaine ou l'omission
+  du pied de page.
+- Découverte : lien « Cantines » dans `HeaderNav` (ancre réelle `<a
+  href="/cantines">` hors sv-router), liens pied de page (annuaire,
+  `confidentialite.html`, email association), liens croisés annuaire ↔ pages
+  d'équipe.
+- Aperçu owner : `GET /api/enka/team-page-preview/{slug}` rend le même HTML
+  (`preview: true`, canonical omis, formulaire neutralisé sans `action`,
+  `noindex`, `no-store`, CSP en en-tête et en `<meta>`, assets absolus), affiché
+  par la SPA dans une `iframe sandbox="allow-same-origin"` en `srcdoc` (sans
+  `allow-scripts`). La SPA lit ce HTML par un `fetch` authentifié brut (base
+  `pb.baseURL`, `Authorization: <jeton brut>`), le SDK parsant les réponses en
+  JSON.
+
+### Formulaire public et demande de contact
+
+- Champs : `senderName` (≤ 100), `senderEmail` (≤ 254), `message` (≤ 4000),
+  plus honeypot `website` (caché, `tabindex=-1`, `autocomplete=off`,
+  `aria-hidden`). La page publique est en HTML sans JavaScript : le champ
+  message porte un indice statique « 4000 caractères maximum », pas de
+  compteur dynamique (les compteurs vivent côté éditeur SPA). Corps urlencodé
+  borné à 16 Ko (`$apis.bodyLimit` → 413 avant handler). Rate-limit `_params`
+  sur deux labels `@guest` (`/cantines` et `/cantines/`, 20 requêtes / 10 s
+  proposés, compteurs indépendants, `/sitemap.xml` épargné ; 429 de
+  `Cache-Control` vide, à vérifier non caché au smoke edge).
+- `POST /cantines/{slug}/contact` : page publiée **et** `contactFormEnabled`
+  requis (sinon 404 comme une page non publiée). Honeypot rempli → `303` vers
+  `/cantines/{slug}/merci` sans écriture. Erreurs de validation → `200` HTML
+  `no-store` + `noindex` avec résumé `role="alert"`, messages liés par
+  `aria-describedby`, valeurs conservées (`ENKA_PUBLIC_CONTACT_EMAIL` requise,
+  `ENKA_BASE_URL` non). Valide → `$app.save` d'une demande
+  `team_contact_requests` (`status: "new"`, `replies: []`), notification
+  best-effort, `303 Location: /cantines/{slug}/merci` relatif. `ENKA_BASE_URL`
+  absente : la demande est tout de même enregistrée, la notification sautée
+  avec log.
+- `GET /cantines/{slug}/contact` : `405` `no-store` + `noindex` +
+  `Allow: POST` si page publiée avec formulaire, 404 sinon. `GET
+  /cantines/{slug}/merci` : `200` HTML `thanks.html` `no-store` + `noindex`
+  (titre « Message envoyé — {team.name} »), 404 sinon.
+- **RGPD** : mention de niveau 1 sous le formulaire et page statique
+  `svelte-app/public/confidentialite.html` (servie par Nginx, hors PocketBase,
+  styles `/team-pages.css`, aucun placeholder). Seuls nom, email et message
+  sont stockés ; ni IP ni cookie. Responsable de traitement, base légale et
+  durée consignés dans la page à confirmer par l'association avant la mise en
+  prod. L'adresse de `confidentialite.html` doit rester égale à
+  `ENKA_PUBLIC_CONTACT_EMAIL` ; le contrôle scripté
+  `scripts_dev/check-public-contact-email.ts` compare les deux (et le pied de
+  page rendu avec `--url`), à rejouer après toute rotation.
+
+### Notification d'une nouvelle demande
+
+- Destinataires : **owners** de l'équipe (toujours, sans préférence) ∪
+  **membres** dont `users.notifyContactRequests === true` (opt-in global à
+  toutes leurs équipes, défaut faux, interrupteur dans « Mon compte » via
+  `pb-auth.ts::updateContactNotifications`), dédoublonnés par personne.
+  Emails résolus côté serveur (`users.emailVisibility = false`) et dédoublonnés
+  par adresse (insensible à la casse) ; contenu identique → `mailer.sendBatch`
+  (BCC), un email par personne.
+- Contenu `buildContactRequestEmail` (`lib/email-templates.js`) : nom, email,
+  message échappés, lien `/dashboard/teams/{teamId}/contact/{requestId}` (routes
+  SPA membres), mention « répondre depuis le tableau de bord ».
+- `ENKA_CONTACT_MAIL_DRY_RUN=1` (dev) couvre **les deux** emails (notification
+  et réponse) : aucun SMTP, succès simulé loggé `[contact][dry-run]` ; la
+  réponse stocke `emailOk: true` et pose `answered`. Best-effort : un échec de
+  notification n'empêche jamais l'enregistrement ni la redirection.
+
+### Réponse de l'équipe (`POST /api/enka/contact-reply`)
+
+- Session + membre de l'équipe de la demande (403 sinon), demande inconnue →
+  404 ; corps `{ requestId, body }` (`body` requis ≤ 2000) ; la page de
+  l'équipe doit porter un `contactEmail` valide (400 sinon).
+- Dans `e.app.runInTransaction(function (txApp) { … })` : relecture fraîche de
+  la demande, envoi de l'email au visiteur (`From` = expéditeur applicatif
+  `getSenderAddress()`, **`Reply-To` = `team_pages.contactEmail`**, sujet
+  « Re : votre demande à {team.name} », corps échappé), ajout d'une entrée
+  `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`,
+  `txApp.save`. Échec d'envoi → transaction avortée, aucune écriture (500).
+  Fenêtre résiduelle assumée : envoi réussi puis commit raté — un retry peut
+  produire un doublon. `Reply-To` transmis jusqu'au SMTP, mesuré via
+  `scripts_dev/smtp-sink.mjs` étendu ; le repli « sans `Reply-To`,
+  `contactEmail` cité dans le corps » n'est pas activé.
+
+### Rétention et effacement
+
+- Cron `purge_team_contact_requests` quotidien `03:30` (`TZ=Europe/Paris`),
+  lots de 500, supprime les demandes dont `updated < maintenant − 365 jours`
+  (`computeRetentionCutoff`). `updated` est l'autodate `onUpdate: true` :
+  **toute sauvegarde le rafraîchit**, y compris un passage de statut
+  (`new → read`, `archived`), donc la rétention de 12 mois suit le dernier
+  échange ou la dernière écriture, pas seulement la réponse. Déclenchement
+  manuel : `POST /api/crons/purge_team_contact_requests` → 204.
+- Effacement réel (aucune tombstone) : suppression par un owner (règle
+  `deleteRule`), suppression d'équipe (cascade `team_pages` +
+  `team_contact_requests`), et cron de rétention. Une demande d'effacement
+  d'un visiteur avant 12 mois passe par la suppression de la demande dans le
+  tableau de bord (owners) ou par l'email de l'association qui relaie.
+
+### Événements publiés sur les pages d'équipe
+
+- `events.listedPublicly` + quatre champs publics (`publicDescription`,
+  `publicDateStart`, `publicDateEnd`, `publicLocation`) ; validation par
+  `events-public-fields.pb.js` (date de début publique requise, fin ≥ début,
+  bornes). Décocher retire du public **sans vider** les champs publics ;
+  recocher rouvre la modale avec les valeurs publiques déjà saisies ; au
+  premier remplissage la modale copie les valeurs internes (instantané sans
+  lien).
+- **Prédicat pur** (`lib/team-page-events.js`) : visible si `status ===
+  "confirmed"` **et** `listedPublicly === true` **et** `publicDateStart` non
+  vide **et** fin effective publique (`publicDateEnd` si renseigné, sinon
+  `publicDateStart`) ≥ jour courant à **Europe/Paris** (arithmétique CET/CEST
+  pure, indépendante du fuseau du processus ; couverte sous `TZ=UTC`,
+  `Pacific/Kiritimati`, `Pacific/Pago_Pago`). Requête PocketBase grossière
+  `status = "confirmed" && listedPublicly = true && publicDateStart != ""`
+  puis filtre JS.
+- La page n'affiche que le **nom** + `publicDescription` + **dates publiques**
+  formatées (journées locales Paris) + `publicLocation` ; un champ public vide
+  n'affiche rien (aucun repli sur l'interne) ; jamais de lien `/event/:id`.
+  Bloc « Nos prochaines cantines » (ou phrase « Aucun événement confirmé à
+  venir pour le moment ») ; un événement multi-équipes apparaît sur chaque page
+  d'équipe publiée rattachée et reste sur les autres si une équipe est
+  dépubliée ; sans aucune page publiée il n'apparaît nulle part. Le `<lastmod>`
+  de la page inclut `events.updated` des événements publiés visibles.
+- Droit d'écriture inchangé : `events.updateRule` (créateur, `guestUsers`,
+  membres d'une équipe rattachée ; le registre RSVP `contributors` n'entre
+  pas). Le glossaire « Éditeur » diverge de cette règle et reste à trancher
+  séparément ; la fonctionnalité suit la règle serveur.

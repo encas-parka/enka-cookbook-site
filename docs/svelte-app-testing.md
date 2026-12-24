@@ -105,6 +105,13 @@ toujours requis : la suite ne type pas les `.svelte`.
   - Limites (réseau, cycle de vie SSE/`pb.realtime`, règles API,
     `fields`/`expand`) listées en tête du stub ; l'instance est atteignable
     depuis tout test via `currentFakePb()`.
+- **Harnais de rejeu des migrations** :
+  `svelte-app/src/lib/db-sync/__tests__/harness/migrations-harness.ts`
+  (`applyMigrations` en `node:vm` : `FakeCollection`, `FakeFields`,
+  `RawField`/`Field` factices, `migrate(up, down)`) — à importer par tout test
+  de cohérence schéma (`team_pages`, `team_contact_requests`, champs publics
+  `events`, `mailings`) pour que les quatre suites rejouent les mêmes
+  migrations sur la même surface d'API PB.
 - **Stubs d'environnement**
   (`src/lib/stores/__tests__/harness/setup.ts`) : `matchMedia`,
   `scrollIntoView`, `IntersectionObserver` (sv-router), `getAnimations` —

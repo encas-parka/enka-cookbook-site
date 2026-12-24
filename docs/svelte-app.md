@@ -29,7 +29,7 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - Détail des flux : `src/lib/db-sync/README.md`. Séquence de démarrage d'une session (boot authentifié, boot visiteur, login), déclencheurs et seuils de resync, contrat de statut : [flux-session.md](flux-session.md).
 - Canaux d'erreur (ADR 0009) : transport → StatusBar + bannière de fraîcheur (`SyncFreshnessBanner`, alimentée par le verdict de passe de l'orchestrateur et par les issues de lecture de `runFetch`) ; action → toast/inline ; page non rendable → `#error` scopé ; boot fatal → écran `ERROR` avec `describeBootError` (message de démarrage, sans mention du cache). `describeSyncError` (`utils/sync-error-messages.ts`) traduit les échecs de sync ; la garde d'écriture hors ligne est unique (`utils/write-guard.svelte.ts`). Un échec réseau de session n'est jamais une erreur d'authentification : l'issue se lit sur le verdict d'hydratation (`globalState.hydration`).
 - État vide vs non chargé : les stores de session exposent `syncFailed` (`null` avant la première passe, `false` après une passe réussie, `true` après un échec) et `retry()`. Une page ou une carte n'affirme « Aucun … » qu'après `false` ; sinon elle montre le chargement ou `RetryNotice`. Le cache Dexie n'est pas masqué par `isInitialized`.
-- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md).
+- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement.
 
 ### GlobalState : façade et modules
 
@@ -103,7 +103,7 @@ Checklist « ajouter un store » :
 
 - Routes : `src/lib/router/routes.ts` (lazy `import()`), guards : `authGuard`, `eventGuard` (`src/lib/router/guards.ts`).
 - Publiques : `/`, `/recipe`, `/recipe/:uuid`, `/join/:linkId` (magic link), `/verify-email`, `/reset-password`.
-- Privées (authGuard) : `/dashboard/*`, `/recipe/my/*`, `/recipe/new`, `/recipe/:uuid/edit`, `/recipe/:uuid/duplicate`, `/eventList`, `/createdocument/*`, `/editdocument/*`, `/documents/*`.
+- Privées (authGuard) : `/dashboard/*`, `/recipe/my/*`, `/recipe/new`, `/recipe/:uuid/edit`, `/recipe/:uuid/duplicate`, `/eventList`, `/createdocument/*`, `/editdocument/*`, `/documents/*`. Sous `/dashboard` (guard `authGuard` hérité) : `/dashboard/teams/:teamId/contact` et `/dashboard/teams/:teamId/contact/:requestId` — boîte de réception des demandes de contact (membres de l'équipe) ; il n'existe pas de route `/dashboard/teams/:teamId` (la fiche équipe est une modale), la Liste revient à `/dashboard`, le détail à la liste.
 - Events (eventGuard : auth + cache + **matérialisation de la cible** via `eventsStore.ensureEvent`, attente bornée ~2,5 s) : `/event/:id/*`. L'issue est discriminée : `denied` (403/404 — accès refusé ou record absent, indistinguables par la leak-protection PB) → toast « Événement introuvable ou accès refusé » + `throw navigate("/dashboard", { replace: true })` ; `unavailable` (transport, 5xx, timeout, mandat d'identité changé) → la navigation continue, la sync de session peut encore rattraper. L'attente est bornée pour la navigation, pas l'issue : une lecture qui aboutit après le timeout publie son issue réelle (`ready` ou `denied`). La porte d'accès du layout (`EventAccessGate`, `components/eventEdit/`) ne rend les pages qu'une fois `currentEvent` matérialisé : pendant l'attente un spinner unique, sur `unavailable` un `RetryNotice` qui relance `ensureEvent` ; tout 403/404 connu ensuite (issue tardive ou retry) redirige comme le guard — pas de chargement sans fin par page. Le guard garantit l'entité au montage, pas la réactivité du composant : une page event lit `currentEvent` en dépendance (`$derived` + effet qui attend son arrivée), jamais en lecture unique non trackée. Catch-all 404 en dernier.
 - Invariant des pages event : **init par id, jamais par montage d'un composant réutilisé** — sv-router réutilise le composant entre `/event/A` et `/event/B`. `EventEditPage` n'a plus d'effet de cleanup manuel du verrou : l'invariant est porté par le remontage keyé sur `eventId` dans `EventEditRoute` et par le `destroy()` synchrone du bail (désinscription, arrêt du heartbeat, release enfilé). Sans ce remontage, B serait édité puis sauvé sous le verrou de A. Le verrou d'édition est péri-entité éditable : `event_*` dans EventEditPage, `recipe_*` dans RecipeEditPage, `doc_*` dans les pages document — **jamais** sur todos ni materiel (éditions rapides sans verrou). Un futur layout `/event/:id` porterait event + readiness, pas le lock.
 - Une seule forme de keying, désormais : le **remontage explicite par `{#key}` dans un wrapper de route**, keyé sur l'id de l'entité, pour les quatre routes à verrou — `RecipeEditRoute` (`uuid`), `EditDocumentRoute` (`teamId`/`docId`), `EventDocumentEditRoute` (`id`/`docId`), `EventEditRoute` (`id`). Un bail par montage : `createEditLock` est créé avec la page et `destroy()` le referme au démontage, donc au changement d'id puisque le wrapper remonte — sans effet de cycle de vie pour le verrou dans la page. Draft, snapshot, chargement et heartbeat suivent le même remontage. Le motif de route est ce qui compte : toute route à paramètre d'entité éditable est concernée.
@@ -194,7 +194,7 @@ Checklist « ajouter un store » :
 ## Build & dev
 
 - `bun run build` → `svelte-app/dist/`, base `/` en dev comme en prod, chunks manuels `@lucide/svelte` + `pocketbase`, minify esbuild.
-- Pas de proxy : les assets (`/icons/`, `/images/`, `/fonts/`, PWA) sont servis depuis `svelte-app/public/` en dev comme au build (toolchain Hugo supprimée 16-10).
+- Assets (`/icons/`, `/images/`, `/fonts/`, PWA) servis depuis `svelte-app/public/` en dev comme au build (toolchain Hugo supprimée 16-10). Seul proxy Vite : `/cantines` et `/sitemap.xml` → `http://localhost:8090` pour les pages publiques d'équipes (voir § Pages publiques d'équipes (hors SPA)).
 - `bun run format` / `bun run format:check` (depuis la racine) : `bun fmt` (natif bun 1.4.4, remplace prettier) sur tout le repo, config `bunfig.toml` `[fmt]` + `.prettierignore` (toujours lu). Tri Tailwind activé : ordre canonique Tailwind **sans contexte daisyUI** (pas d'équivalent de `tailwindStylesheet`) — normalisation one-shot des `.svelte` le 24-10 (ordre d'attributs `class` uniquement, cascade CSS inchangée). Le tri ne s'engage que là où `tailwindcss` se résout depuis le fichier (sous `svelte-app/`).
 
 ## Vérifier
@@ -215,6 +215,111 @@ et `$bindable`.
   `test:related`), complète à l'atterrissage — table :
   [svelte-app-testing.md](svelte-app-testing.md) § Quand lancer quelle suite.
   `bun run check:cycles` (racine) pour les cycles d'import.
+
+## Pages publiques d'équipes (hors SPA)
+
+Les pages publiques `/cantines`, `/cantines/{slug}`, `/cantines/{slug}/contact`,
+`/cantines/{slug}/merci` et `/sitemap.xml` sont **rendues par PocketBase** (HTML
+serveur, hors SPA) — contrat des routes, en-têtes, SEO et fail-closed :
+[`pocketbase_collections.md`](pocketbase_collections.md) § Routes des pages
+publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
+§ Pages publiques d'équipes ; arbitrages :
+[ADR 0026](adr/0026-pages-publiques-rendu-pocketbase.md),
+[ADR 0027](adr/0027-pages-publiques-hors-sync.md),
+[ADR 0028](adr/0028-evenements-publies-champs-publics.md).
+
+- **Assets servis par la SPA/Nginx** (`svelte-app/public/`) :
+  `team-pages.css` (mobile-first, une colonne par défaut, deux colonnes à
+  `@media (min-width: 48rem)`, cibles ≥ 44 px), `images/og-default.png`
+  (1200×630), `robots.txt` (ligne `Sitemap:` — domaine de repli à confirmer au
+  déploiement), `confidentialite.html` (page statique RGPD autonome, servie par
+  Nginx hors préfixe `/cantines`, `/team-pages.css`, sans placeholder).
+- **Dev local** : `vite.config.ts` `server.proxy` route `/cantines` et
+  `/sitemap.xml` vers `http://localhost:8090` (PocketBase ne sert pas les
+  assets de `public/`) ; `ENKA_BASE_URL=http://localhost:5173` en dev, et dans
+  `scripts_dev/.env.local` (sourcé par `scripts_dev/pb-dev.sh`) :
+  `ENKA_BASE_URL`, `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
+  `ENKA_CONTACT_MAIL_DRY_RUN=1`.
+- **Service worker** : `vite.config.ts::pwaConfig.workbox.navigateFallbackDenylist`
+  = `[/^\/cantines(\/|$)/, /^\/(sitemap\.xml|confidentialite(\.html)?)$/]` — la
+  coque SPA n'est jamais servie sur ces chemins. Constat de build : `index.html`
+  n'est pas dans le precache alors que `createHandlerBoundToURL("index.html")`
+  est appelé (finding SW séparé, correctif hors périmètre des pages publiques).
+  **SvelteKit 3 service-worker** (sorti 01-10-2026) : `$service-worker` est
+  supprimé au profit de `$app/service-worker` (contexte typé dans un projet TS
+  séparé `src/service-worker/`), `$app/env`, `$app/manifest`, `$app/paths` ; la
+  SPA reste hors SvelteKit (`vite-plugin-pwa` + workbox) — constat documentaire,
+  aucun changement d'architecture.
+- **Découverte** : lien « Cantines » dans `HeaderNav.svelte` en ancre réelle
+  `<a href="/cantines">` hors sv-router (présent visiteur et membre) ; liens
+  croisés annuaire ↔ pages ↔ pied de page.
+- **Onglet « Page publique »** de `TeamDetailModal.svelte` (owner-only, ajouté
+  à la dérivation `activeTab` qui replie un onglet owner-only interdit) :
+  champs `TeamPublicPageFields.svelte` (résumé ≤ 350, présentation ≤ 2000,
+  région — 18 régions, requise pour publier ; interrupteur
+  « Afficher le formulaire de contact » défaut coché ; `contactEmail` requis
+  seulement quand le formulaire est activé) ; `pageValid` (région connue et,
+  formulaire activé, adresse valide) gouverne ensemble l'enregistrement et la
+  bascule Publier/Masquer, désactivée si le formulaire est sale ou invalide
+  (message « Enregistrez vos modifications avant de publier ») : un brouillon
+  enregistré est donc déjà complet au sens de la publication, alors que le
+  serveur n'exige ces conditions qu'à la publication ; le record `team_pages` est créé au premier enregistrement
+  (brouillon, slug serveur), sans record ni lien ni aperçu (« Pas encore de
+  page publique »). Lien public construit depuis `window.location.origin +
+  "/cantines/" + slug` (copie via `copyLink`, ouverture dans un nouvel onglet
+  seulement si publiée). **Aperçu** (`TeamPagePreviewModal.svelte`) : état
+  enregistré uniquement, `fetchTeamPagePreview(slug)` (`pb-team-pages.ts`) —
+  `fetch` brut authentifié (`pb.baseURL`, `Authorization: <jeton brut>`, le SDK
+  ne sait pas lire du HTML), 401 convergé vers `notifyAuthRefusal`
+  (`$lib/db-sync/auth-refusal`), 403/404 en message dans la modale — posé en
+  `srcdoc` d'une `iframe sandbox="allow-same-origin"` sans `allow-scripts`,
+  pas de `blob:`. L'état sale de l'onglet entre dans la garde unique
+  `hasChanges`/`requestClose` de la modale (pas de `createEditLock` en v1).
+- **Boîte de réception** : section « Demandes de contact » dans
+  `TeamDashboardCard.svelte` (compteur `new` exact sur le titre de section, 3
+  dernières, lien « Voir toutes les demandes », états chargement /
+  `RetryNotice` / vide ; jamais de badge sur le déclencheur du dock ni dans
+  `StatusBar`) ; pages `ContactRequestsPage.svelte` (filtre statut, recherche,
+  pagination 20, `PageBack` → `/dashboard`) et `ContactRequestDetailPage.svelte`
+  (`PageHeader`, message, fil de réponses, formulaire de réponse, archivage
+  membres, suppression owners avec `ConfirmModal`, passage `new → read` par
+  update partiel `{ status: "read" }` à l'ouverture du détail). Utils de
+  libellés/badges : `utils/contact-request-status.ts`.
+- **Préférence utilisateur** : troisième interrupteur dans
+  `NotificationPreferencesCard.svelte` (« Nouvelles demandes de contact de mes
+  équipes », `data-role="notify-contact-requests"`, mention « Les responsables
+  de l'équipe sont notifiés dans tous les cas. »), sauvegarde immédiate au
+  geste, rollback en échec, `allowWrite()` avant mutation ;
+  `UserPage.svelte` passe `globalState.user?.notifyContactRequests ?? false` ;
+  service `pb-auth.ts::updateContactNotifications` (`users.notifyContactRequests`).
+- **Événement publié** : dans `EventEditPage.svelte`, case « Afficher cet
+  événement sur les pages publiques des équipes » (`listedPublicly`) et
+  avertissement inline « Seront publics : le nom de l'événement et ces quatre
+  champs — rien d'autre » ; à la coche, `EventPublicFieldsModal.svelte`
+  pré-remplit **en copie** (au premier remplissage seulement, si les champs
+  publics sont vides) description, dates internes et lieu interne, avec mention
+  que les valeurs copiées ne suivront plus l'événement interne ; champs
+  `publicDescription` (≤ 2000), `publicDateStart` (requis), `publicDateEnd`
+  (optionnel, ≥ début), `publicLocation` (≤ 200, aide « le lieu du service, qui
+  n'est pas forcément le lieu de cuisine »). Décocher retire du public sans
+  vider les champs publics ; recocher rouvre la modale avec les valeurs
+  publiques. Les cinq champs font partie du formulaire et du save de
+  l'événement (`isDirty`, `draftSignature`, `applyPersistedToDraft`,
+  `validateEventData`, `saveEventData`, `UpdateEventData`, `EventsStore`),
+  sous le bail d'édition existant (`withLeaseForGesture`). Bornes et règles
+  des champs publics partagées côté client par
+  `utils/event-public-fields.ts` (`EVENT_PUBLIC_DESCRIPTION_MAX`,
+  `EVENT_PUBLIC_LOCATION_MAX`, validation des dates publiques) entre la page
+  et la modale ; le hook serveur `events-public-fields.pb.js` reste
+  autoritaire.
+- **Stores hors sync** : `TeamPageStore.svelte.ts` et
+  `ContactRequestsStore.svelte.ts` — cache `SvelteMap` par `teamId` (TTL 60 s,
+  `readError`/`writeError` distincts, lecture traduite par `describeSyncError`,
+  mutation du cache sans refetch sauf relecture fraîche après réponse),
+  identité notifiée par les composants
+  (`setIdentity(userId)`/`clearIdentity`), jamais par lecture de
+  `globalState`/`pb.authStore` dans le store ; aucun `subscribe`, aucune
+  écriture Dexie, aucune table de registre.
 
 ## Parcours compte (suppression) — lot 2
 
@@ -265,7 +370,7 @@ La page ne porte que le geste : le refus reste autoritaire au serveur
 
 ## Layout `src/lib/`
 
-`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `recipes/` (orchestration partage recette ↔ event) · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
+`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `pb-team-pages`, `pb-contact-requests`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `recipes/` (orchestration partage recette ↔ event) · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
 
 ## Pistes
 

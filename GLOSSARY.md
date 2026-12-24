@@ -282,3 +282,51 @@ _Avoid_: verdict réseau, succès par défaut, statut de connexion
 Retour transitoire d'une action utilisateur (succès, échec, avertissement). Ne
 porte jamais un état de connexion.
 _Avoid_: notification, popup
+
+## Pages publiques d'équipes
+
+**Page publique d'équipe**:
+HTML serveur indexable d'une équipe publiée, servie à `/cantines/{slug}` par
+PocketBase. Contenu lu en base à chaque requête, sans build au changement ;
+jamais de donnée interne d'équipe ni d'événement.
+_Avoid_: fiche équipe, site de l'équipe
+
+**Équipe publiée**:
+Équipe dont la page publique est publiée (`team_pages.published`). Une page
+brouillon ou masquée n'est servie nulle part.
+_Avoid_: équipe publique (ambigu avec `teams.isPublic`, dormant)
+
+**Annuaire**:
+`/cantines`, liste des équipes publiées (nom, ville, région, résumé, lien vers
+la page), filtrable par région sans JavaScript (`?region=<slug>`). La vue
+filtrée n'est pas indexable (`noindex, follow`).
+_Avoid_: répertoire
+
+**Demande de contact**:
+Message d'un visiteur à une équipe via le formulaire de sa page publique,
+stocké dans `team_contact_requests` et lu par les membres de l'équipe dans le
+tableau de bord.
+_Avoid_: proposition (réservé à `events.status`), sollicitation, lead
+
+**Réponse de l'équipe**:
+Réponse envoyée depuis le tableau de bord au visiteur d'une demande de
+contact : email au visiteur (`Reply-To` = adresse de contact de l'équipe) et
+entrée append-only dans `replies` de la demande.
+_Avoid_: réponse à la proposition
+
+**Événement publié**:
+Événement `confirmed`, coché « afficher publiquement », à venir au sens de ses
+**dates publiques** ; n'expose que son nom et ses **champs publics**
+(`publicDescription`, `publicDateStart`/`publicDateEnd`, `publicLocation`),
+jamais ses champs internes.
+_Avoid_: événement public, événement confirmé seul
+
+**Lien public**:
+URL `/cantines/{slug}` d'une page publique d'équipe, construite depuis
+l'origine de l'application (`window.location.origin`) côté SPA.
+_Avoid_: lien de partage, lien d'invitation (réservés `/join/:linkId`)
+
+**Aperçu de page publique**:
+Rendu privé non indexé de l'état enregistré d'une page publique, réservé aux
+responsables de l'équipe, affiché dans une `iframe` sandboxée sans scripts.
+_Avoid_: aperçu public

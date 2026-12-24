@@ -5,7 +5,8 @@
 > 14-11-2026 ; prix des ingrédients le 25-11-2026 ; catalogue matériel le
 > 11-12-2026 ; règles de traversée
 > multi-racine corrigées le 10-12-2026 (migration `1796897051`) ; besoins
-> génériques matériel et matériel de recette le 20-12-2026.
+> génériques matériel et matériel de recette le 20-12-2026 ; pages
+> publiques d'équipes le 24-12-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -27,7 +28,8 @@ les avis, les notes et l'historique des recettes dans
 ## Vue d'ensemble
 
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`,
-`ingredient_nutrition`, `materiel_catalog` et `mailings` (hors sync). Modèle d'accès dominant : règles OR
+`ingredient_nutrition`, `materiel_catalog`, `mailings`, `team_pages` et
+`team_contact_requests` (hors sync). Modèle d'accès dominant : règles OR
 participant (`?~` sur traversée de relation multi, `~` sur champ multi
 direct, `=` sur relation mono). Le `~` direct sur un champ multi est un LIKE
 sur le JSON des ids (non indexable) ; sur une traversée à racine multiple il
@@ -59,6 +61,8 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `share_links`      | pb-invitations.ts              | strictement `createdBy =`                                                                                                                                                        |
 | `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                                                                              |
 | `mailings`         | console superuser (hors sync)  | 5 règles `null` — lecture/écriture superuser uniquement ; envoi par hook sur transition de statut                                                                                |
+| `team_pages`       | service `pb-team-pages` (hors sync) | lecture/écriture owners seuls (`team.owners ~`) ; `delete: null` ; aucune règle anonyme — lecture publique par routes HTML serveur                                          |
+| `team_contact_requests` | service `pb-contact-requests` (hors sync) | lecture/statut membres (`team.members ~`) ; `create: null` (route POST publique) ; `replies` et champs visiteur figés ; `delete` owners                             |
 
 ## Modèle de règles API
 
@@ -258,7 +262,8 @@ ne l'écrit (`CreateTeamModal`, `TeamDetailModal.saveSettings`,
 figé par les tests `native-teams-store-owners.test.ts`,
 `CreateTeamModal.test.ts`, `TeamDetailModal.test.ts`) — une équipe « publique »
 reste visible de ses seuls membres. Le champ n'est réutilisé par aucune
-fonctionnalité.
+fonctionnalité : la page publique d'équipe vit dans sa collection dédiée
+`team_pages` (ci-dessous).
 
 ## Collection `materiel_loan` — traçabilité des acteurs
 
@@ -428,6 +433,144 @@ Arbitrage complet (règle des trois questions, matrice descendante) :
 [ADR 0022](adr/0022-catalogue-materiel-main-variantes.md) ; besoins génériques :
 [ADR 0024](adr/0024-besoins-generiques-materiel.md).
 
+## Collection `team_pages` — hors sync, page publique d'équipe
+
+Une ligne au plus par équipe (index unique `idx_team_pages_team`), un slug
+public unique et immuable (index unique `idx_team_pages_slug`, pattern
+`^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migration `1797800000_team_pages.js`.
+**Hors moteur de sync** (ADR 0027) : ni registre, ni tombstone, ni table
+Dexie ; service direct `svelte-app/src/lib/services/pb-team-pages.ts` + store
+mémoire TTL 60 s (`TeamPageStore.svelte.ts`, vidé au changement d'identité).
+La suppression d'une équipe purge ses `team_pages`
+(`cascade-delete-teams.pb.js`).
+
+| Champ               | Type                | Rôle / contrainte                                                                                                              |
+| ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `team`              | relation mono `teams` | requis ; immuable sur update                                                                                                  |
+| `slug`              | text                | requis, unique, pattern ci-dessus, max 60 ; **généré côté serveur** à la création, immuable ensuite                          |
+| `published`         | bool                | défaut faux ; **forcé faux à la création** (la publication est une écriture explicite `published = true`)                      |
+| `summary`           | text                | max 350 ; résumé public (meta description, carte d'annuaire)                                                                    |
+| `body`              | text                | max 2000 ; présentation publique en texte simple (paragraphes sur lignes vides)                                               |
+| `contactEmail`      | email               | adresse de réponse de l'équipe ; requis pour publier **si le formulaire est actif** ; jamais rendu sur la page publique       |
+| `contactFormEnabled`| bool                | défaut effectif vrai (posé par le hook de création sauf `false` explicite) ; faux = page publiée sans section de contact et routes `/contact` et `/merci` en 404 |
+| `region`            | select mono         | 18 régions françaises (slugs ci-dessous) ; **requis pour publier**                                                            |
+| `created`/`updated` | autodate            | —                                                                                                                              |
+
+Régions (`region`) : `auvergne-rhone-alpes`, `bourgogne-franche-comte`,
+`bretagne`, `centre-val-de-loire`, `corse`, `grand-est`, `hauts-de-france`,
+`ile-de-france`, `normandie`, `nouvelle-aquitaine`, `occitanie`,
+`pays-de-la-loire`, `provence-alpes-cote-d-azur`, `guadeloupe`, `guyane`,
+`martinique`, `mayotte`, `la-reunion`.
+
+Règles API (owners seuls — aucune règle anonyme, la lecture publique passe par
+les routes HTML serveur qui contournent les règles via `$app`) :
+
+| Règle    | Valeur                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `list`   | `@request.auth.id != "" && team.owners ~ @request.auth.id`                                 |
+| `view`   | idem `list`                                                                                |
+| `create` | `@request.auth.id != "" && @request.body.team.owners ~ @request.auth.id`                   |
+| `update` | `@request.auth.id != "" && team.owners ~ @request.auth.id && @request.body.slug:changed = false && @request.body.team:changed = false` |
+| `delete` | `null` — suppression réservée au superuser ; masquer (`published = false`) est le geste courant |
+
+Hooks (`pocketbase/pb_hooks/team-pages.pb.js`, tag `team_pages`) :
+
+- **`onRecordCreateRequest`** : force `slug = slugify(teams.name)` (patron
+  `lib/team-page-slug.js` — NFD/diacritiques → ASCII minuscules, `-`, troncature
+  ≤ 60, repli `equipe`, slugs réservés `contact`/`merci` suffixés, collision →
+  `-2`, `-3`… calculée sur la base unique), force `published = false` et pose
+  `contactFormEnabled = true` sauf envoi explicite de `false`. Mesuré sur
+  0.41.1 : s'exécute avant la validation du champ requis, tout `slug` client
+  est ignoré ; le superuser passe aussi par le hook.
+- **`onRecordValidate`** (toute sauvegarde) : bornes `summary` ≤ 350,
+  `body` ≤ 2000 ; `published = true` exige une `region` connue et, si
+  `contactFormEnabled = true`, un `contactEmail` non vide et valide (format
+  simple, sans CR/LF, ≤ 254 — `lib/public-base-url.js::isValidEmailAddress`) ;
+  `slug` et `team` immuables sur update (comparaison à `record.original()`) ;
+  rejet `throw new BadRequestError(message)` → HTTP 400 + message
+  (`ValidationError` non utilisé). Formulaire désactivé : `contactEmail` non
+  requis pour publier.
+
+## Collection `team_contact_requests` — hors sync, demandes de contact
+
+Une ligne par demande de contact envoyée depuis une page publique. Index
+`idx_team_contact_requests_team_updated (team, updated)`. Migration
+`1797800100_team_contact_requests.js`. **Hors moteur de sync** (ADR 0027) :
+service direct `svelte-app/src/lib/services/pb-contact-requests.ts` + store
+mémoire TTL 60 s (`ContactRequestsStore.svelte.ts`, vidé au changement
+d'identité) ; aucun email de visiteur dans Dexie ; aucune tombstone
+(suppression réelle). La suppression d'une équipe purge ses demandes
+(`cascade-delete-teams.pb.js`).
+
+| Champ         | Type          | Rôle / contrainte                                                                                     |
+| ------------- | ------------- | ------------------------------------------------------------------------------------------------------- |
+| `team`        | relation mono `teams` | requis (équipe destinataire)                                                                   |
+| `senderName`  | text          | requis, max 100                                                                                        |
+| `senderEmail` | email         | requis ; borne 254 portée par la validation de route (`lib/team-contact.js::isValidEmail`)             |
+| `message`     | text          | requis, max 4000                                                                                       |
+| `status`      | select mono   | `new`, `read`, `answered`, `archived` ; requis, `new` à la réception                                   |
+| `replies`     | json          | append-only `{ at, byName, body, emailOk }` ; pas de défaut en schéma : posé `[]` explicitement à l'écriture |
+| `created`/`updated` | autodate | `updated` est rafraîchi à toute sauvegarde (réponse, changement de statut) — base de la rétention    |
+
+Règles API :
+
+- `list` / `view` : `@request.auth.id != "" && team.members ~ @request.auth.id`.
+- `create` : `null` — seule la route POST publique écrit via `$app.save`.
+- `update` : membres + champs figés (`@request.body.team:changed = false`,
+  `senderName`, `senderEmail`, `message`, `replies` :changed = false) +
+  transitions de `status` : inchangé, `new → read` (`@request.body.status =
+  "read" && status = "new"`), `→ archived` depuis tout état non archivé.
+  `answered` n'est posé que par la route de réponse (qui contourne les règles),
+  aucun retour depuis `archived`. L'update partiel `{ status: "read" }` fonctionne ;
+  un record complet dont `replies` est périmé est refusé.
+- `delete` : `@request.auth.id != "" && team.owners ~ @request.auth.id`
+  (owners seuls ; effacement réel).
+
+Cron `purge_team_contact_requests` (`30 3 * * *`, `team-contact.pb.js`,
+déclenchement manuel `POST /api/crons/purge_team_contact_requests` → 204) :
+suppression par lots de 500 des demandes dont `updated < cutoff` (cutoff =
+maintenant − 365 jours, `lib/team-contact.js::computeRetentionCutoff`, format
+PocketBase à espace). Lecture retenue de la rétention : `updated` suit la
+dernière écriture, changement de statut compris (12 mois après le dernier
+échange).
+
+### Préférence utilisateur `users.notifyContactRequests`
+
+Migration `1797800200_users_notify_contact_requests.js` : bool optionnel sur
+`users`, défaut effectif faux (patron `notifyRecipeReviews`, sans curseur).
+Les **owners** de l'équipe sont notifiés dans tous les cas ; les **membres** qui
+activent cette préférence (interrupteur « Nouvelles demandes de contact de mes
+équipes » dans `NotificationPreferencesCard.svelte`, service
+`pb-auth.ts::updateContactNotifications`) reçoivent aussi la notification. La
+préférence est globale à toutes les équipes de la personne (pas par équipe en
+v1).
+
+### Champs publics des événements (`events`)
+
+Migration `1797800300_events_public_fields.js` : delta sur la collection
+existante, cinq champs, **aucune règle API modifiée** — les champs publics
+suivent `events.updateRule` (créateur, `guestUsers`, membres d'une équipe
+rattachée ; le registre RSVP `contributors` n'entre pas).
+
+| Champ              | Type   | Contrainte / rôle                                                                |
+| ------------------ | ------ | ---------------------------------------------------------------------------------- |
+| `listedPublicly`   | bool   | opt-in par événement ; défaut effectif faux                                       |
+| `publicDescription`| text   | max 2000                                                                          |
+| `publicDateStart`  | date   | requis quand `listedPublicly = true`                                              |
+| `publicDateEnd`    | date   | optionnel ; doit être ≥ `publicDateStart` si renseigné                            |
+| `publicLocation`   | text   | max 200                                                                           |
+
+Hook `pocketbase/pb_hooks/events-public-fields.pb.js` (`onRecordValidate`, tag
+`events`) : bornes des textes publics dans tous les cas ; `listedPublicly =
+true` exige `publicDateStart` non vide et `publicDateEnd ≥ publicDateStart`
+(`BadRequestError` → 400). Décocher `listedPublicly` conserve les champs
+publics. La page publique ne lit que le nom + ces quatre champs (jamais
+`description`, `location`, `dateStart`, `dateEnd`, `meals`, `contributors`,
+`guestUsers`, etc.) ; prédicat public et rendu :
+[`pocketbase-flux-metier.md`](pocketbase-flux-metier.md) § Pages publiques
+d'équipes — annuaire, formulaire, réponse et rétention ; arbitrage
+[ADR 0028](adr/0028-evenements-publies-champs-publics.md).
+
 ## Collection `mailings` — campagnes superuser, hors sync
 
 Une ligne par campagne d'emails. Les cinq règles API sont `null` : ni lecture,
@@ -518,7 +661,8 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
    une règle d'accès.
 4. **`teams.isPublic`** : le champ existe en base, mais **aucune règle ne
    l'utilise et aucune UI ne l'écrit** — une team « publique » reste
-   visible de ses seuls membres. Le champ est laissé dormant. Voir
+   visible de ses seuls membres. Le champ est laissé dormant ; la page
+   publique d'équipe vit dans `team_pages` (§ Collection `team_pages`). Voir
    § Collection `teams` — autorité `owners`.
 5. **Soft-delete unifié** : `deleted: bool` sur `materiel` et
    `purchases` survit comme flag serveur, mais le client ne l'utilise plus
@@ -625,7 +769,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `user-topic-guard.pb.js`                   | realtime, onRealtimeSubscribeRequest            | Refuse (403) tout topic `user_*` dont l'identité diffère de `e.auth.id` ; laisse les topics de collection inchangés                                                                                  |
 | `teams-owners-guard.pb.js`                 | teams, model hooks                              | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
 | `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
-| `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel/teamdocs/share_links/loans de l'équipe et la retire des `events.teams`                                                                                                                 |
+| `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel, teamdocs, share_links, loans, `team_pages` et `team_contact_requests` de l'équipe et la retire des `events.teams`                                                                    |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
 | `recipe-delete-guard.pb.js`                | recipes, before delete (requête)                | Refuse (400 + noms) la suppression d'une recette référencée dans `meals` d'un event `proposition`/`confirmed` ; fail-closed sur tout autre statut, tolérance `archive`/`canceled`                     |
 | `recipe-revisions.pb.js`                   | recipes, after update (requête)                 | Écrit une `recipe_revisions` attribuée (snapshot contenu seul) après un update réussi ; ignore superuser et les écritures de droits seuls                                                             |
@@ -637,6 +781,9 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `password-reset-marker.pb.js`              | users, onRecordConfirmPasswordResetRequest      | Repasse `passwordResetRequired` à faux avant la sauvegarde du nouveau mot de passe                                                                                                                     |
 | `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only **atomique** (transaction du hook, fusion par `entryId` sur le stocké frais, acteur + action dérivés côté serveur) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
 | `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné et header partiel conservé — voir § Route event-loan-reduce ci-dessous                                                |
+| `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire par défaut), validation de publication (région, email), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
+| `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation, stockage `new`, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, réponse par email transactionnelle (`Reply-To`), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
+| `events-public-fields.pb.js`               | events, `onRecordValidate`                      | `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` ; bornes `publicDescription`/`publicLocation` (400 + message)                                                                                                      |
 
 ### Route `event-loan-reduce` — baisse seule inter-teams
 
@@ -694,6 +841,90 @@ s'il ne reste plus aucune allocation (sémantique partielle de
 `stageLoanProjection` côté client — pas le détachement de `stageLoanRemoval`,
 qui vise le retrait complet du prêt), header manuel conservé. Réponse
 `200 {ok, loanId, items}`.
+
+### Routes des pages publiques d'équipes
+
+Sondes runtime sur PocketBase 0.41.1 (copie jetable de `pb_data` +
+`pb_migrations` + `pb_hooks`, `--migrationsDir` sur la copie) ; preuves
+rejouables : `scripts_dev/probe-team-pages.ts` (150 VERDICT) et
+`scripts_dev/smoke-public-pages.sh`.
+
+**Gabarits `$template` et rendu.** Les gabarits Go
+(`pocketbase/pb_hooks/views/team-pages/{layout,team,directory,not-found,thanks}.html`)
+sont chargés par `$template.loadFiles(...).render(model)` ; la logique
+(numéros, canonical, Open Graph/Twitter, JSON-LD `Organization`, titres des
+vues, cartes, filtre région, erreurs) vit dans la lib pure
+`lib/team-pages-view.js` (view-model sans record PB). `html/template` échappe
+automatiquement (aucun `raw` sur des données utilisateur) ; un objet simple
+passé dans `<script type="application/ld+json">` rend un JSON valide avec
+`<`/`>`/`&` échappés en `\u003c`/`\u003e`/`\u0026`. Le rendu n'est pas testable
+en Vitest : vérifié par la sonde (contenu, title/canonical/OG, JSON-LD,
+échappement XSS, 404/merci).
+
+**Routes publiques** (`team-pages.pb.js`, `team-contact.pb.js`). Les fichiers de
+hooks se chargent en ordre alphabétique : `team-contact.pb.js` avant
+`team-pages.pb.js` ; ses routes `/contact` et `/merci` priment sur
+l'attrape-tout `GET /cantines/{path...}`, enregistré en dernier dans
+`team-pages.pb.js`. Paramètres lus par `e.request.pathValue("slug")` /
+`pathValue("path")` (`{path...}` attrape-tout). `e.html(code, html)` et
+`e.string(code, body)` conservent les en-têtes posés par
+`e.response.header().set` (Content-Type, Cache-Control, CSP, sécurité) ; aucun
+`Set-Cookie`. `/cantines/{slug}/` (slash final) tombe sur l'attrape-tout → 404
+HTML, aucune redirection en v1.
+
+| Route | Contrat |
+| --- | --- |
+| `GET /cantines` | 200 HTML annuaire des équipes publiées (tri nom) ; `?region=<slug>` connu filtre (`noindex, follow` + canonical auto-référent, titre dédié) ; région absente/inconnue = liste complète indexable ; états vides explicites ; `Cache-Control: public, max-age=60, s-maxage=300` |
+| `GET /cantines/{slug}` | 200 HTML page publiée (title, meta, canonical absolu, OG/Twitter, JSON-LD `Organization`, contenu, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
+| `GET /sitemap.xml` | 200 `application/xml; charset=utf-8` ; URLs absolues échappées ; `<lastmod>` = max réel (`team_pages.updated`, `teams.updated`, `events.updated` des événements publiés visibles de la page ; `/cantines` = max des pages publiées, omis sans donnée) |
+| `POST /cantines/{slug}/contact` | middlewares `$apis.bodyLimit(16 * 1024)` (413 JSON au-delà, avant handler) ; page publiée avec formulaire sinon 404 HTML ; corps urlencodé lu par `e.request.postFormValue(nom)` ; honeypot `website` non vide → 303 `/merci` sans écriture ; validation (`lib/team-contact.js`) → erreurs : 200 HTML `no-store` + `noindex` (résumé `role="alert"`, messages `aria-describedby`, valeurs conservées, n'exige pas `ENKA_BASE_URL` mais exige `ENKA_PUBLIC_CONTACT_EMAIL`) ; valide : `$app.save` du record `status: "new"`, `replies: []` puis notification best-effort (dry-run `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run]`), `e.redirect(303, "/cantines/{slug}/merci")` (`Location` relatif, `no-store`, `noindex`) — base URL absente : demande enregistrée, notification sautée avec log |
+| `GET /cantines/{slug}/contact` | 405 `text/plain` `no-store` + `noindex` + `Allow: POST` si page publiée avec formulaire ; 404 HTML sinon |
+| `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (`no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
+| `GET /cantines/{path...}` | attrape-tout → 404 HTML autonome « Page introuvable » (`no-store`, `noindex`) |
+| `GET /api/enka/team-page-preview/{slug}` | auth requise (401) + owner (403) ; 404 si pas de record/équipe ; 200 HTML aperçu (`no-store`, `noindex`, formulaire sans `action`, `<meta http-equiv="Content-Security-Policy">` dans le document, URLs d'assets absolues via la base publique) ; échec fermé 500 sur `ENKA_BASE_URL`/`ENKA_PUBLIC_CONTACT_EMAIL` absentes |
+| `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis ≤ 2000) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, email au visiteur (`From` = expéditeur applicatif `getSenderAddress()`, `Reply-To` = `team_pages.contactEmail`, sujet « Re : votre demande à {team.name} », corps échappé), ajout `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
+
+**En-têtes.** Pages publiques 200 : `Content-Type: text/html; charset=utf-8`,
+`Content-Security-Policy: default-src 'none'; style-src 'self'; font-src
+'self'; img-src 'self' data:; form-action 'self'; base-uri 'none';
+frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin`, `Cache-Control: public,
+max-age=60, s-maxage=300`. 404, erreurs, 303, 405 et aperçu : `Cache-Control:
+no-store` ; `X-Robots-Tag: noindex` sur 404, merci, aperçu et 405.
+
+**Échec fermé (`ENKA_BASE_URL`, `ENKA_PUBLIC_CONTACT_EMAIL`).**
+`ENKA_BASE_URL` absente/invalide → 500 JSON/HTML + log sur `/cantines`,
+`/cantines/{slug}`, `/sitemap.xml` et l'aperçu ; `ENKA_PUBLIC_CONTACT_EMAIL`
+absente/invalide → 500 + log sur les pages HTML publiques (annuaire, page,
+404 attrape-tout) et l'aperçu ; `/sitemap.xml` ne rend pas le pied de page et
+n'en dépend pas. Le `POST /contact` valide stocke et redirige en relatif même
+sans les deux (notification sautée avec log) ; son re-rendu d'erreurs 200
+exige `ENKA_PUBLIC_CONTACT_EMAIL` (mention CNIL et canal de droits).
+
+**Rate-limit (`_params.settings.rateLimits.rules`).** Deux règles `audience:
+"@guest"` : `{ label: "/cantines", duration: 10, maxRequests: 20 }` et
+`{ label: "/cantines/", duration: 10, maxRequests: 20 }` — compteurs
+indépendants par label, `/sitemap.xml` épargné ; mesuré 20 × 200 puis 429. Le
+429 porte un `Cache-Control` vide (aucun `no-store` ni `public`) : à vérifier
+non caché au smoke Cloudflare. Valeurs proposées pour la prod, à relever au
+déploiement.
+
+**Réponse : `Reply-To` et transaction.** `lib/mailer.js::sendEmail` accepte
+`replyTo` (validation stricte, sans CR/LF ni caractère de contrôle) et pose
+`MailerMessage.headers = { "Reply-To": adresse }`, transmis jusqu'au SMTP
+(mesuré via `scripts_dev/smtp-sink.mjs` étendu) ; `sendBatch` véhicule
+`replyTo` dans la clé de regroupement. La voie nominale est donc retenue (le
+repli « pas de `Reply-To`, `contactEmail` cité dans le corps » n'est pas
+activé, couvert par les tests du template et du mailer). La transaction
+enveloppe bien envoi + écriture (échec SMTP → 500, record intact).
+
+**Notification.** `lib/contact-notifications.js::collectRecipientUserIds` =
+owners (toujours, sans préférence) ∪ membres `users.notifyContactRequests ===
+true`, dédoublonnés par identifiant ; emails résolus côté serveur
+(`users.emailVisibility = false`), dédoublonnés par email (insensible à la
+casse), contenu identique → `mailer.sendBatch` (BCC) ; une personne = un seul
+email. Ce module est appelé après l'enregistrement, best-effort (jamais
+bloquant pour le visiteur).
 
 ### Gate des topics SSE custom
 

@@ -1192,20 +1192,25 @@ aux sections qui partagent une rangée (carte équipe).
 L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom, ville,
 compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
 limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`). Le nom
-garde l'échelle native du `h2` ; les trois sections (« Événements »,
-« Matériel », « Documents récents ») passent par `SectionCard`, qui rend leur
-`h3` en `text-base font-semibold`.
+garde l'échelle native du `h2` ; les quatre sections (« Événements »,
+« Demandes de contact », « Matériel », « Documents récents ») passent par
+`SectionCard`, qui rend leur `h3` en `text-base font-semibold`.
 
-Sous `md`, les trois sections s'empilent : chacune perd son fond et gagne le
+Sous `md`, les sections s'empilent : chacune perd son fond et gagne le
 filet `border-line-strong`, la section prend `pt-6` et le conteneur `gap-10`
 (voir § Mobile : les bords tombent).
 
 Le contenu suit un seul axe vertical : **événements en pleine largeur**, puis
-deux colonnes égales **matériel / documents**. Les listes sont bornées — quatre
+**demandes de contact en pleine largeur** (compteur des demandes `new` en
+badge sur le titre de la section — jamais sur le déclencheur du dock ni dans
+`StatusBar` —, trois dernières demandes avec statut et date, lien « Voir
+toutes les demandes » ; états chargement, `RetryNotice` et vide), puis deux
+colonnes égales **matériel / documents**. Les listes sont bornées — quatre
 événements à venir avec dépliage local (`aria-expanded`), trois passés, trois
-actifs + deux retards, cinq documents. Une section non bornée impose sa hauteur
-et creuse des vides dans les autres : tout nouveau contenu de carte équipe
-arrive avec son plafond et sa sortie (dépliage ou lien de liste).
+actifs + deux retards, trois demandes de contact, cinq documents. Une section
+non bornée impose sa hauteur et creuse des vides dans les autres : tout
+nouveau contenu de carte équipe arrive avec son plafond et sa sortie
+(dépliage ou lien de liste).
 
 `ListEventCard` ne remplace jamais des rangées en cache par un squelette :
 celui-ci ne s'affiche que si la liste est vide. Les événements annulés restent

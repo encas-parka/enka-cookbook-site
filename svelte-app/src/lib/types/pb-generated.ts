@@ -238,10 +238,20 @@ export type EventsRecord<Tcontributors = unknown, Tdate = unknown, Tmeals = unkn
 	description?: string
 	guestUsers?: RecordIdString[]
 	id: string
+	/** Afficher l'evenement sur les pages publiques des equipes (opt-in). */
+	listedPublicly?: boolean
 	location?: string
 	meals?: null | Tmeals
 	minContrib?: number
 	name: string
+	/** Date de fin publique optionnelle (posterieure ou egale au debut). */
+	publicDateEnd?: IsoDateString
+	/** Date de debut publique : requise pour afficher l'evenement publiquement. */
+	publicDateStart?: IsoDateString
+	/** Description publique (jamais de repli sur la description interne). */
+	publicDescription?: string
+	/** Lieu public du service (distinct du lieu interne). */
+	publicLocation?: string
 	status?: EventsStatusOptions
 	teams?: RecordIdString[]
 	todos?: null | Ttodos

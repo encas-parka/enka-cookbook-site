@@ -6,6 +6,23 @@
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PB_DIR="$SCRIPT_DIR/../pocketbase"
 
+# Variables locales de dev (ENKA_BASE_URL, ENKA_PUBLIC_CONTACT_EMAIL,
+# ENKA_CONTACT_MAIL_DRY_RUN, emails des comptes...) exportées vers PocketBase
+# et ses hooks JSVM. Fichier gitignoré, optionnel.
+ENV_LOCAL="$SCRIPT_DIR/.env.local"
+if [ -f "$ENV_LOCAL" ]; then
+    while IFS='=' read -r key value || [ -n "$key" ]; do
+        case "$key" in
+            ''|\#*) continue ;;
+        esac
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            value="${value%$'\r'}"
+            export "$key=$value"
+        fi
+    done < "$ENV_LOCAL"
+    echo "Variables locales chargées depuis scripts_dev/.env.local"
+fi
+
 if [ ! -f "$PB_DIR/pocketbase" ]; then
     echo "PocketBase binary not found. Downloading..."
     mkdir -p "$PB_DIR"

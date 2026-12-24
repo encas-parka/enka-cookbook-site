@@ -94,6 +94,7 @@ describe("authWithOTP", () => {
       email: "user@example.org",
       emailVerification: true,
       notifyRecipeReviews: false,
+      notifyContactRequests: false,
       mailingOptOut: false,
       favorites: undefined,
       passwordResetRequired: true,

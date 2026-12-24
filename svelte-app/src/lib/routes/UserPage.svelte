@@ -328,6 +328,7 @@
   <!-- Section 3 : Notifications -->
   <NotificationPreferencesCard
     enabled={globalState.user?.notifyRecipeReviews ?? false}
+    contactRequestsEnabled={globalState.user?.notifyContactRequests ?? false}
     mailingOptOut={globalState.user?.mailingOptOut ?? false}
   />
 

@@ -29,6 +29,12 @@ export interface PBAuthUser {
    */
   notifyRecipeReviews: boolean;
   /**
+   * Opt-in des nouvelles demandes de contact des équipes
+   * (`users.notifyContactRequests`). Les responsables de l'équipe sont
+   * notifiés dans tous les cas ; ce champ étend la notification aux membres.
+   */
+  notifyContactRequests: boolean;
+  /**
    * Opt-out des campagnes d'emails (`users.mailingOptOut`). Porté par le
    * record de session : la page compte l'affiche sans fetch supplémentaire.
    */
@@ -65,6 +71,9 @@ function normalizeUser(record: Record<string, unknown>): PBAuthUser {
     // Absent d'un record antérieur à la migration : le défaut du schéma est
     // `false`, la valeur affichée est donc juste sans fetch supplémentaire.
     notifyRecipeReviews: Boolean(record.notifyRecipeReviews),
+    // Absent d'un record antérieur à la migration : le défaut du schéma est
+    // `false` (opt-in : seuls les responsables sont notifiés sans préférence).
+    notifyContactRequests: Boolean(record.notifyContactRequests),
     // Absent d'un record antérieur à la migration : le défaut du schéma est
     // `false`, donc l'absence vaut « pas d'opt-out ».
     mailingOptOut: Boolean(record.mailingOptOut),
@@ -327,6 +336,20 @@ export async function updateReviewNotifications(
     notifyRecipeReviews: enabled,
     recipeReviewsNotifiedAt: new Date().toISOString(),
   });
+}
+
+/**
+ * Active ou désactive l'opt-in des demandes de contact des équipes.
+ *
+ * Les responsables de l'équipe sont notifiés dans tous les cas ; ce champ
+ * n'étend la notification qu'aux membres. Aucun curseur : chaque demande
+ * notifie au moment de sa réception.
+ */
+export async function updateContactNotifications(
+  enabled: boolean,
+): Promise<void> {
+  const { id } = requireCurrentUser();
+  await pb.collection("users").update(id, { notifyContactRequests: enabled });
 }
 
 /**

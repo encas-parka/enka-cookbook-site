@@ -89,6 +89,8 @@ function signIn(passwordResetRequired: boolean): void {
     email: EMAIL,
     emailVerification: true,
     notifyRecipeReviews: false,
+    notifyContactRequests: false,
+    mailingOptOut: false,
     passwordResetRequired,
   };
 }

@@ -758,6 +758,7 @@ export type UsersRecord = {
 	/** Exclut ce compte de toutes les campagnes. Réglé par l'utilisateur dans « Mon compte ». */
 	mailingOptOut?: boolean
 	name?: string
+	notifyContactRequests?: boolean
 	notifyRecipeReviews?: boolean
 	password: string
 	passwordResetRequired?: boolean

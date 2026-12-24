@@ -231,3 +231,14 @@ describe("team_contact_requests — coherence du schema", () => {
     expect(source).not.toContain("TODO");
   });
 });
+
+describe("users.notifyContactRequests — opt-in des demandes de contact", () => {
+  const app = applyMigrations();
+  const users = app.findCollectionByNameOrId("users");
+
+  it("champ bool optionnel, absent des enregistrements anterieurs (defaut faux)", () => {
+    const field = users.fields.getByName("notifyContactRequests");
+    expect(field.type).toBe("bool");
+    expect(field.required).toBe(false);
+  });
+});

@@ -31,6 +31,7 @@ export const Collections = {
 	RecipeStats: "recipe_stats",
 	Recipes: "recipes",
 	ShareLinks: "share_links",
+	TeamContactRequests: "team_contact_requests",
 	TeamPages: "team_pages",
 	Teamdocs: "teamdocs",
 	Teams: "teams",
@@ -648,6 +649,31 @@ export type ShareLinksRecord = {
 	useCount?: number
 }
 
+export const TeamContactRequestsStatusOptions = {
+	"new": "new",
+	"read": "read",
+	"answered": "answered",
+	"archived": "archived",
+} as const
+export type TeamContactRequestsStatusOptions = typeof TeamContactRequestsStatusOptions[keyof typeof TeamContactRequestsStatusOptions]
+export type TeamContactRequestsRecord<Treplies = unknown> = {
+	created: IsoAutoDateString
+	id: string
+	/** Message du visiteur (texte simple). */
+	message: string
+	/** Reponses append-only { at, byName, body, emailOk } ; pose a [] a la creation. */
+	replies?: null | Treplies
+	/** Adresse email du visiteur (reponse par email ; borne 254 en validation de route). */
+	senderEmail: string
+	/** Nom du visiteur (nettoye et borne par la route publique). */
+	senderName: string
+	/** Statut de la demande : new a la reception, answered par la route de reponse, archived par un membre. */
+	status: TeamContactRequestsStatusOptions
+	/** Equipe destinataire de la demande de contact. */
+	team: RecordIdString
+	updated: IsoAutoDateString
+}
+
 export const TeamPagesRegionOptions = {
 	"auvergne-rhone-alpes": "auvergne-rhone-alpes",
 	"bourgogne-franche-comte": "bourgogne-franche-comte",
@@ -767,6 +793,7 @@ export type RecipeRevisionsResponse<Tsnapshot = unknown, Texpand = unknown> = Re
 export type RecipeStatsResponse<Texpand = unknown> = Required<RecipeStatsRecord> & BaseSystemFields<Texpand>
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
+export type TeamContactRequestsResponse<Treplies = unknown, Texpand = unknown> = Required<TeamContactRequestsRecord<Treplies>> & BaseSystemFields<Texpand>
 export type TeamPagesResponse<Texpand = unknown> = Required<TeamPagesRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
 export type TeamsResponse<Texpand = unknown> = Required<TeamsRecord> & BaseSystemFields<Texpand>
@@ -800,6 +827,7 @@ export type CollectionRecords = {
 	recipe_stats: RecipeStatsRecord
 	recipes: RecipesRecord
 	share_links: ShareLinksRecord
+	team_contact_requests: TeamContactRequestsRecord
 	team_pages: TeamPagesRecord
 	teamdocs: TeamdocsRecord
 	teams: TeamsRecord
@@ -832,6 +860,7 @@ export type CollectionResponses = {
 	recipe_stats: RecipeStatsResponse
 	recipes: RecipesResponse
 	share_links: ShareLinksResponse
+	team_contact_requests: TeamContactRequestsResponse
 	team_pages: TeamPagesResponse
 	teamdocs: TeamdocsResponse
 	teams: TeamsResponse

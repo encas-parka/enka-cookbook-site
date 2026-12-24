@@ -36,6 +36,14 @@ if [ ! -f "$PB_DIR/pocketbase" ]; then
     echo "PocketBase v${PB_VERSION} downloaded."
 fi
 
+# Pages publiques d'equipes : echec ferme cote serveur si ces variables
+# manquent (500 sur /cantines, pages d'equipe et apercu). Signalées tot.
+if [ -z "${ENKA_BASE_URL:-}" ] || [ -z "${ENKA_PUBLIC_CONTACT_EMAIL:-}" ]; then
+    echo "Attention : ENKA_BASE_URL et/ou ENKA_PUBLIC_CONTACT_EMAIL manquantes"
+    echo "  (scripts_dev/.env.local absent ou incomplet) — /cantines et l'apercu"
+    echo "  repondront 500 tant que le serveur n'est pas relance avec ces variables."
+fi
+
 echo "Starting PocketBase dev server..."
 echo "  Admin UI: http://localhost:8090/_/"
 echo "  API:      http://localhost:8090/api/"
@@ -49,4 +57,7 @@ if [ "${PB_DEV:-}" = "1" ]; then
     echo ""
 fi
 
-"$PB_DIR/pocketbase" serve "${EXTRA_FLAGS[@]}" --dir="$PB_DIR/pb_data" --publicDir="$PB_DIR/pb_public" --migrationsDir="$PB_DIR/pb_migrations"
+# Les arguments supplementaires sont relayes (ex. --http=127.0.0.1:8091 pour un
+# arbre secondaire, cf. docs/local/worktrees.md) : les variables locales et
+# PB_DEV restent ainsi appliques.
+"$PB_DIR/pocketbase" serve "${EXTRA_FLAGS[@]}" --dir="$PB_DIR/pb_data" --publicDir="$PB_DIR/pb_public" --migrationsDir="$PB_DIR/pb_migrations" "$@"

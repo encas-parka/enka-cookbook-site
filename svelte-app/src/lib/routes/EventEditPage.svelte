@@ -39,6 +39,7 @@
   import EventStats from "../components/EventStats.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import { formatDateRange, toInputDate } from "$lib/utils/date-helpers";
+  import { validateEventPublicFields } from "$lib/utils/event-public-fields";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { createEditLock } from "$lib/locks/edit-lock.svelte";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
@@ -461,36 +462,17 @@
       };
     }
 
-    if (publicDescription.length > 2000) {
-      return {
-        isValid: false,
-        errorMessage:
-          "La description publique ne doit pas dépasser 2000 caractères",
-      };
-    }
-
-    if (publicLocation.length > 200) {
-      return {
-        isValid: false,
-        errorMessage: "Le lieu public ne doit pas dépasser 200 caractères",
-      };
-    }
-
-    if (listedPublicly) {
-      if (!publicDateStart) {
-        return {
-          isValid: false,
-          errorMessage:
-            "Renseignez une date de début publique pour afficher l'événement publiquement",
-        };
-      }
-      if (publicDateEnd && publicDateEnd < publicDateStart) {
-        return {
-          isValid: false,
-          errorMessage:
-            "La date de fin publique doit être postérieure ou égale à la date de début publique",
-        };
-      }
+    const publicFieldsError = validateEventPublicFields(
+      {
+        description: publicDescription,
+        location: publicLocation,
+        dateStart: publicDateStart,
+        dateEnd: publicDateEnd,
+      },
+      { requireStartDate: listedPublicly },
+    );
+    if (publicFieldsError) {
+      return { isValid: false, errorMessage: publicFieldsError };
     }
 
     return { isValid: true };

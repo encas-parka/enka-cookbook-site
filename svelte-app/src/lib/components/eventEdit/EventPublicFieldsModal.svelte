@@ -3,6 +3,11 @@
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
+  import {
+    EVENT_PUBLIC_DESCRIPTION_MAX,
+    EVENT_PUBLIC_LOCATION_MAX,
+    validateEventPublicFields,
+  } from "$lib/utils/event-public-fields";
 
   interface Props {
     isOpen: boolean;
@@ -31,22 +36,14 @@
   });
 
   function handleConfirm() {
-    if (publicDescription.length > 2000) {
-      error = "La description publique ne doit pas dépasser 2000 caractères.";
-      return;
-    }
-    if (publicLocation.length > 200) {
-      error = "Le lieu public ne doit pas dépasser 200 caractères.";
-      return;
-    }
-    if (!publicDateStart.trim()) {
-      error =
-        "Renseignez une date de début publique pour afficher l'événement publiquement.";
-      return;
-    }
-    if (publicDateEnd && publicDateEnd < publicDateStart) {
-      error =
-        "La date de fin publique doit être postérieure ou égale à la date de début publique.";
+    const validationError = validateEventPublicFields({
+      description: publicDescription,
+      location: publicLocation,
+      dateStart: publicDateStart,
+      dateEnd: publicDateEnd,
+    });
+    if (validationError) {
+      error = validationError;
       return;
     }
     error = "";
@@ -75,13 +72,14 @@
       <textarea
         class="textarea w-full"
         rows="6"
-        maxlength="2000"
+        maxlength={EVENT_PUBLIC_DESCRIPTION_MAX}
         bind:value={publicDescription}
         data-field="public-description"
         placeholder="Décrivez l'événement tel qu'il apparaîtra publiquement..."
       ></textarea>
       <span class="fieldset-label text-xs"
-        >{publicDescription.length}/2000 caractères</span
+        >{publicDescription.length}/{EVENT_PUBLIC_DESCRIPTION_MAX}
+        caractères</span
       >
     </fieldset>
     <div class="grid gap-4 sm:grid-cols-2">
@@ -111,7 +109,7 @@
       <input
         class="input w-full"
         type="text"
-        maxlength="200"
+        maxlength={EVENT_PUBLIC_LOCATION_MAX}
         bind:value={publicLocation}
         data-field="public-location"
       />

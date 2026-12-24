@@ -29,7 +29,7 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - Détail des flux : `src/lib/db-sync/README.md`. Séquence de démarrage d'une session (boot authentifié, boot visiteur, login), déclencheurs et seuils de resync, contrat de statut : [flux-session.md](flux-session.md).
 - Canaux d'erreur (ADR 0009) : transport → StatusBar + bannière de fraîcheur (`SyncFreshnessBanner`, alimentée par le verdict de passe de l'orchestrateur et par les issues de lecture de `runFetch`) ; action → toast/inline ; page non rendable → `#error` scopé ; boot fatal → écran `ERROR` avec `describeBootError` (message de démarrage, sans mention du cache). `describeSyncError` (`utils/sync-error-messages.ts`) traduit les échecs de sync ; la garde d'écriture hors ligne est unique (`utils/write-guard.svelte.ts`). Un échec réseau de session n'est jamais une erreur d'authentification : l'issue se lit sur le verdict d'hydratation (`globalState.hydration`).
 - État vide vs non chargé : les stores de session exposent `syncFailed` (`null` avant la première passe, `false` après une passe réussie, `true` après un échec) et `retry()`. Une page ou une carte n'affirme « Aucun … » qu'après `false` ; sinon elle montre le chargement ou `RetryNotice`. Le cache Dexie n'est pas masqué par `isInitialized`.
-- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement.
+- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement. **Lectures concurrentes hors sync** : le SDK 0.29 auto-annule deux requêtes concurrentes de même méthode et même chemin (la query n'entre pas dans la clé : `requestKey` par défaut = `METHODE + chemin`) — toute lecture susceptible de courir (une par équipe) passe `requestKey: null` (patron `services/pb-locks.ts`), et ces stores portent erreur et chargement **par entité** (l'échec d'une équipe ne s'affiche pas sur les autres, et la relance d'une carte n'efface que sa propre erreur).
 
 ### GlobalState : façade et modules
 
@@ -236,10 +236,13 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   Nginx hors préfixe `/cantines`, `/team-pages.css`, sans placeholder).
 - **Dev local** : `vite.config.ts` `server.proxy` route `/cantines` et
   `/sitemap.xml` vers `http://localhost:8090` (PocketBase ne sert pas les
-  assets de `public/`) ; `ENKA_BASE_URL=http://localhost:5173` en dev, et dans
-  `scripts_dev/.env.local` (sourcé par `scripts_dev/pb-dev.sh`) :
-  `ENKA_BASE_URL`, `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
-  `ENKA_CONTACT_MAIL_DRY_RUN=1`.
+  assets de `public/`) ; dans `scripts_dev/.env.local` (sourcé par
+  `scripts_dev/pb-dev.sh`, qui relaie ses arguments au binaire et signale
+  les variables absentes au démarrage) : `ENKA_BASE_URL` — origine du serveur
+  Svelte de l'arbre (`http://localhost:5173` par défaut, le port dédié d'un
+  arbre secondaire sinon), `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
+  `ENKA_CONTACT_MAIL_DRY_RUN=1`. Sans les deux premières, pages et aperçu
+  répondent 500 en échec fermé.
 - **Service worker** : `vite.config.ts::pwaConfig.workbox.navigateFallbackDenylist`
   = `[/^\/cantines(\/|$)/, /^\/(sitemap\.xml|confidentialite(\.html)?)$/]` — la
   coque SPA n'est jamais servie sur ces chemins. `pwaConfig.workbox.globPatterns`
@@ -252,9 +255,12 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   séparé `src/service-worker/`), `$app/env`, `$app/manifest`, `$app/paths` ; la
   SPA reste hors SvelteKit (`vite-plugin-pwa` + workbox) — constat documentaire,
   aucun changement d'architecture.
-- **Découverte** : lien « Cantines » dans `HeaderNav.svelte` en ancre réelle
-  `<a href="/cantines">` hors sv-router (présent visiteur et membre) ; liens
-  croisés annuaire ↔ pages ↔ pied de page.
+- **Découverte** : lien « Cantines » dans `HeaderNav.svelte` vers la page
+  rendue par PocketBase (présent visiteur et membre), porteur de
+  `target="_blank" rel="noopener noreferrer"` : sv-router intercepte toute
+  ancre même origine sans `target` (`onGlobalClick`) et ferait une navigation
+  SPA sans route (404) ; `target` impose la navigation document et ouvre le
+  site public à côté de l'app ; liens croisés annuaire ↔ pages ↔ pied de page.
 - **Onglet « Page publique »** de `TeamDetailModal.svelte` (owner-only, ajouté
   à la dérivation `activeTab` qui replie un onglet owner-only interdit) :
   champs `TeamPublicPageFields.svelte` (résumé ≤ 350, présentation ≤ 2000,

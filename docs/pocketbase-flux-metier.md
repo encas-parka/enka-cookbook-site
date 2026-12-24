@@ -817,10 +817,12 @@ exposés par l'API.
   sur les pages HTML publiques et l'aperçu (le sitemap ne dépend que de
   `ENKA_BASE_URL`). Aucun repli silencieux vers un autre domaine ou l'omission
   du pied de page.
-- Découverte : lien « Cantines » dans `HeaderNav` (ancre réelle `<a
-  href="/cantines">` hors sv-router), liens pied de page (annuaire,
-  `confidentialite.html`, email association), liens croisés annuaire ↔ pages
-  d'équipe.
+- Découverte : lien « Cantines » dans `HeaderNav` vers la page rendue par
+  PocketBase, avec `target="_blank" rel="noopener noreferrer"` — sv-router
+  intercepte toute ancre même origine sans `target` (`onGlobalClick`) et ferait
+  une navigation SPA sans route (404) ; `target` impose la navigation document.
+  Liens pied de page (annuaire, `confidentialite.html`, email association),
+  liens croisés annuaire ↔ pages d'équipe.
 - Aperçu owner : `GET /api/enka/team-page-preview/{slug}` rend le même HTML
   (`preview: true`, canonical omis, formulaire neutralisé sans `action`,
   `noindex`, `no-store`, CSP en en-tête et en `<meta>`, assets absolus), affiché

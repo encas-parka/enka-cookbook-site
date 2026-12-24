@@ -107,3 +107,14 @@ par Vitest.
   redirections 301 entrent dans le modèle.
 - **Gabarits devenant le lieu de logique métier** : extraire vers la lib pure
   testée ou un moteur dédié si l'échappement/la testabilité ne tiennent plus.
+
+## Amendement 24-12-2026
+
+La « vraie ancre hors sv-router » de la conséquence sur la découverte ne tient
+pas avec une ancre nue : sv-router pose un écouteur global (`onGlobalClick`)
+qui intercepte toute ancre même origine sans `target` et déclenche une
+navigation SPA — aucune route `/cantines` dans la SPA, donc 404, sans requête
+vers PocketBase. Le lien « Cantines » de `HeaderNav` porte désormais
+`target="_blank" rel="noopener noreferrer"` : la navigation document est réelle
+et la page publique s'ouvre à côté de l'app. La décision (pages publiques
+servies par PocketBase, hors coque SPA) est inchangée.

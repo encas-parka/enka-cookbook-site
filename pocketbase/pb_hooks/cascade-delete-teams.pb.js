@@ -17,6 +17,7 @@
  *   - share_links de type "team" (link_type + target_id texte)
  *   - materiel_loan dont ownerId (= cette team) — un emprunt sans
  *     equipe propriétaire n'a pas de sens (delete, pas de detach)
+ *   - team_pages (teamId reference directe, hors sync)
  *   - events.teams : retrait de l'id de la team des relations events.
  *     PB purgerait l'id lui-meme, mais sans bump de `updated` — le
  *     save explicite resynchronise les clients (delta sync).
@@ -142,7 +143,33 @@ onRecordDelete(function (e) {
       String(loansCount),
     );
 
-  // --- 5. Retirer l'id de la team des relations events.teams ---
+  // --- 5. Supprimer la page publique de la team ---
+  var teamPagesRecords = $app.findRecordsByFilter(
+    "team_pages",
+    "team = {:teamId}",
+    "",
+    999,
+    0,
+    { teamId: teamId },
+  );
+  var teamPagesCount = teamPagesRecords.length;
+  for (var q = 0; q < teamPagesCount; q++) {
+    $app.delete(teamPagesRecords[q]);
+  }
+  totalDeleted += teamPagesCount;
+  $app
+    .logger()
+    .info(
+      "Cascade delete team: team_pages supprimes",
+      "teamId",
+      teamId,
+      "teamName",
+      teamName,
+      "count",
+      String(teamPagesCount),
+    );
+
+  // --- 6. Retirer l'id de la team des relations events.teams ---
   // events.teams est une relation multi (maxSelect 999) : accessor natif
   // des champs multi, `record.getStringSlice()` (pas le piege goja des
   // champs JSON, autre canon : getString).

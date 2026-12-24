@@ -31,6 +31,7 @@ export const Collections = {
 	RecipeStats: "recipe_stats",
 	Recipes: "recipes",
 	ShareLinks: "share_links",
+	TeamPages: "team_pages",
 	Teamdocs: "teamdocs",
 	Teams: "teams",
 	Users: "users",
@@ -159,6 +160,7 @@ export const EventMaterielStatusOptions = {
 } as const
 export type EventMaterielStatusOptions = typeof EventMaterielStatusOptions[keyof typeof EventMaterielStatusOptions]
 export type EventMaterielRecord<Tspecs = unknown> = {
+	/** Slug catalogue (materiel_catalog.slug) resolu a la creation depuis le nom exact ; vide hors catalogue. */
 	catalogRef?: string
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
@@ -370,16 +372,25 @@ export const MailingsStatusOptions = {
 } as const
 export type MailingsStatusOptions = typeof MailingsStatusOptions[keyof typeof MailingsStatusOptions]
 export type MailingsRecord<TaudienceSnapshot = unknown, Tresults = unknown> = {
+	/** all = tous les comptes avec email ; groups = union des groupes ci-dessous. */
 	audience: MailingsAudienceOptions
+	/** Destinataires résolus au moment de l'envoi (userId, email). Photo figée ; la règle reste audience/groups. */
 	audienceSnapshot?: null | TaudienceSnapshot
 	bodyHtml: HTMLString
+	/** Nombre de transitions d'envoi traitées : 1 + nombre de rejeux. */
 	dispatchCount?: number
+	/** Verrou d'envoi, pas un état : true = transition déjà traitée. Le remettre à false avec status = sending pour rejouer. */
 	dispatched?: boolean
+	/** Groupes ciblés (référentiel users.groupes), dédoublonnés par email. Requis si audience = groups. */
 	groups?: MailingsGroupsOptions[]
 	id: string
+	/** Agrégat des erreurs d'expédition remontées par le serveur SMTP (vide si tout est accepté). */
 	lastError?: string
+	/** Issue par destinataire selon le serveur SMTP : ok = accepté par le relais, pas remis. Source du rejeu. */
 	results?: null | Tresults
+	/** Horodatage du dernier envoi, mis à jour à chaque rejeu. */
 	sentAt?: IsoDateString
+	/** Passer à sending pour envoyer. failed → sending avec dispatched = false pour rejouer les échecs. */
 	status: MailingsStatusOptions
 	subject: string
 }
@@ -396,6 +407,7 @@ export const MaterielTypeOptions = {
 } as const
 export type MaterielTypeOptions = typeof MaterielTypeOptions[keyof typeof MaterielTypeOptions]
 export type MaterielRecord = {
+	/** Slug catalogue (materiel_catalog.slug) resolu a la creation depuis le nom exact ; vide hors catalogue. */
 	catalogRef?: string
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
@@ -427,11 +439,16 @@ export const MaterielCatalogTypeOptions = {
 } as const
 export type MaterielCatalogTypeOptions = typeof MaterielCatalogTypeOptions[keyof typeof MaterielCatalogTypeOptions]
 export type MaterielCatalogRecord<Taliases = unknown> = {
+	/** Ponts de recherche du main seulement (tableau de chaines). Jamais utilises pour un rapprochement besoin-stock. */
 	aliases?: null | Taliases
 	id: string
+	/** Nom riche affiche du materiel (famille d'abord). */
 	name: string
+	/** Entree main de cette variante (profondeur 1). Vide = main ou standalone. */
 	ref?: RecordIdString
+	/** Identifiant stable de l'entree catalogue (cle metier). Le renommage d'une entree ne change jamais le slug. */
 	slug: string
+	/** Type nominal de l'entree. Pour un main cross-type, le type utile est celui de la variante choisie, jamais celui du main. */
 	type: MaterielCatalogTypeOptions
 }
 
@@ -631,6 +648,49 @@ export type ShareLinksRecord = {
 	useCount?: number
 }
 
+export const TeamPagesRegionOptions = {
+	"auvergne-rhone-alpes": "auvergne-rhone-alpes",
+	"bourgogne-franche-comte": "bourgogne-franche-comte",
+	"bretagne": "bretagne",
+	"centre-val-de-loire": "centre-val-de-loire",
+	"corse": "corse",
+	"grand-est": "grand-est",
+	"hauts-de-france": "hauts-de-france",
+	"ile-de-france": "ile-de-france",
+	"normandie": "normandie",
+	"nouvelle-aquitaine": "nouvelle-aquitaine",
+	"occitanie": "occitanie",
+	"pays-de-la-loire": "pays-de-la-loire",
+	"provence-alpes-cote-d-azur": "provence-alpes-cote-d-azur",
+	"guadeloupe": "guadeloupe",
+	"guyane": "guyane",
+	"martinique": "martinique",
+	"mayotte": "mayotte",
+	"la-reunion": "la-reunion",
+} as const
+export type TeamPagesRegionOptions = typeof TeamPagesRegionOptions[keyof typeof TeamPagesRegionOptions]
+export type TeamPagesRecord = {
+	/** Presentation publique en texte simple (paragraphes sur lignes vides). */
+	body?: string
+	/** Adresse de reponse de l'equipe : jamais affichee sur la page publique. */
+	contactEmail?: string
+	/** Formulaire de contact actif sur la page publiee (defaut vrai a la creation). */
+	contactFormEnabled?: boolean
+	created: IsoAutoDateString
+	id: string
+	/** Bascule de publication : seul un record publie est servi au public. */
+	published?: boolean
+	/** Region francaise (slug), requise pour publier la page. */
+	region?: TeamPagesRegionOptions
+	/** Slug public de la page, genere cote serveur a la creation et immuable ensuite. */
+	slug: string
+	/** Resume public (meta description et carte d'annuaire). */
+	summary?: string
+	/** Equipe proprietaire de la page (une page au plus par equipe). */
+	team: RecordIdString
+	updated: IsoAutoDateString
+}
+
 export type TeamdocsRecord<Ttags = unknown> = {
 	content?: string
 	created: IsoAutoDateString
@@ -666,8 +726,10 @@ export type UsersRecord = {
 	email: string
 	emailVisibility?: boolean
 	favorites?: RecordIdString[]
+	/** Audience des campagnes : groupes de ce compte. Masqué : seul le superuser le lit, l'écrit et filtre dessus. */
 	groupes?: UsersGroupesOptions[]
 	id: string
+	/** Exclut ce compte de toutes les campagnes. Réglé par l'utilisateur dans « Mon compte ». */
 	mailingOptOut?: boolean
 	name?: string
 	notifyRecipeReviews?: boolean
@@ -705,6 +767,7 @@ export type RecipeRevisionsResponse<Tsnapshot = unknown, Texpand = unknown> = Re
 export type RecipeStatsResponse<Texpand = unknown> = Required<RecipeStatsRecord> & BaseSystemFields<Texpand>
 export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredients = unknown, Tmateriel = unknown, TprepAlt = unknown, Tregime = unknown, Tsaison = unknown, Tteams = unknown, Texpand = unknown> = Required<RecipesRecord<Tastuces, Tcategories, Tingredients, Tmateriel, TprepAlt, Tregime, Tsaison, Tteams>> & BaseSystemFields<Texpand>
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
+export type TeamPagesResponse<Texpand = unknown> = Required<TeamPagesRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
 export type TeamsResponse<Texpand = unknown> = Required<TeamsRecord> & BaseSystemFields<Texpand>
 export type UsersResponse<Texpand = unknown> = Required<UsersRecord> & AuthSystemFields<Texpand>
@@ -737,6 +800,7 @@ export type CollectionRecords = {
 	recipe_stats: RecipeStatsRecord
 	recipes: RecipesRecord
 	share_links: ShareLinksRecord
+	team_pages: TeamPagesRecord
 	teamdocs: TeamdocsRecord
 	teams: TeamsRecord
 	users: UsersRecord
@@ -768,6 +832,7 @@ export type CollectionResponses = {
 	recipe_stats: RecipeStatsResponse
 	recipes: RecipesResponse
 	share_links: ShareLinksResponse
+	team_pages: TeamPagesResponse
 	teamdocs: TeamdocsResponse
 	teams: TeamsResponse
 	users: UsersResponse

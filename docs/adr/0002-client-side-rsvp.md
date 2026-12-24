@@ -18,8 +18,7 @@ API) avait déjà enterré le champ : aucune règle ne le lisait.
 
 1. **Le RSVP porte l'accès côté client, les règles serveur restent grossières.**
    Le serveur n'évalue pas l'invitation : il expose deux canaux bruts que
-   le porteur d'écriture (créateur, invité ou membre d'équipe) écrit en bloc
-   — `guestUsers` (visibilité individuelle) et `teams`
+   l'éditeur écrit en bloc — `guestUsers` (visibilité individuelle) et `teams`
    (grant équipe) — et les règles events s'arrêtent à eux : elles portent la
    visibilité, pas la logique d'invitation fine.
 2. **Le dérivé « invité » d'équipe entière est calculé à la lecture, jamais
@@ -48,10 +47,9 @@ API) avait déjà enterré le champ : aucune règle ne le lisait.
 ## Conséquences
 
 - Les règles ne séparent pas « qui pose les grants » de « qui confirme son
-  RSVP » : un invité passe la même updateRule que les autres porteurs
-  d'écriture serveur (créateur, membres d'équipe) et écrit le record entier.
-  Modèle de confiance assumé — le client est le seul arbitre des champs de
-  grant, le serveur les livre en bloc.
+  RSVP » : un invité passe la même updateRule que l'éditeur et écrit le
+  record entier. Modèle de confiance assumé — le client est le seul
+  arbitre des champs de grant, le serveur les livre en bloc.
 - Le statut « invité » des membres d'équipes entières est dérivé donc
   volatil : l'ajout d'un membre à une équipe cochée le rend visible sans
   aucune écriture d'event.
@@ -61,7 +59,13 @@ API) avait déjà enterré le champ : aucune règle ne le lisait.
 - Une invitation fine côté serveur (réservation d'adresse, RSVP par email
   sans lien) demandera un nouvel ADR : le champ supprimé n'est pas
   réintroduit.
-- Amendement 24-12-2026 — le droit d'édition produit (`canUserEditEvent` :
-  créateur + participants confirmés) et la garde serveur grossière ci-dessus
-  sont deux étages distincts ; l'arbitrage est consigné dans ADR 0028
-  § Conséquences, sans modifier la présente décision.
+
+## Amendement 24-12-2026
+
+Dans le corps ci-dessus, « l'éditeur » désigne tout porteur d'écriture
+serveur (créateur, invité ou membre d'équipe), et non le terme « Éditeur »
+du glossaire (créateur + participants confirmés, droit produit appliqué par
+`EventsStore.svelte.ts::canUserEditEvent`). La garde serveur grossière
+décrite ici est distincte de ce droit produit ; l'arbitrage des deux étages
+est consigné dans ADR 0028 § Conséquences, sans modifier la présente
+décision.

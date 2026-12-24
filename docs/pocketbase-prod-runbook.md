@@ -158,7 +158,7 @@ one-off bâti sur l'image PB.
 | `ENKA_REVIEW_DIGEST_ENABLED`| env du service      | `1` pour activer le cron du digest                                                     |
 | `ENKA_PUBLIC_CONTACT_EMAIL` | env du service      | adresse de contact de l'association (pied de page public, page de confidentialité) ; échec fermé 500 des pages HTML publiques et de l'aperçu si absente/invalide ; doit être égale aux `mailto:` de `svelte-app/public/confidentialite.html` (§ 10) |
 | `ENKA_CONTACT_MAIL_DRY_RUN` | env de dev seulement | `1` : aucun SMTP, succès simulé loggé pour la notification et la réponse à une demande de contact ; jamais en prod |
-| `TZ`                        | env du service      | `Europe/Paris` (cron `0 7 * * *` en heure serveur ; aussi prédicat des dates publiques d'événements et cron de purge des demandes de contact) |
+| `TZ`                        | env du service      | `Europe/Paris` (heure murale des crons serveur : digest `0 7 * * *`, purge des demandes `30 3 * * *` ; le prédicat des dates publiques d'événements est indépendant du fuseau du processus) |
 | Backups                     | `_params`           | S3/R2 activé, rétention, alerte d'échec (SMTP requis)                                  |
 | `VITE_POCKETBASE_URL`       | build SPA           | origine prod injectée au build                                                         |
 
@@ -381,7 +381,9 @@ configure pas.
 - `robots.txt` (ligne `Sitemap: https://<domaine-prod>/sitemap.xml` — valeur
   actuelle de repli `https://enka-cookbook.app/sitemap.xml`, à figer au
   déploiement) est cachable par défaut : purger `/robots.txt` après toute
-  modification ou au déploiement de la ligne.
+  modification ou au déploiement de la ligne. Vérifier que l'origine de cette
+  ligne est égale à `ENKA_BASE_URL` (canonical/OG/sitemap) : contrôle manuel au
+  déploiement, non couvert par `check-public-contact-email.ts`.
 
 ### 10.3 Variables d'environnement et échec fermé
 
@@ -404,9 +406,10 @@ configure pas.
 - `ENKA_CONTACT_MAIL_DRY_RUN=1` — dev seulement : aucun SMTP, succès simulé
   loggé `[contact][dry-run]` pour la notification d'une nouvelle demande et
   pour la réponse (`emailOk: true`, statut `answered`). Jamais en prod.
-- `TZ=Europe/Paris` — prédicat des dates publiques d'événements (fins de
-  journée locales Paris, la lib pure étant indépendante du fuseau processus) et
-  cron de purge `purge_team_contact_requests` (`30 3 * * *`, heure serveur).
+- `TZ=Europe/Paris` — heure murale des crons serveur (`review_digest`
+  `0 7 * * *`, `purge_team_contact_requests` `30 3 * * *`). Le prédicat des
+  dates publiques d'événements n'en dépend pas : arithmétique pure Europe/Paris
+  (`team-page-events.js::parisTodayKey`), couverte sous plusieurs `TZ`.
 - SMTP déjà configuré (SPF/DKIM/DMARC prérequis) : la réponse à une demande
   part avec `From` = expéditeur applicatif (`getSenderAddress()`) et `Reply-To`
   = `team_pages.contactEmail` de l'équipe (jamais de `From` arbitraire).
@@ -425,10 +428,26 @@ configure pas.
   indépendants par label, `/sitemap.xml` épargné ; mesuré : 20 × 200 puis 429.
 - Les GET de pages sont absorbés par le cache edge ; la protection réelle porte
   sur le POST du formulaire.
-- Le 429 porte un `Cache-Control` vide : vérifier au smoke Cloudflare qu'il
-  n'est pas mis en cache. Note locale : le rate-limit `*:auth` (2 requêtes /
-  3 s) peut faire échouer deux invocations rapprochées de scripts/sondes ; ce
-  n'est pas un bug.
+- Le 429 porte un `Cache-Control` vide : vérifier qu'il n'est pas mis en
+  cache. Les GET répétés sur `/cantines` sont absorbés par le cache edge et
+  n'atteignent pas le rate-limiter : rejouer une boucle de POST honeypot
+  (`website=1` : `303` sans écriture) sur `/cantines/{slug}/contact` jusqu'au
+  429, puis relever `cf-cache-status` (≠ `HIT`) et `Cache-Control` vide — le
+  POST consomme le compteur `@guest` du label `/cantines/` (attendre la fenêtre
+  de 10 s ou purger la clé ensuite) :
+
+  ```bash
+  for i in $(seq 1 25); do
+    curl -sS -o /dev/null -D - -X POST \
+      -H 'Content-Type: application/x-www-form-urlencoded' \
+      --data 'senderName=Smoke&senderEmail=smoke-test@example.test&message=x&website=1' \
+      https://<domaine-prod>/cantines/<slug>/contact \
+      | grep -iE '^HTTP/|^cf-cache-status:|^cache-control:'
+  done
+  ```
+
+  Note locale : le rate-limit `*:auth` (2 requêtes / 3 s) peut faire échouer
+  deux invocations rapprochées de scripts/sondes ; ce n'est pas un bug.
 
 ### 10.5 Smoke, contrôle d'égalité d'adresse et modération
 

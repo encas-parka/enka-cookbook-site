@@ -80,9 +80,10 @@ sont dispersées en France et le besoin est local à chaque page ; l'expérience
 - Le droit d'écriture reste celui de la règle serveur de l'événement ; le
   glossaire « Éditeur » (créateur + participants confirmés) diverge de cette
   règle et n'est pas réécrit par cette décision.
-- Les dates publiques sont des journées locales Europe/Paris : le fuseau du
-  serveur (`TZ=Europe/Paris`) et l'indépendance à ce fuseau côté lib pure
-  (tests sous plusieurs `TZ`) font partie du contrat.
+- Les dates publiques sont des journées locales Europe/Paris calculées par
+  arithmétique pure, indépendante du fuseau du processus (tests sous plusieurs
+  `TZ`) ; `TZ=Europe/Paris` reste requis pour l'heure murale des crons serveur
+  (dont la purge de rétention).
 - Un événement rattaché à plusieurs équipes publiées apparaît sur chacune ;
   dépublicer une équipe le retire de sa page seulement.
 

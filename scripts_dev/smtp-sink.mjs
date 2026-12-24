@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Récepteur SMTP éphémère pour les sondes d'envoi d'emails en dev.
 // Accepte une connexion sur :2525, répond aux verbes de base et journalise
-// chaque message (enveloppe + taille du corps) en JSONL :
+// chaque message (enveloppe + en-têtes To/Cc/Bcc/Reply-To et tous les
+// en-têtes bruts) en JSONL :
 //   /tmp/opencode/smtp-sink.jsonl
 //
 // Usage : bun scripts_dev/smtp-sink.mjs [port]   (défaut 2525)
@@ -16,7 +17,8 @@ function respond(socket, line) {
   socket.write(line + "\r\n");
 }
 
-// Extraire les en-têtes qui exposent les destinataires (To, Cc, Bcc)
+// Extraire tous les en-têtes (dont To, Cc, Bcc et Reply-To) : tout en-tête
+// peut porter un contrat de routage ou de réponse.
 function parseRecipientHeaders(dataLines) {
   const headers = {};
   for (const line of dataLines) {
@@ -28,6 +30,8 @@ function parseRecipientHeaders(dataLines) {
     to: headers.to ?? null,
     cc: headers.cc ?? null,
     bcc: headers.bcc ?? null,
+    replyTo: headers["reply-to"] ?? null,
+    all: headers,
   };
 }
 

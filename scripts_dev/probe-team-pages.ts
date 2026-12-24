@@ -35,7 +35,15 @@
  *     base URL absente -> POST valide stocke et notifie sans log ; purge cron
  *     12 mois ; rate-limit `/cantines` et `/cantines/` ecrit sur la copie
  *     jetable (`_params`) -> 429 non cache ;
- *   - suppression d'equipe -> cascade `team_pages` et `team_contact_requests`.
+ *   - suppression d'equipe -> cascade `team_pages` et `team_contact_requests` ;
+ *   - T4 : preference `users.notifyContactRequests` (posee par le membre,
+ *     persistee) ; notification dry-run a owners union membre opt-in
+ *     dedoublonnee (owner sans preference puis owner opt-in = un seul email ;
+ *     membre sans opt-in exclu) ; `POST /api/enka/contact-reply` (401 anonyme,
+ *     403 non-membre, validation 400/404 sans ecriture, page absente -> 400) ;
+ *     dry-run -> reponse ajoutee `{at, byName, body, emailOk}` + `answered` ;
+ *     echec SMTP reel (port ferme) -> transaction avortee, aucune ecriture ;
+ *     SMTP reel via `smtp-sink.mjs` -> `Reply-To` transmis jusqu'au relais.
  *
  * SÉCURITÉ DES DONNÉES : la sonde copie `pb_data` ET `pb_migrations` (et
  * `pb_hooks`) dans un répertoire jetable, pointe `--migrationsDir` sur la
@@ -74,6 +82,9 @@ const PB_DATA = join(ROOT, "pocketbase", "pb_data");
 const PB_HOOKS = join(ROOT, "pocketbase", "pb_hooks");
 const PB_MIGRATIONS = join(ROOT, "pocketbase", "pb_migrations");
 const SERVER_LOG = "/tmp/agents/probe-team-pages-pb.log";
+const SINK_LOG = "/tmp/opencode/smtp-sink.jsonl";
+const SINK_PORT = 2526;
+const SMTP_FAIL_PORT = 2527;
 
 const PORT = 18099;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -153,13 +164,14 @@ async function isHealthy(url: string): Promise<boolean> {
 
 function startPb(
   dirs: { dataDir: string; hooksDir: string; migrationsDir: string },
-  skip: { base?: boolean; contact?: boolean } = {},
+  skip: { base?: boolean; contact?: boolean; disableDryRun?: boolean } = {},
 ): RunningPb {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") env[key] = value;
   }
   env.ENKA_CONTACT_MAIL_DRY_RUN = "1";
+  if (skip.disableDryRun) delete env.ENKA_CONTACT_MAIL_DRY_RUN;
   if (skip.base) delete env.ENKA_BASE_URL;
   if (skip.contact) delete env.ENKA_PUBLIC_CONTACT_EMAIL;
 
@@ -347,9 +359,11 @@ async function main(): Promise<void> {
 
     const owner = await createActor("owner");
     const other = await createActor("other");
-    // Rate-limit `*:auth` local (2 requêtes / 3 s) : la 3ᵉ auth attend.
+    // Rate-limit `*:auth` local (2 requêtes / 3 s) : chaque auth au-dela attend.
     await Bun.sleep(3300);
     const member = await createActor("member");
+    await Bun.sleep(3300);
+    const optIn = await createActor("optin");
 
     async function createTeam(
       name: string,
@@ -439,7 +453,7 @@ async function main(): Promise<void> {
       "Cantine du Port Élégance",
       "Rennes",
       [owner.id],
-      [owner.id, member.id],
+      [owner.id, member.id, optIn.id],
     );
     const teamOtherRegion = await createTeam(
       "Cantine de Metz",
@@ -2170,6 +2184,260 @@ async function main(): Promise<void> {
       );
     }
 
+    // --- 11c. T4 : boite de reception, reponse, notification ---------------
+    // Preference opt-in : optIn pose sa preference via son propre jeton
+    // (miroir de updateContactNotifications), relue persistee ; le membre
+    // sans preference reste a faux.
+    const optInPatch = await request(
+      `/api/collections/users/records/${optIn.id}`,
+      {
+        method: "PATCH",
+        token: optIn.token,
+        json: { notifyContactRequests: true },
+      },
+    );
+    const optInAfter = await request(
+      `/api/collections/users/records/${optIn.id}`,
+      { token: adminToken },
+    );
+    const memberBefore = await request(
+      `/api/collections/users/records/${member.id}`,
+      { token: adminToken },
+    );
+    check(
+      failures,
+      "preference-optin-posee-et-persistee",
+      optInPatch.status === 200 &&
+        optInPatch.json?.notifyContactRequests === true &&
+        optInAfter.status === 200 &&
+        optInAfter.json?.notifyContactRequests === true &&
+        memberBefore.status === 200 &&
+        memberBefore.json?.notifyContactRequests !== true,
+      `patch=${optInPatch.status} value=${optInPatch.json?.notifyContactRequests}, relu=${optInAfter.json?.notifyContactRequests}, member=${memberBefore.json?.notifyContactRequests}`,
+    );
+
+    function destinatairesFromLog(recordId: string | undefined): {
+      line: string;
+      emails: string[];
+    } {
+      if (!recordId) return { line: "", emails: [] };
+      const logLines = readFileSync(SERVER_LOG, "utf-8").split("\n");
+      const line =
+        logLines
+          .filter(
+            (item) =>
+              item.includes("[contact][dry-run] notification") &&
+              item.includes(`demande=${recordId}`),
+          )
+          .pop() ?? "";
+      const match = line.match(/destinataires=([^ ]*)/);
+      return { line, emails: match ? match[1].split(",") : [] };
+    }
+
+    // Notification 1 : owner sans preference (toujours notifie) + membre
+    // opt-in notifie ; membre sans opt-in exclu.
+    const notif1Email = `t4-notif1-${suffix}@example.test`;
+    const notif1Post = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Visiteur T4a",
+        senderEmail: notif1Email,
+        message: "Notification opt-in",
+      },
+    });
+    await Bun.sleep(250);
+    const notif1Record = (await listTeamContacts()).find(
+      (item) => item.senderEmail === notif1Email,
+    );
+    const notif1 = destinatairesFromLog(notif1Record?.id);
+    check(
+      failures,
+      "notification-owners-union-optin-dry-run",
+      notif1Post.status === 303 &&
+        !!notif1Record &&
+        notif1.emails.includes(owner.email) &&
+        notif1.emails.includes(optIn.email) &&
+        !notif1.emails.includes(member.email),
+      `post=${notif1Post.status}, record=${notif1Record?.id}, destinataires=[${notif1.emails.join(",")}], owner=${owner.email}, optin=${optIn.email}, member=${member.email}`,
+    );
+
+    // Notification 2 : owner aussi opt-in -> une seule adresse (dedoublonnee).
+    const ownerPatch = await request(
+      `/api/collections/users/records/${owner.id}`,
+      {
+        method: "PATCH",
+        token: owner.token,
+        json: { notifyContactRequests: true },
+      },
+    );
+    const notif2Email = `t4-notif2-${suffix}@example.test`;
+    const notif2Post = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Visiteur T4b",
+        senderEmail: notif2Email,
+        message: "Notification dedoublonnee",
+      },
+    });
+    await Bun.sleep(250);
+    const notif2Record = (await listTeamContacts()).find(
+      (item) => item.senderEmail === notif2Email,
+    );
+    const notif2 = destinatairesFromLog(notif2Record?.id);
+    const ownerOccurrences = notif2.emails.filter(
+      (email) => email === owner.email,
+    ).length;
+    check(
+      failures,
+      "notification-owner-optin-dedoublonne-une-personne",
+      ownerPatch.status === 200 &&
+        notif2Post.status === 303 &&
+        !!notif2Record &&
+        ownerOccurrences === 1 &&
+        notif2.emails.includes(optIn.email) &&
+        !notif2.emails.includes(member.email),
+      `ownerPatch=${ownerPatch.status}, post=${notif2Post.status}, destinataires=[${notif2.emails.join(",")}], ownerOccurrences=${ownerOccurrences}`,
+    );
+
+    // Reponse dry-run : lecture prealable par un membre, refus anonyme (401)
+    // et non-membre (403) sans ecriture, puis succes -> reply + answered.
+    const replyDryEmail = `t4-reply-dry-${suffix}@example.test`;
+    const replyDryRequest = await createAdminContact({
+      team: teamA.id,
+      senderName: "Visiteur Réponse",
+      senderEmail: replyDryEmail,
+      message: "Puis-je avoir une réponse ?",
+      status: "new",
+      replies: [],
+    });
+    const markReadReply = await patchContact(
+      replyDryRequest.id,
+      { status: "read" },
+      member.token,
+    );
+    const replyAnon = await request("/api/enka/contact-reply", {
+      method: "POST",
+      json: { requestId: replyDryRequest.id, body: "Réponse anonyme" },
+    });
+    const replyOther = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: other.token,
+      json: { requestId: replyDryRequest.id, body: "Réponse tiers" },
+    });
+    const afterRefusedReply = await getContactRecord(replyDryRequest.id);
+    check(
+      failures,
+      "contact-reply-401-anonyme-403-non-membre-sans-ecriture",
+      markReadReply.status === 200 &&
+        replyAnon.status === 401 &&
+        replyOther.status === 403 &&
+        afterRefusedReply.json?.status === "read" &&
+        (parseReplies(afterRefusedReply.json?.replies) ?? []).length === 0,
+      `markRead=${markReadReply.status}, anon=${replyAnon.status}, non-membre=${replyOther.status}, status=${afterRefusedReply.json?.status}, replies=${JSON.stringify(afterRefusedReply.json?.replies)}`,
+    );
+
+    const replyDry = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: {
+        requestId: replyDryRequest.id,
+        body: "  Merci pour votre message !\n\nNous répondons samedi.  ",
+      },
+    });
+    const afterReplyDry = await getContactRecord(replyDryRequest.id);
+    const dryReplies = (parseReplies(afterReplyDry.json?.replies) ??
+      []) as Array<Record<string, unknown>>;
+    const dryEntry = dryReplies[0];
+    const dryReplyLog = readFileSync(SERVER_LOG, "utf-8")
+      .split("\n")
+      .find((line) =>
+        line.includes(
+          "[contact][dry-run] réponse demande=" + replyDryRequest.id,
+        ),
+      );
+    check(
+      failures,
+      "contact-reply-dry-run-answered-reponse-ajoutee",
+      replyDry.status === 200 &&
+        replyDry.json?.ok === true &&
+        afterReplyDry.json?.status === "answered" &&
+        dryReplies.length === 1 &&
+        dryEntry?.byName === "Probe member" &&
+        dryEntry?.body ===
+          "Merci pour votre message !\n\nNous répondons samedi." &&
+        dryEntry?.emailOk === true &&
+        typeof dryEntry?.at === "string" &&
+        !isNaN(Date.parse(String(dryEntry?.at))) &&
+        !!dryReplyLog &&
+        dryReplyLog.includes(`destinataire=${replyDryEmail}`) &&
+        dryReplyLog.includes("Re : votre demande à Cantine du Port Élégance"),
+      `status=${replyDry.status}, ok=${replyDry.json?.ok}, record=${afterReplyDry.json?.status}, replies=${JSON.stringify(dryReplies)}, log=${JSON.stringify(dryReplyLog ?? "")}`,
+    );
+
+    const replyEmpty = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: { requestId: replyDryRequest.id, body: "   " },
+    });
+    const replyTooLong = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: { requestId: replyDryRequest.id, body: "x".repeat(2001) },
+    });
+    const replyNoId = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: { body: "Bonjour" },
+    });
+    const replyUnknown = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: { requestId: "req-inconnue", body: "Bonjour" },
+    });
+    const afterValidationReply = await getContactRecord(replyDryRequest.id);
+    check(
+      failures,
+      "contact-reply-validation-400-404-sans-ecriture",
+      [replyEmpty, replyTooLong, replyNoId].every(
+        (res) => res.status === 400,
+      ) &&
+        replyUnknown.status === 404 &&
+        afterValidationReply.json?.status === "answered" &&
+        (parseReplies(afterValidationReply.json?.replies) ?? []).length === 1,
+      `empty=${replyEmpty.status}, long=${replyTooLong.status}, sansId=${replyNoId.status}, inconnue=${replyUnknown.status}, replies=${(parseReplies(afterValidationReply.json?.replies) ?? []).length}`,
+    );
+
+    // Page absente pour l'equipe : erreur explicite, aucune ecriture.
+    const teamNoPage = await createTeam(
+      "Equipe Sans Page Contact",
+      "Quimper",
+      [owner.id],
+      [owner.id, member.id],
+    );
+    const noPageContact = await createAdminContact({
+      team: teamNoPage.id,
+      senderName: "Visiteur Sans Page",
+      senderEmail: `t4-nopage-${suffix}@example.test`,
+      message: "Bonjour",
+      status: "new",
+      replies: [],
+    });
+    const replyNoPage = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: { requestId: noPageContact.id, body: "Bonjour" },
+    });
+    const afterNoPageReply = await getContactRecord(noPageContact.id);
+    check(
+      failures,
+      "contact-reply-page-absente-erreur-explicite-sans-ecriture",
+      replyNoPage.status === 400 &&
+        replyNoPage.text.includes("page publique") &&
+        afterNoPageReply.json?.status === "new" &&
+        (parseReplies(afterNoPageReply.json?.replies) ?? []).length === 0,
+      `status=${replyNoPage.status}, body=${replyNoPage.text.slice(0, 140)}, record=${afterNoPageReply.json?.status}`,
+    );
+
     if (pageA) {
       const hideRes = await patchPage(pageA.id, { published: false });
       const hiddenPublic = await request(`/cantines/${pageSlug}`);
@@ -2473,6 +2741,145 @@ async function main(): Promise<void> {
       sitemapAfterLimit.status === 200,
       `sitemap -> ${sitemapAfterLimit.status}`,
     );
+
+    // --- 14. T4 : sonde transactionnelle et Reply-To SMTP reel --------------
+    const updateSettings = (mutator: (settings: any) => void) => {
+      const db = new Database(join(dirs.dataDir, "data.db"));
+      try {
+        db.exec("PRAGMA busy_timeout = 5000");
+        const row = db
+          .query("select value from _params where id = 'settings'")
+          .get() as { value: Uint8Array } | null;
+        if (!row) {
+          throw new Error("_params settings introuvables sur la copie");
+        }
+        const settings = JSON.parse(Buffer.from(row.value).toString("utf8"));
+        mutator(settings);
+        db.query("update _params set value = ? where id = 'settings'").run(
+          new Uint8Array(Buffer.from(JSON.stringify(settings), "utf8")),
+        );
+      } finally {
+        db.close();
+      }
+    };
+
+    // 14a. Echec SMTP dans la transaction : port ferme -> aucune ecriture.
+    await stopPb(running);
+    updateSettings((settings) => {
+      settings.smtp.enabled = true;
+      settings.smtp.host = "127.0.0.1";
+      settings.smtp.port = SMTP_FAIL_PORT;
+      settings.smtp.tls = false;
+      settings.smtp.authMethod = "";
+      settings.smtp.username = "";
+      settings.smtp.password = "";
+    });
+    running = startPb(dirs, { disableDryRun: true });
+    await waitForHealth(running);
+    const failMailRequest = await createAdminContact({
+      team: teamA.id,
+      senderName: "Visiteur Échec SMTP",
+      senderEmail: `t4-smtp-fail-${suffix}@example.test`,
+      message: "Réponse en échec",
+      status: "new",
+      replies: [],
+    });
+    const failedReply = await request("/api/enka/contact-reply", {
+      method: "POST",
+      token: member.token,
+      json: {
+        requestId: failMailRequest.id,
+        body: "Réponse qui ne doit pas être écrite",
+      },
+    });
+    const afterFailedReply = await getContactRecord(failMailRequest.id);
+    check(
+      failures,
+      "contact-reply-echec-smtp-sans-ecriture",
+      failedReply.status >= 500 &&
+        afterFailedReply.json?.status === "new" &&
+        (parseReplies(afterFailedReply.json?.replies) ?? []).length === 0,
+      `http=${failedReply.status}, body=${failedReply.text.slice(0, 120)}, record=${afterFailedReply.json?.status}, replies=${JSON.stringify(afterFailedReply.json?.replies)}`,
+    );
+
+    // 14b. SMTP reel via smtp-sink : envoi reussi -> reply + answered et
+    // en-tete Reply-To transmis jusqu'au relais.
+    await stopPb(running);
+    updateSettings((settings) => {
+      settings.smtp.port = SINK_PORT;
+    });
+    mkdirSync("/tmp/opencode", { recursive: true });
+    const sinkProc = Bun.spawn(
+      ["bun", join(SCRIPTS_DIR, "smtp-sink.mjs"), String(SINK_PORT)],
+      { stdout: "ignore", stderr: "ignore" },
+    );
+    try {
+      await Bun.sleep(500);
+      const sinkBefore = existsSync(SINK_LOG)
+        ? readFileSync(SINK_LOG, "utf-8")
+        : "";
+      running = startPb(dirs, { disableDryRun: true });
+      await waitForHealth(running);
+      const realMailEmail = `t4-smtp-real-${suffix}@example.test`;
+      const realMailRequest = await createAdminContact({
+        team: teamA.id,
+        senderName: "Visiteur SMTP Réel",
+        senderEmail: realMailEmail,
+        message: "Réponse réelle",
+        status: "new",
+        replies: [],
+      });
+      const realReply = await request("/api/enka/contact-reply", {
+        method: "POST",
+        token: member.token,
+        json: {
+          requestId: realMailRequest.id,
+          body: "Réponse envoyée par SMTP réel",
+        },
+      });
+      const afterRealReply = await getContactRecord(realMailRequest.id);
+      await Bun.sleep(400);
+      const sinkAfter = existsSync(SINK_LOG)
+        ? readFileSync(SINK_LOG, "utf-8")
+        : "";
+      const sinkDelta = sinkAfter.slice(sinkBefore.length);
+      const sinkMessages = sinkDelta
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          try {
+            return JSON.parse(line);
+          } catch {
+            return null;
+          }
+        })
+        .filter(Boolean) as Array<Record<string, any>>;
+      const replyMessage = sinkMessages.find((message) =>
+        String(message?.headers?.to ?? "").includes(realMailEmail),
+      );
+      const replyToHeader = replyMessage?.headers?.replyTo ?? null;
+      const realReplies = (parseReplies(afterRealReply.json?.replies) ??
+        []) as Array<Record<string, unknown>>;
+      check(
+        failures,
+        "contact-reply-smtp-reel-answered-et-reply-to",
+        realReply.status === 200 &&
+          realReply.json?.ok === true &&
+          afterRealReply.json?.status === "answered" &&
+          realReplies.length === 1 &&
+          realReplies[0]?.emailOk === true &&
+          !!replyMessage &&
+          replyToHeader === "equipe-a@example.test",
+        `http=${realReply.status}, record=${afterRealReply.json?.status}, replies=${JSON.stringify(realReplies)}, messages=${sinkMessages.length}, to=${replyMessage?.headers?.to}, replyTo=${JSON.stringify(replyToHeader)}`,
+      );
+    } finally {
+      try {
+        sinkProc.kill();
+      } catch {
+        // deja arrete
+      }
+      await sinkProc.exited.catch(() => {});
+    }
   } finally {
     try {
       await stopPb(running);
@@ -2488,7 +2895,7 @@ async function main(): Promise<void> {
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — pages, annuaire, filtre, sitemap, 404, hooks, regles, cascade, contact, purge, rate-limit, echec ferme"
+      ? "VERDICT global: ok — pages, annuaire, filtre, sitemap, 404, hooks, regles, cascade, contact, reponse, notification, purge, rate-limit, echec ferme"
       : `VERDICT global: FAIL — ${failures.length} verification(s) en echec`,
   );
   if (failures.length > 0) {

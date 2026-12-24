@@ -253,7 +253,9 @@ p {
 
 .card-title a,
 .card-link a,
-.return-links a {
+.return-links a,
+.all-link a,
+.not-found a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;

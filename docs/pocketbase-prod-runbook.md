@@ -496,12 +496,16 @@ configure pas.
   contact : owner depuis le tableau de bord ; rétention automatique à 12 mois
   (`purge_team_contact_requests`, lots de 500 ; déclenchement manuel
   `POST /api/crons/purge_team_contact_requests` → 204).
-- **Service worker** : la denylist `navigateFallbackDenylist` de
-  `svelte-app/vite.config.ts` exclut `/cantines`, `/sitemap.xml` et
-  `/confidentialite(.html)` du fallback de navigation. Constat de build : le
-  `sw.js` construit n'inclut pas `index.html` dans son precache alors que
-  `createHandlerBoundToURL("index.html")` est appelé — finding séparé, correctif
-  hors déploiement des pages publiques. Constat SvelteKit 3 (sorti 01-10-2026) :
+- **Service worker** : le `sw.js` construit precache `index.html` (entrée
+  explicite de `pwaConfig.workbox.globPatterns` dans
+  `svelte-app/vite.config.ts`, sans `*.html` : `public/confidentialite.html`
+  reste hors precache) en plus des assets et polices —
+  `createHandlerBoundToURL("index.html")` dispose de son entrée. La denylist
+  `navigateFallbackDenylist` exclut `/cantines`, `/sitemap.xml` et
+  `/confidentialite(.html)` du fallback de navigation. Le SW est enregistré à
+  chaque chargement (`svelte-app/src/main.ts`) ; un ancien SW est remplacé
+  (`registerType: autoUpdate`, `skipWaiting`, `clientsClaim`,
+  `cleanupOutdatedCaches`). Constat SvelteKit 3 (sorti 01-10-2026) :
   `$service-worker` supprimé au profit de `$app/service-worker` (projet TS
   séparé), `$app/env`, `$app/manifest`, `$app/paths` ; la SPA reste hors
   SvelteKit (`vite-plugin-pwa` + workbox).

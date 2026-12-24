@@ -28,6 +28,7 @@
     Package,
     PlusIcon,
     RefreshCwIcon,
+    Store,
     UserIcon,
     Users,
   } from "@lucide/svelte";
@@ -309,6 +310,13 @@
       >
         <CookingPot size={18} />
         <span class="hidden md:inline">Recettes</span>
+      </a>
+      <a
+        href="/cantines"
+        class="btn btn-ghost not-md:btn-square sm:btn-sm md:gap-2"
+      >
+        <Store size={18} />
+        <span class="hidden md:inline">Cantines</span>
       </a>
     </div>
   </div>

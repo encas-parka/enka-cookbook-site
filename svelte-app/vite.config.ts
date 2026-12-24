@@ -54,6 +54,12 @@ const pwaConfig: Partial<VitePWAOptions> = {
   },
   workbox: {
     globPatterns: ["assets/**/*.{js,css,woff2}", "fonts/**/*.{css,woff2}"],
+    // Les pages publiques servies par PocketBase ne doivent jamais recevoir
+    // la coque SPA depuis le service worker (navigation directe vers PB).
+    navigateFallbackDenylist: [
+      /^\/cantines(\/|$)/,
+      /^\/(sitemap\.xml|confidentialite(\.html)?)$/,
+    ],
     dontCacheBustURLsMatching: /-[a-f0-9]{8}\./,
     cleanupOutdatedCaches: true,
     skipWaiting: true,
@@ -93,6 +99,22 @@ const pwaConfig: Partial<VitePWAOptions> = {
 
 export default defineConfig(({ mode }) => ({
   base: "/",
+
+  // Pages publiques d'equipes rendues par PocketBase (dev) : le HTML et le
+  // sitemap passent par le proxy, les assets (CSS, polices, OG) restent
+  // servis par Vite depuis public/.
+  server: {
+    proxy: {
+      "/cantines": {
+        target: "http://localhost:8090",
+        changeOrigin: false,
+      },
+      "/sitemap.xml": {
+        target: "http://localhost:8090",
+        changeOrigin: false,
+      },
+    },
+  },
 
   // DevTools Vite + Svelte (dev only, rien au build) : panneaux Svelte et
   // inspecteur de composants (alt-x) — remplace `vitePlugin.inspector` retiré

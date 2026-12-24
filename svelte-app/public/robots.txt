@@ -2,3 +2,5 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /_/
+
+Sitemap: https://enka-cookbook.app/sitemap.xml

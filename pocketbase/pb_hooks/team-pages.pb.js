@@ -324,6 +324,13 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
 
   var html;
   try {
+    var eventsLib = require(__hooks + "/lib/team-page-events.js");
+    var now = new Date();
+    var publicEvents = eventsLib.selectPublicEvents(
+      eventsLib.loadPublishedEvents($app, now),
+      page.getString("team") || "",
+      now,
+    );
     var model = viewLib.buildTeamPageModel({
       team: {
         name: team.getString("name") || "",
@@ -338,7 +345,7 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,
-      events: [],
+      events: publicEvents,
     });
     html = $template
       .loadFiles(
@@ -401,14 +408,16 @@ routerAdd("GET", "/sitemap.xml", function (e) {
   }
 
   var entries = [];
+  var eventsLib = require(__hooks + "/lib/team-page-events.js");
+  var sitemapNow = new Date();
+  var publishedEvents = eventsLib.loadPublishedEvents($app, sitemapNow);
   for (var j = 0; j < pages.length; j++) {
     var page = pages[j];
+    var teamId = page.getString("team") || "";
     var teamUpdated = "";
     try {
       teamUpdated =
-        $app
-          .findRecordById("teams", page.getString("team"))
-          .getString("updated") || "";
+        $app.findRecordById("teams", teamId).getString("updated") || "";
     } catch (err) {
       teamUpdated = "";
     }
@@ -417,7 +426,7 @@ routerAdd("GET", "/sitemap.xml", function (e) {
       lastmod: sitemapLib.buildPageLastmod({
         pageUpdated: page.getString("updated") || "",
         teamUpdated: teamUpdated,
-        eventUpdated: [],
+        eventUpdated: eventsLib.eventUpdatedForTeam(publishedEvents, teamId),
       }),
     });
   }
@@ -515,6 +524,13 @@ routerAdd("GET", "/api/enka/team-page-preview/{slug}", function (e) {
 
   var html;
   try {
+    var eventsLib = require(__hooks + "/lib/team-page-events.js");
+    var now = new Date();
+    var publicEvents = eventsLib.selectPublicEvents(
+      eventsLib.loadPublishedEvents($app, now),
+      page.getString("team") || "",
+      now,
+    );
     var model = viewLib.buildTeamPageModel({
       team: {
         name: team.getString("name") || "",
@@ -529,7 +545,7 @@ routerAdd("GET", "/api/enka/team-page-preview/{slug}", function (e) {
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,
-      events: [],
+      events: publicEvents,
       preview: true,
     });
     html = $template

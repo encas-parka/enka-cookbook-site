@@ -60,21 +60,6 @@ var REGION_SLUGS = REGIONS.map(function (region) {
   return region.slug;
 });
 
-var MONTHS = [
-  "janvier",
-  "février",
-  "mars",
-  "avril",
-  "mai",
-  "juin",
-  "juillet",
-  "août",
-  "septembre",
-  "octobre",
-  "novembre",
-  "décembre",
-];
-
 function cleanText(value) {
   return String(value === undefined || value === null ? "" : value)
     .replace(/\s+/g, " ")
@@ -121,81 +106,6 @@ function regionOptions() {
   return REGIONS.map(function (region) {
     return { slug: region.slug, label: region.label };
   });
-}
-
-function extractDateParts(value) {
-  var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(
-    String(value === undefined || value === null ? "" : value),
-  );
-  if (!match) return null;
-  var month = Number(match[2]);
-  var day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return {
-    year: Number(match[1]),
-    month: month,
-    day: day,
-    iso: match[1] + "-" + match[2] + "-" + match[3],
-  };
-}
-
-function formatDayMonth(parts, includeYear) {
-  var text = parts.day + " " + MONTHS[parts.month - 1];
-  return includeYear ? text + " " + parts.year : text;
-}
-
-/**
- * Formate une periode en francais, sans jour de semaine :
- * « Le 12 mars », « Du 12 au 14 mars 2026 ». Lecture lexicale du prefixe
- * `YYYY-MM-DD` (sans passage UTC), meme logique que `formatDateRange` cote
- * client.
- *
- * @param {string} start
- * @param {string} end
- * @param {Date} [now]
- * @returns {string}
- */
-function formatPublicDateRange(start, end, now) {
-  var startParts = extractDateParts(start);
-  var endParts = extractDateParts(end);
-  if (!startParts && !endParts) return "";
-
-  var currentYear = (now || new Date()).getFullYear();
-  var startYear = startParts ? startParts.year : undefined;
-  var endYear = endParts ? endParts.year : undefined;
-  var sameYear =
-    startYear !== undefined && endYear !== undefined && startYear === endYear;
-  var spansYears =
-    startYear !== undefined && endYear !== undefined && startYear !== endYear;
-  var startIncludesYear =
-    spansYears ||
-    (startYear !== undefined && startYear !== currentYear && !sameYear);
-  var endIncludesYear =
-    spansYears || (endYear !== undefined && endYear !== currentYear);
-
-  if (!startParts && endParts) {
-    return "Jusqu'au " + formatDayMonth(endParts, endIncludesYear);
-  }
-  if (startParts && !endParts) {
-    return "Le " + formatDayMonth(startParts, startIncludesYear);
-  }
-  if (startParts.iso === endParts.iso) {
-    return "Le " + formatDayMonth(endParts, endIncludesYear);
-  }
-  if (sameYear && startParts.month === endParts.month) {
-    return (
-      "Du " +
-      startParts.day +
-      " au " +
-      formatDayMonth(endParts, endIncludesYear)
-    );
-  }
-  return (
-    "Du " +
-    formatDayMonth(startParts, startIncludesYear) +
-    " au " +
-    formatDayMonth(endParts, endIncludesYear)
-  );
 }
 
 function buildSocialMeta(title, description, canonical, baseUrl) {
@@ -256,7 +166,10 @@ function genericMetaDescription(teamName, city) {
  * @param {Object} options.page  { slug, contactFormEnabled }
  * @param {string} options.baseUrl base publique normalisee, sans slash final
  * @param {string} options.associationEmail email public de l'association
- * @param {Array}  [options.events] evenements publics deja filtres (champs publics)
+ * @param {Array}  [options.events] cartes d'evenements publies produites par
+ *                 `team-page-events.js` : `{ name, description, datesText,
+ *                 location }` (champs publics uniquement, dates deja
+ *                 formatees par la lib)
  * @param {Date}   [options.now]
  * @param {boolean} [options.preview] apercu owner : non indexable, sans
  *                 canonical ni action de formulaire, assets absolus
@@ -325,11 +238,7 @@ function buildTeamPageModel(options) {
     events.push({
       name: eventName,
       description: keepParagraphs(rawEvent.description),
-      datesText: formatPublicDateRange(
-        rawEvent.dateStart,
-        rawEvent.dateEnd,
-        input.now,
-      ),
+      datesText: cleanText(rawEvent.datesText),
       location: cleanText(rawEvent.location),
     });
   }
@@ -535,7 +444,6 @@ module.exports = {
   isKnownRegion: isKnownRegion,
   getRegionLabel: getRegionLabel,
   truncateText: truncateText,
-  formatPublicDateRange: formatPublicDateRange,
   PREVIEW_CSP: PREVIEW_CSP,
   buildTeamPageModel: buildTeamPageModel,
   buildDirectoryModel: buildDirectoryModel,

@@ -43,6 +43,7 @@ routerAdd(
     var envLib = require(__hooks + "/lib/public-base-url.js");
     var contactLib = require(__hooks + "/lib/team-contact.js");
     var viewLib = require(__hooks + "/lib/team-pages-view.js");
+    var eventsLib = require(__hooks + "/lib/team-page-events.js");
     var notificationsLib = require(__hooks + "/lib/contact-notifications.js");
     var templates = require(__hooks + "/lib/email-templates.js");
     var mailer = require(__hooks + "/lib/mailer.js");
@@ -153,6 +154,12 @@ routerAdd(
       }
       var errorHtml;
       try {
+        var eventsNow = new Date();
+        var publicEvents = eventsLib.selectPublicEvents(
+          eventsLib.loadPublishedEvents($app, eventsNow),
+          page.getString("team") || "",
+          eventsNow,
+        );
         var errorModel = viewLib.buildTeamPageModel({
           team: {
             name: team.getString("name") || "",
@@ -164,7 +171,7 @@ routerAdd(
           page: { slug: slug, contactFormEnabled: true },
           baseUrl: "",
           associationEmail: associationEmail,
-          events: [],
+          events: publicEvents,
           errorPage: true,
           contactForm: {
             values: evaluation.values,

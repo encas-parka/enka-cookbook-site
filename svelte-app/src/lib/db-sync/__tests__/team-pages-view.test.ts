@@ -65,7 +65,6 @@ const view = viewModule as unknown as {
   REGIONS: Array<{ slug: string; label: string }>;
   isKnownRegion: (slug: unknown) => boolean;
   truncateText: (value: string, max: number) => string;
-  formatPublicDateRange: (start: string, end: string, now?: Date) => string;
   buildTeamPageModel: (options: Record<string, unknown>) => ViewModel;
   buildDirectoryModel: (options: Record<string, unknown>) => ViewModel;
   buildNotFoundModel: (options: Record<string, unknown>) => ViewModel;
@@ -297,18 +296,16 @@ describe("buildTeamPageModel", () => {
     ]);
   });
 
-  it("mappe les evenements publics et leur periode formatee", () => {
+  it("mappe les cartes d'evenements publics produites par team-page-events", () => {
     const model = teamModel({
       events: [
         {
           name: "Cantine de mars",
           description: "Soupe et pain",
-          dateStart: "2026-03-12 00:00:00.000Z",
-          dateEnd: "2026-03-14 00:00:00.000Z",
+          datesText: "Du 12 au 14 mars",
           location: "Salle des fêtes",
         },
       ],
-      now: new Date(2026, 2, 1),
     });
     expect(model.eventsEmpty).toBe(false);
     expect(model.events).toEqual([
@@ -322,39 +319,6 @@ describe("buildTeamPageModel", () => {
 
     const empty = teamModel({ events: [] });
     expect(empty.eventsEmpty).toBe(true);
-  });
-});
-
-describe("formatPublicDateRange", () => {
-  const now = new Date(2026, 2, 1);
-
-  it("formate un jour unique et une periode", () => {
-    expect(view.formatPublicDateRange("2026-03-12", "", now)).toBe(
-      "Le 12 mars",
-    );
-    expect(view.formatPublicDateRange("2026-03-12", "2026-03-14", now)).toBe(
-      "Du 12 au 14 mars",
-    );
-    expect(view.formatPublicDateRange("2026-02-28", "2026-03-02", now)).toBe(
-      "Du 28 février au 2 mars",
-    );
-  });
-
-  it("ajoute l'annee hors annee courante", () => {
-    expect(view.formatPublicDateRange("2025-03-12", "2025-03-14", now)).toBe(
-      "Du 12 au 14 mars 2025",
-    );
-    expect(view.formatPublicDateRange("2025-03-12", "", now)).toBe(
-      "Le 12 mars 2025",
-    );
-  });
-
-  it("distingue fin seule et valeurs illisibles", () => {
-    expect(view.formatPublicDateRange("", "2026-03-14", now)).toBe(
-      "Jusqu'au 14 mars",
-    );
-    expect(view.formatPublicDateRange("", "", now)).toBe("");
-    expect(view.formatPublicDateRange("pas une date", "", now)).toBe("");
   });
 });
 

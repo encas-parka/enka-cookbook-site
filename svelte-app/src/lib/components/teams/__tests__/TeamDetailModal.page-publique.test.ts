@@ -242,7 +242,9 @@ describe("TeamDetailModal — visibilité de l'onglet Page publique", () => {
     expect(
       target.querySelector('[data-role="public-page-summary"]'),
     ).toBeNull();
-    const active = target.querySelector<HTMLElement>('[role="tab"].tab-active');
+    const active = target.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
     expect(active?.textContent).toContain("Membres");
   });
 });

@@ -61,7 +61,7 @@
   <div class="border-line border-t pt-4">
     <fieldset class="fieldset">
       <legend class="fieldset-legend flex items-center gap-1">
-        <MapPin class="h-4 w-4" />
+        <MapPin size={16} />
         Région
       </legend>
       <select

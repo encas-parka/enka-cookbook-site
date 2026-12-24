@@ -217,7 +217,7 @@ describe("TeamDashboardCard", () => {
     expect(target.querySelector("button[aria-expanded]")).toBeNull();
   });
 
-  it("ordonne les sections : événements, matériel, documents", () => {
+  it("ordonne les sections : événements, demandes de contact, matériel, documents", () => {
     const target = mountCard({
       currentEvents: [makeTeamEvent("event1", "Événement 1")],
     });

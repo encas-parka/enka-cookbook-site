@@ -250,7 +250,7 @@
             href={p(`/dashboard/teams/${team.id}/contact`)}
           >
             Voir toutes les demandes
-            <ArrowRight class="size-4 shrink-0" />
+            <ArrowRight size={16} class="shrink-0" />
           </a>
         {/snippet}
 

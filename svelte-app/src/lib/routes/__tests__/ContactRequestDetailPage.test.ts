@@ -22,6 +22,7 @@ const routeMock = vi.hoisted(() => ({
 const globalStateMock = vi.hoisted(() => ({
   userId: "t12user00000001" as string | null,
   isMobile: false,
+  isTeamOwner: vi.fn(() => true),
 }));
 const teamsStoreMock = vi.hoisted(() => ({
   getTeamById: vi.fn(),
@@ -164,6 +165,8 @@ beforeEach(() => {
   routeMock.params = { teamId: TEAM_ID, requestId: REQUEST_ID };
   navigateMock.mockReset();
   globalStateMock.userId = USER_ID;
+  globalStateMock.isTeamOwner.mockReset();
+  globalStateMock.isTeamOwner.mockReturnValue(true);
   teamsStoreMock.getTeamById.mockReset();
   teamsStoreMock.getTeamById.mockReturnValue(teamWithRole("owner"));
   contactRequestsStore.softReset();
@@ -390,7 +393,7 @@ describe("ContactRequestDetailPage — archivage et suppression", () => {
   it("archive la demande (membre) et retire l'action", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord({ status: "read" })]);
-    teamsStoreMock.getTeamById.mockReturnValue(teamWithRole("member"));
+    globalStateMock.isTeamOwner.mockReturnValue(false);
 
     const target = mountSvelte(ContactRequestDetailPage);
     await waitForCondition(
@@ -456,7 +459,7 @@ describe("ContactRequestDetailPage — archivage et suppression", () => {
   it("un non-owner (membre) ne voit pas l'action Supprimer", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord({ status: "read" })]);
-    teamsStoreMock.getTeamById.mockReturnValue(teamWithRole("member"));
+    globalStateMock.isTeamOwner.mockReturnValue(false);
 
     const target = mountSvelte(ContactRequestDetailPage);
     await waitForCondition(

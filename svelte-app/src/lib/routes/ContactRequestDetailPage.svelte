@@ -70,12 +70,7 @@
       : null,
   );
   const replies = $derived(parseContactReplies(request?.replies));
-  const isOwner = $derived.by(() => {
-    const membership = team?.members?.find(
-      (member) => member.userId === globalState.userId,
-    );
-    return membership?.roles?.includes("owner") ?? false;
-  });
+  const isOwner = $derived(globalState.isTeamOwner(teamId));
   const replyValid = $derived(
     replyBody.trim().length > 0 && replyBody.length <= CONTACT_REPLY_MAX,
   );
@@ -250,7 +245,7 @@
       {#snippet actions()}
         {#if request.status !== "archived"}
           <button
-            class="btn btn-sm gap-1"
+            class="btn gap-1"
             data-action="archive-request"
             disabled={archiving || sendingReply || deleting}
             onclick={handleArchive}
@@ -258,19 +253,19 @@
             {#if archiving}
               <span class="loading loading-sm loading-spinner"></span>
             {:else}
-              <Archive class="size-4" />
+              <Archive size={16} />
             {/if}
             Archiver
           </button>
         {/if}
         {#if isOwner}
           <button
-            class="btn btn-outline btn-error btn-sm gap-1"
+            class="btn btn-outline btn-error gap-1"
             data-action="delete-request"
             disabled={deleting || sendingReply || archiving}
             onclick={() => (pendingDelete = true)}
           >
-            <Trash2 class="size-4" />
+            <Trash2 size={16} />
             Supprimer la demande
           </button>
         {/if}
@@ -364,7 +359,7 @@
             {#if sendingReply}
               <span class="loading loading-sm loading-spinner"></span>
             {:else}
-              <Send class="size-4" />
+              <Send size={16} />
             {/if}
             Envoyer la réponse
           </button>

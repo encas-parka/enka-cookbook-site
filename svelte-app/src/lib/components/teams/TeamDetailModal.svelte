@@ -421,6 +421,7 @@
       <div class="tabs tabs-border mb-6 flex-none" role="tablist">
         <button
           role="tab"
+          aria-selected={activeTab === "members"}
           class="tab {activeTab === 'members' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "members")}
         >
@@ -434,6 +435,7 @@
         {#if isOwner}
           <button
             role="tab"
+            aria-selected={activeTab === "invitations"}
             class="tab {activeTab === 'invitations' ? 'tab-active' : ''}"
             onclick={() => (currentTab = "invitations")}
           >
@@ -443,11 +445,12 @@
 
           <button
             role="tab"
+            aria-selected={activeTab === "public-page"}
             class="tab {activeTab === 'public-page' ? 'tab-active' : ''}"
             onclick={() => (currentTab = "public-page")}
             data-tab="public-page"
           >
-            <Globe class="mr-1 h-5 w-5 shrink-0" />
+            <Globe size={20} class="mr-1 shrink-0" />
             Page publique
             {#if pageDirty}
               <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
@@ -457,6 +460,7 @@
 
         <button
           role="tab"
+          aria-selected={activeTab === "settings"}
           class="tab {activeTab === 'settings' ? 'tab-active' : ''}"
           onclick={() => (currentTab = "settings")}
         >
@@ -579,7 +583,7 @@
                       data-action="copy-public-link"
                       onclick={() => void copyLink(publicPageUrl)}
                     >
-                      <Copy class="h-4 w-4" />
+                      <Copy size={16} />
                       Copier le lien public
                     </button>
                     {#if publicPage.published}
@@ -590,7 +594,7 @@
                         rel="noopener noreferrer"
                         data-action="open-public-page"
                       >
-                        <ExternalLink class="h-4 w-4" />
+                        <ExternalLink size={16} />
                         Ouvrir la page
                       </a>
                     {/if}
@@ -600,7 +604,7 @@
                       data-action="public-page-preview"
                       onclick={openPreview}
                     >
-                      <Eye class="h-4 w-4" />
+                      <Eye size={16} />
                       Aperçu
                     </button>
                   </div>

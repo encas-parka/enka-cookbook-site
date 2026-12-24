@@ -257,7 +257,7 @@
         class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-16 text-center"
         data-role="contact-empty"
       >
-        <MessageSquare class="mx-auto mb-4 h-10 w-10 opacity-40" />
+        <MessageSquare size={40} class="mx-auto mb-4 opacity-40" />
         <p class="text-base-content/70 text-sm">
           Aucune demande de contact pour le moment.
         </p>

@@ -1,0 +1,62 @@
+{{define "body"}}
+<article class="team-page">
+<header class="page-header">
+<h1>{{.team.name}}</h1>
+{{if .team.meta}}<p class="page-meta">{{.team.meta}}</p>{{end}}
+</header>
+
+<section class="section" aria-labelledby="a-propos">
+<h2 id="a-propos">À propos</h2>
+{{if .team.summary}}<p class="summary">{{.team.summary}}</p>{{end}}
+{{if .team.body}}<p class="body-text">{{.team.body}}</p>{{end}}
+{{if and (not .team.summary) (not .team.body)}}<p class="muted">Cette équipe n'a pas encore rédigé de présentation.</p>{{end}}
+</section>
+
+<section class="section" aria-labelledby="prochaines-cantines">
+<h2 id="prochaines-cantines">Nos prochaines cantines</h2>
+{{if .eventsEmpty}}
+<p class="muted">Aucun événement confirmé à venir pour le moment.</p>
+{{else}}
+<ul class="events">
+{{range .events}}
+<li class="event">
+<h3>{{.name}}</h3>
+{{if .datesText}}<p class="event-dates">{{.datesText}}</p>{{end}}
+{{if .description}}<p class="event-description">{{.description}}</p>{{end}}
+{{if .location}}<p class="event-location">{{.location}}</p>{{end}}
+</li>
+{{end}}
+</ul>
+{{end}}
+</section>
+
+{{if .contactFormEnabled}}
+<section class="section" aria-labelledby="nous-contacter">
+<h2 id="nous-contacter">Nous contacter</h2>
+<p class="form-intro">Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.</p>
+<form class="contact-form" method="post" action="{{.contactAction}}">
+<p class="form-hint">Les champs marqués d'un astérisque (*) sont obligatoires.</p>
+<div class="hp" aria-hidden="true">
+<label for="website">Site web</label>
+<input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+</div>
+<div class="field">
+<label for="senderName">Votre nom *</label>
+<input id="senderName" name="senderName" type="text" autocomplete="name" maxlength="100" required>
+</div>
+<div class="field">
+<label for="senderEmail">Votre adresse email *</label>
+<input id="senderEmail" name="senderEmail" type="email" autocomplete="email" maxlength="254" required>
+</div>
+<div class="field">
+<label for="message">Votre message *</label>
+<textarea id="message" name="message" rows="8" maxlength="4000" required aria-describedby="message-hint"></textarea>
+<p class="field-hint" id="message-hint">4000 caractères maximum.</p>
+</div>
+<p class="privacy-note">Vos nom, adresse email et message sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="/confidentialite.html">politique de confidentialité</a>.</p>
+<button type="submit" class="button">Envoyer le message</button>
+</form>
+</section>
+{{end}}
+</article>
+{{end}}

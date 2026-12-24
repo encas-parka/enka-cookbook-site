@@ -1,0 +1,37 @@
+{{define "body"}}
+<section class="directory">
+<header class="page-header">
+<h1>{{.heading}}</h1>
+<p class="page-meta">Les cantines solidaires publiées sur Enka Cookbook.</p>
+</header>
+
+<form class="filters" method="get" action="/cantines">
+<div class="filter-field">
+<label for="region">Région</label>
+<select id="region" name="region">
+<option value="">Toutes les régions</option>
+{{range .regionOptions}}
+<option value="{{.slug}}"{{if eq .slug $.selectedRegion}} selected{{end}}>{{.label}}</option>
+{{end}}
+</select>
+</div>
+<button type="submit" class="button">Filtrer</button>
+</form>
+{{if .showAllLink}}<p class="all-link"><a href="/cantines">Toutes les cantines</a></p>{{end}}
+
+{{if .emptyMessage}}
+<p class="empty">{{.emptyMessage}}</p>
+{{else}}
+<ul class="cards">
+{{range .cards}}
+<li class="card">
+<h2 class="card-title"><a href="{{.pageUrl}}">{{.name}}</a></h2>
+{{if .meta}}<p class="card-meta">{{.meta}}</p>{{end}}
+{{if .summary}}<p class="card-summary">{{.summary}}</p>{{end}}
+<p class="card-link"><a href="{{.pageUrl}}">Voir la page de l'équipe</a></p>
+</li>
+{{end}}
+</ul>
+{{end}}
+</section>
+{{end}}

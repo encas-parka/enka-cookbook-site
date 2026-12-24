@@ -1,7 +1,9 @@
 /**
- * Sonde runtime — pages publiques d'equipes (T1 : lecture, annuaire, sitemap).
+ * Sonde runtime — pages publiques d'equipes (T1 lecture, T2 edition/apercu,
+ * T3 formulaire de contact, stockage et RGPD).
  *
- * Prouve le branchement reel des hooks, gabarits et routes livres :
+ * Prouve le branchement reel des hooks, gabarits, routes, cron et regles
+ * livres :
  *   - migration `team_pages` appliquee (champs, regles, index uniques) ;
  *   - `onRecordCreateRequest` : slug force serveur (slug client ignore,
  *     reserves suffixes, collisions `-2`/`-3`, repli `equipe`, troncature 60,
@@ -23,7 +25,17 @@
  *   - 404 HTML `no-store` + `X-Robots-Tag: noindex` (slug inconnu, non
  *     publie, sous-chemin, slash final mesure sans redirection) ;
  *   - echec ferme `ENKA_BASE_URL` / `ENKA_PUBLIC_CONTACT_EMAIL` -> 500 + log ;
- *   - suppression d'equipe -> cascade `team_pages`.
+ *   - T3 : POST `/cantines/{slug}/contact` (303 + record `new` + notification
+ *     owners en dry-run ; honeypot 303 sans ecriture ; erreurs 200 no-store
+ *     avec `role="alert"`, `aria-describedby`, valeurs conservees et XSS
+ *     echappe ; corps > 16 Ko -> 413 ; 404 page non publiee/inconnue/form
+ *     desactive) ; GET `/contact` 405 ou 404 ; GET `/merci` 200 no-store
+ *     noindex ou 404 ; regles API `team_contact_requests` (create null,
+ *     lecture membres, transitions et champs figes, delete owners) ; cascade ;
+ *     base URL absente -> POST valide stocke et notifie sans log ; purge cron
+ *     12 mois ; rate-limit `/cantines` et `/cantines/` ecrit sur la copie
+ *     jetable (`_params`) -> 429 non cache ;
+ *   - suppression d'equipe -> cascade `team_pages` et `team_contact_requests`.
  *
  * SÉCURITÉ DES DONNÉES : la sonde copie `pb_data` ET `pb_migrations` (et
  * `pb_hooks`) dans un répertoire jetable, pointe `--migrationsDir` sur la
@@ -39,6 +51,7 @@
  * Les cas « variable absente » relancent l'instance sans la variable concernee.
  */
 
+import { Database } from "bun:sqlite";
 import {
   closeSync,
   cpSync,
@@ -377,6 +390,48 @@ async function main(): Promise<void> {
         indexStrings.includes("idx_team_pages_team") &&
         indexStrings.includes("idx_team_pages_slug"),
       `champs=${fieldNames.join(",")} index uniques presents=${indexStrings.includes("idx_team_pages_slug") && indexStrings.includes("idx_team_pages_team")}`,
+    );
+
+    const contactSchema = await request(
+      "/api/collections/team_contact_requests",
+      { token: adminToken },
+    );
+    const contactFieldNames = ((contactSchema.json?.fields ?? []) as any[]).map(
+      (f) => f.name,
+    );
+    const contactIndexStrings = JSON.stringify(
+      contactSchema.json?.indexes ?? [],
+    );
+    const contactListRule = String(contactSchema.json?.listRule ?? "");
+    const contactUpdateRule = String(contactSchema.json?.updateRule ?? "");
+    const contactDeleteRule = String(contactSchema.json?.deleteRule ?? "");
+    check(
+      failures,
+      "schema-team-contact-requests",
+      contactSchema.status === 200 &&
+        contactFieldNames.includes("team") &&
+        contactFieldNames.includes("senderName") &&
+        contactFieldNames.includes("senderEmail") &&
+        contactFieldNames.includes("message") &&
+        contactFieldNames.includes("status") &&
+        contactFieldNames.includes("replies") &&
+        contactSchema.json?.createRule === null &&
+        contactListRule.includes("team.members") &&
+        contactUpdateRule.includes("@request.body.replies:changed = false") &&
+        contactDeleteRule.includes("team.owners") &&
+        contactIndexStrings.includes("idx_team_contact_requests_team_updated"),
+      `champs=${contactFieldNames.join(",")}, createRule=${JSON.stringify(contactSchema.json?.createRule)}, index=${contactIndexStrings.includes("idx_team_contact_requests_team_updated")}, regles list=${contactListRule.includes("team.members")} update=${contactUpdateRule.includes("@request.body.replies:changed = false")} delete=${contactDeleteRule.includes("team.owners")}`,
+    );
+
+    const cronsRes = await request("/api/crons", { token: adminToken });
+    const purgeJob = ((cronsRes.json ?? []) as any[]).find(
+      (job) => job.id === "purge_team_contact_requests",
+    );
+    check(
+      failures,
+      "cron-purge-team-contact-requests-enregistre",
+      cronsRes.status === 200 && purgeJob?.expression === "30 3 * * *",
+      `GET /api/crons -> ${cronsRes.status}, job=${JSON.stringify(purgeJob)}`,
     );
 
     // --- 2. Fixtures equipes ----------------------------------------------
@@ -1231,7 +1286,7 @@ async function main(): Promise<void> {
     // Page avec formulaire actif : GET contact mesure (T3 fera 405)
     const enabledContactGet = await request(`/cantines/${pageSlug}/contact`);
     console.log(
-      `# mesure T1 : GET /cantines/{slug}/contact (formulaire actif) -> ${enabledContactGet.status} (T3 posera 405)`,
+      `# GET /cantines/{slug}/contact (formulaire actif) -> ${enabledContactGet.status} (T3 : 405)`,
     );
 
     // --- 7. XSS echappe ---------------------------------------------------
@@ -1518,6 +1573,603 @@ async function main(): Promise<void> {
       );
     }
 
+    // --- 11b. T3 : formulaire public, stockage, RGPD ------------------------
+    const contactPath = `/cantines/${pageSlug}/contact`;
+    const merciPath = `/cantines/${pageSlug}/merci`;
+
+    async function listTeamContacts(): Promise<any[]> {
+      const res = await request(
+        `/api/collections/team_contact_requests/records?perPage=200&sort=-created&filter=${encodeURIComponent(`team='${teamA.id}'`)}`,
+        { token: adminToken },
+      );
+      return res.status === 200 ? (res.json?.items ?? []) : [];
+    }
+
+    async function getContactRecord(id: string): Promise<Resp> {
+      return request(`/api/collections/team_contact_requests/records/${id}`, {
+        token: adminToken,
+      });
+    }
+
+    async function patchContact(
+      id: string,
+      body: Record<string, unknown>,
+      token: string,
+    ): Promise<Resp> {
+      return request(`/api/collections/team_contact_requests/records/${id}`, {
+        method: "PATCH",
+        token,
+        json: body,
+      });
+    }
+
+    async function createAdminContact(
+      fields: Record<string, unknown>,
+    ): Promise<any> {
+      const res = await request(
+        "/api/collections/team_contact_requests/records",
+        {
+          method: "POST",
+          token: adminToken,
+          json: fields,
+        },
+      );
+      if (res.status !== 200 && res.status !== 201) {
+        throw new Error(
+          `creation contact admin -> ${res.status} ${res.text.slice(0, 200)}`,
+        );
+      }
+      return res.json;
+    }
+
+    function parseReplies(value: unknown): unknown[] | null {
+      if (Array.isArray(value)) return value;
+      if (typeof value === "string") {
+        try {
+          const parsed = JSON.parse(value || "[]");
+          return Array.isArray(parsed) ? parsed : null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    const initialContacts = await listTeamContacts();
+
+    // POST valide -> 303 /merci, record new, notification owners en dry-run
+    const validPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "  Camille   Dupont ",
+        senderEmail: " camille@example.test ",
+        message: "Bonjour !\r\n\r\nPouvez-vous cuisiner samedi ?\r\n",
+      },
+    });
+    check(
+      failures,
+      "contact-post-valide-303-merci",
+      validPost.status === 303 &&
+        header(validPost, "location") === `/cantines/${pageSlug}/merci` &&
+        header(validPost, "cache-control") === "no-store",
+      `status=${validPost.status}, location=${JSON.stringify(header(validPost, "location"))}, cache=${JSON.stringify(header(validPost, "cache-control"))}`,
+    );
+    await Bun.sleep(200);
+    const afterValidContacts = await listTeamContacts();
+    const validRecord = afterValidContacts.find(
+      (item) => item.senderEmail === "camille@example.test",
+    );
+    const validReplies = parseReplies(validRecord?.replies);
+    check(
+      failures,
+      "contact-record-new-cree",
+      afterValidContacts.length === initialContacts.length + 1 &&
+        !!validRecord &&
+        validRecord.team === teamA.id &&
+        validRecord.status === "new" &&
+        validRecord.senderName === "Camille Dupont" &&
+        validRecord.message === "Bonjour !\n\nPouvez-vous cuisiner samedi ?" &&
+        Array.isArray(validReplies) &&
+        validReplies.length === 0,
+      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, replies: validRecord?.replies })}`,
+    );
+    const logAfterValid = readFileSync(SERVER_LOG, "utf-8");
+    const dryRunLine = logAfterValid
+      .split("\n")
+      .find(
+        (line) =>
+          line.includes("[contact][dry-run]") &&
+          !!validRecord &&
+          line.includes(`demande=${validRecord.id}`),
+      );
+    check(
+      failures,
+      "contact-notification-owners-dry-run",
+      !!dryRunLine &&
+        !!owner.email &&
+        dryRunLine.includes(owner.email) &&
+        !dryRunLine.includes(member.email),
+      `ligne=${JSON.stringify(dryRunLine ?? "")}, owner=${owner.email}, member=${member.email}`,
+    );
+
+    // Honeypot -> 303 sans ecriture
+    const honeypotPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Bot",
+        senderEmail: "bot@example.test",
+        message: "Message indesirable",
+        website: "https://spam.example",
+      },
+    });
+    const afterHoneypot = await listTeamContacts();
+    check(
+      failures,
+      "contact-honeypot-303-sans-ecriture",
+      honeypotPost.status === 303 &&
+        header(honeypotPost, "location") === `/cantines/${pageSlug}/merci` &&
+        header(honeypotPost, "cache-control") === "no-store" &&
+        afterHoneypot.length === afterValidContacts.length,
+      `status=${honeypotPost.status}, location=${header(honeypotPost, "location")}, count=${afterHoneypot.length}`,
+    );
+
+    // Erreurs de validation -> 200 no-store, resume role=alert, aria, valeurs conservees
+    const errorPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: `<script>alert("xss")</script> Camille`,
+        senderEmail: "pas-un-email",
+        message: "",
+      },
+    });
+    const errorHtml = errorPost.text;
+    check(
+      failures,
+      "contact-erreurs-200-no-store-aria",
+      errorPost.status === 200 &&
+        header(errorPost, "content-type") === "text/html; charset=utf-8" &&
+        header(errorPost, "cache-control") === "no-store" &&
+        header(errorPost, "x-robots-tag") === "noindex" &&
+        errorHtml.includes('class="error-summary" role="alert"') &&
+        errorHtml.includes("pu être envoyé") &&
+        errorHtml.includes("Indiquez une adresse email valide") &&
+        errorHtml.includes("Écrivez votre message.") &&
+        errorHtml.includes('aria-describedby="senderEmail-error"') &&
+        errorHtml.includes('aria-describedby="message-error message-hint"') &&
+        errorHtml.includes('aria-invalid="true"') &&
+        errorHtml.includes('value="pas-un-email"') &&
+        !errorHtml.includes('rel="canonical"') &&
+        !errorHtml.includes('property="og:') &&
+        errorHtml.includes('<meta name="robots" content="noindex">'),
+      `status=${errorPost.status}, cache=${header(errorPost, "cache-control")}, alert=${errorHtml.includes('role="alert"')}, aria=${errorHtml.includes('aria-describedby="senderEmail-error"') && errorHtml.includes('aria-describedby="message-error message-hint"')}, canonical=${errorHtml.includes('rel="canonical"')}, og=${errorHtml.includes('property="og:')}`,
+    );
+    check(
+      failures,
+      "contact-erreurs-xss-echappe",
+      errorHtml.includes("&lt;script&gt;alert(") &&
+        errorHtml.includes("&lt;/script&gt; Camille") &&
+        !errorHtml.includes('<script>alert("xss")'),
+      `echappe=${errorHtml.includes("&lt;script&gt;alert(")}, brut=${errorHtml.includes('<script>alert("xss")')}`,
+    );
+    const errorMessagePost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Camille",
+        senderEmail: "pas-un-email",
+        message: "Mon message conservé",
+      },
+    });
+    const errorMessageHtml = errorMessagePost.text;
+    const afterErrorsContacts = await listTeamContacts();
+    check(
+      failures,
+      "contact-erreurs-valeurs-conservees",
+      errorMessagePost.status === 200 &&
+        header(errorMessagePost, "cache-control") === "no-store" &&
+        errorMessageHtml.includes(">Mon message conservé</textarea>") &&
+        errorMessageHtml.includes('value="pas-un-email"') &&
+        errorMessageHtml.includes('aria-describedby="senderEmail-error"') &&
+        afterErrorsContacts.length === afterValidContacts.length,
+      `status=${errorMessagePost.status}, message conserve=${errorMessageHtml.includes(">Mon message conservé</textarea>")}, email conserve=${errorMessageHtml.includes('value="pas-un-email"')}, count=${afterErrorsContacts.length}`,
+    );
+
+    // 404 : page non publiee / inconnue / formulaire desactive
+    const postUnknownSlug = await request("/cantines/slug-inconnu/contact", {
+      method: "POST",
+      form: {
+        senderName: "Camille",
+        senderEmail: "camille@example.test",
+        message: "Bonjour",
+      },
+    });
+    const postDraftContact = await request(
+      "/cantines/brouillon-secret/contact",
+      {
+        method: "POST",
+        form: {
+          senderName: "Camille",
+          senderEmail: "camille@example.test",
+          message: "Bonjour",
+        },
+      },
+    );
+    const postFormOffContact = await request(
+      "/cantines/sans-formulaire/contact",
+      {
+        method: "POST",
+        form: {
+          senderName: "Camille",
+          senderEmail: "camille@example.test",
+          message: "Bonjour",
+        },
+      },
+    );
+    check(
+      failures,
+      "contact-post-404-non-publiee-inconnue-form-off",
+      [postUnknownSlug, postDraftContact, postFormOffContact].every(
+        (res) =>
+          res.status === 404 &&
+          header(res, "content-type") === "text/html; charset=utf-8" &&
+          header(res, "cache-control") === "no-store" &&
+          header(res, "x-robots-tag") === "noindex" &&
+          res.text.includes("Page introuvable"),
+      ),
+      `inconnu=${postUnknownSlug.status}, brouillon=${postDraftContact.status}, form-off=${postFormOffContact.status}`,
+    );
+
+    // GET /contact -> 405 no-store si page publiee avec formulaire ; 404 sinon
+    const contactGet = await request(contactPath);
+    const contactGetFormOff = await request(
+      "/cantines/sans-formulaire/contact",
+    );
+    const contactGetUnknown = await request("/cantines/slug-inconnu/contact");
+    const contactGetDraft = await request("/cantines/brouillon-secret/contact");
+    check(
+      failures,
+      "contact-get-405-no-store",
+      contactGet.status === 405 &&
+        header(contactGet, "cache-control") === "no-store" &&
+        header(contactGet, "x-robots-tag") === "noindex" &&
+        header(contactGet, "allow") === "POST" &&
+        contactGet.text.includes("Méthode non autorisée"),
+      `status=${contactGet.status}, cache=${header(contactGet, "cache-control")}, allow=${header(contactGet, "allow")}`,
+    );
+    check(
+      failures,
+      "contact-get-404-form-off-inconnue-brouillon",
+      [contactGetFormOff, contactGetUnknown, contactGetDraft].every(
+        (res) =>
+          res.status === 404 &&
+          header(res, "cache-control") === "no-store" &&
+          header(res, "x-robots-tag") === "noindex" &&
+          res.text.includes("Page introuvable"),
+      ),
+      `form-off=${contactGetFormOff.status}, inconnu=${contactGetUnknown.status}, brouillon=${contactGetDraft.status}`,
+    );
+
+    // GET /merci -> 200 HTML confirmation no-store/noindex ; 404 sinon
+    const merciRes = await request(merciPath);
+    const merciHtml = merciRes.text;
+    check(
+      failures,
+      "merci-200-no-store-noindex",
+      merciRes.status === 200 &&
+        header(merciRes, "content-type") === "text/html; charset=utf-8" &&
+        header(merciRes, "cache-control") === "no-store" &&
+        header(merciRes, "x-robots-tag") === "noindex" &&
+        header(merciRes, "content-security-policy") === CSP &&
+        header(merciRes, "x-content-type-options") === "nosniff" &&
+        header(merciRes, "referrer-policy") ===
+          "strict-origin-when-cross-origin" &&
+        !merciRes.headers.has("set-cookie") &&
+        merciHtml.includes(
+          "<title>Message envoyé — Cantine du Port Élégance | Enka Cookbook</title>",
+        ) &&
+        merciHtml.includes(
+          "<h1>Message envoyé — Cantine du Port Élégance</h1>",
+        ) &&
+        merciHtml.includes(
+          "Votre message a bien été envoyé. L&#39;équipe vous répondra par email.",
+        ) &&
+        merciHtml.includes(`href="/cantines/${pageSlug}"`) &&
+        merciHtml.includes('href="/cantines"') &&
+        merciHtml.includes(`href="mailto:${contactEmailEnv}"`) &&
+        merciHtml.includes('<meta name="robots" content="noindex">'),
+      `status=${merciRes.status}, cache=${header(merciRes, "cache-control")}, x-robots=${header(merciRes, "x-robots-tag")}, titre=${merciHtml.includes("Message envoyé — Cantine du Port Élégance")}, lien=${merciHtml.includes(`href="/cantines/${pageSlug}"`)}, mail=${merciHtml.includes(`mailto:${contactEmailEnv}`)}`,
+    );
+    const merciFormOff = await request("/cantines/sans-formulaire/merci");
+    const merciUnknown = await request("/cantines/slug-inconnu/merci");
+    const merciDraft = await request("/cantines/brouillon-secret/merci");
+    check(
+      failures,
+      "merci-404-form-off-inconnue-brouillon",
+      [merciFormOff, merciUnknown, merciDraft].every(
+        (res) =>
+          res.status === 404 &&
+          header(res, "content-type") === "text/html; charset=utf-8" &&
+          header(res, "cache-control") === "no-store" &&
+          header(res, "x-robots-tag") === "noindex" &&
+          res.text.includes("Page introuvable"),
+      ),
+      `form-off=${merciFormOff.status}, inconnu=${merciUnknown.status}, brouillon=${merciDraft.status}`,
+    );
+
+    // Corps > 16 Ko -> 413
+    const contactsBeforeBig = await listTeamContacts();
+    const bigPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Camille",
+        senderEmail: "camille@example.test",
+        message: "x".repeat(17 * 1024),
+      },
+    });
+    const contactsAfterBig = await listTeamContacts();
+    check(
+      failures,
+      "contact-corps-17ko-413",
+      bigPost.status === 413 &&
+        contactsAfterBig.length === contactsBeforeBig.length,
+      `status=${bigPost.status}, count=${contactsBeforeBig.length}->${contactsAfterBig.length}, body=${bigPost.text.slice(0, 120)}`,
+    );
+
+    // Regles API team_contact_requests : create null, lectures, transitions, delete
+    const contactsBeforeRuleCreate = await listTeamContacts();
+    const ruleCreateMember = await request(
+      "/api/collections/team_contact_requests/records",
+      {
+        method: "POST",
+        token: member.token,
+        json: {
+          team: teamA.id,
+          senderName: "X",
+          senderEmail: "x@example.test",
+          message: "m",
+          status: "new",
+        },
+      },
+    );
+    const ruleCreateOwner = await request(
+      "/api/collections/team_contact_requests/records",
+      {
+        method: "POST",
+        token: owner.token,
+        json: {
+          team: teamA.id,
+          senderName: "X",
+          senderEmail: "x@example.test",
+          message: "m",
+          status: "new",
+        },
+      },
+    );
+    const contactsAfterRuleCreate = await listTeamContacts();
+    check(
+      failures,
+      "rule-contact-create-null-refusee",
+      [ruleCreateMember, ruleCreateOwner].every(
+        (res) => res.status === 400 || res.status === 403 || res.status === 404,
+      ) && contactsAfterRuleCreate.length === contactsBeforeRuleCreate.length,
+      `membre=${ruleCreateMember.status}, owner=${ruleCreateOwner.status}, count=${contactsBeforeRuleCreate.length}->${contactsAfterRuleCreate.length}`,
+    );
+
+    const ruleFixture = await createAdminContact({
+      team: teamA.id,
+      senderName: "Visiteur Test",
+      senderEmail: "visiteur.regles@example.test",
+      message: "Demande de test des regles",
+      status: "new",
+      replies: [],
+    });
+    const ruleFixtureId = String(ruleFixture?.id ?? "");
+
+    const memberList = await request(
+      `/api/collections/team_contact_requests/records?perPage=200&filter=${encodeURIComponent(`team='${teamA.id}'`)}`,
+      { token: member.token },
+    );
+    const memberView = await getContactRecord(ruleFixtureId);
+    const memberViewViaApi = await request(
+      `/api/collections/team_contact_requests/records/${ruleFixtureId}`,
+      { token: member.token },
+    );
+    const otherList = await request(
+      `/api/collections/team_contact_requests/records?perPage=200&filter=${encodeURIComponent(`team='${teamA.id}'`)}`,
+      { token: other.token },
+    );
+    const otherView = await request(
+      `/api/collections/team_contact_requests/records/${ruleFixtureId}`,
+      { token: other.token },
+    );
+    check(
+      failures,
+      "rule-contact-membre-lit-non-membre-non",
+      memberList.status === 200 &&
+        (memberList.json?.items ?? []).some(
+          (item: any) => item.id === ruleFixtureId,
+        ) &&
+        memberView.status === 200 &&
+        memberViewViaApi.status === 200 &&
+        otherList.status === 200 &&
+        (otherList.json?.items ?? []).length === 0 &&
+        (otherView.status === 404 || otherView.status === 403),
+      `membre list=${memberList.status} items=${(memberList.json?.items ?? []).length}, vue=${memberView.status}, tiers list=${otherList.status} items=${(otherList.json?.items ?? []).length}, tiers vue=${otherView.status}`,
+    );
+
+    const readPatch = await patchContact(
+      ruleFixtureId,
+      { status: "read" },
+      member.token,
+    );
+    const afterRead = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-update-read-partiel",
+      readPatch.status === 200 &&
+        readPatch.json?.status === "read" &&
+        afterRead.status === 200 &&
+        afterRead.json?.status === "read" &&
+        afterRead.json?.senderName === "Visiteur Test" &&
+        (parseReplies(afterRead.json?.replies) ?? []).length === 0,
+      `patch=${readPatch.status}, status=${readPatch.json?.status}, conserve=${JSON.stringify({ status: afterRead.json?.status, senderName: afterRead.json?.senderName, replies: afterRead.json?.replies })}`,
+    );
+
+    const answeredPatch = await patchContact(
+      ruleFixtureId,
+      { status: "answered" },
+      member.token,
+    );
+    const afterAnswered = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-update-answered-refuse",
+      [400, 403, 404].includes(answeredPatch.status) &&
+        afterAnswered.json?.status === "read",
+      `patch answered=${answeredPatch.status}, status=${afterAnswered.json?.status}`,
+    );
+
+    const backToNewPatch = await patchContact(
+      ruleFixtureId,
+      { status: "new" },
+      member.token,
+    );
+    const senderChangePatch = await patchContact(
+      ruleFixtureId,
+      { status: "read", senderName: "Pirate" },
+      member.token,
+    );
+    const repliesChangePatch = await patchContact(
+      ruleFixtureId,
+      {
+        status: "read",
+        replies: [
+          {
+            at: "2026-01-01T00:00:00.000Z",
+            byName: "Pirate",
+            body: "Reponse forgee",
+            emailOk: true,
+          },
+        ],
+      },
+      member.token,
+    );
+    const afterRefusedMutations = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-update-champs-figes-refuses",
+      [400, 403, 404].includes(backToNewPatch.status) &&
+        [400, 403, 404].includes(senderChangePatch.status) &&
+        [400, 403, 404].includes(repliesChangePatch.status) &&
+        afterRefusedMutations.json?.status === "read" &&
+        afterRefusedMutations.json?.senderName === "Visiteur Test" &&
+        (parseReplies(afterRefusedMutations.json?.replies) ?? []).length === 0,
+      `new=${backToNewPatch.status}, senderName=${senderChangePatch.status}, replies=${repliesChangePatch.status}, conserve=${JSON.stringify({ status: afterRefusedMutations.json?.status, senderName: afterRefusedMutations.json?.senderName, replies: afterRefusedMutations.json?.replies })}`,
+    );
+
+    const archivePatch = await patchContact(
+      ruleFixtureId,
+      { status: "archived" },
+      member.token,
+    );
+    const reopenPatch = await patchContact(
+      ruleFixtureId,
+      { status: "read" },
+      member.token,
+    );
+    const afterArchive = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-update-archive-et-non-retour",
+      archivePatch.status === 200 &&
+        archivePatch.json?.status === "archived" &&
+        [400, 403, 404].includes(reopenPatch.status) &&
+        afterArchive.json?.status === "archived",
+      `archive=${archivePatch.status}, reouverture=${reopenPatch.status}, status=${afterArchive.json?.status}`,
+    );
+
+    const memberDelete = await request(
+      `/api/collections/team_contact_requests/records/${ruleFixtureId}`,
+      { method: "DELETE", token: member.token },
+    );
+    const afterMemberDelete = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-suppression-non-owner-refusee",
+      [400, 403, 404].includes(memberDelete.status) &&
+        afterMemberDelete.status === 200,
+      `delete membre=${memberDelete.status}, record=${afterMemberDelete.status}`,
+    );
+
+    const ownerDelete = await request(
+      `/api/collections/team_contact_requests/records/${ruleFixtureId}`,
+      { method: "DELETE", token: owner.token },
+    );
+    const afterOwnerDelete = await getContactRecord(ruleFixtureId);
+    check(
+      failures,
+      "rule-contact-suppression-owner-ok",
+      (ownerDelete.status === 200 || ownerDelete.status === 204) &&
+        afterOwnerDelete.status === 404,
+      `delete owner=${ownerDelete.status}, record=${afterOwnerDelete.status}`,
+    );
+
+    // Cascade : suppression d'equipe purge team_contact_requests
+    const cascadeContactOwner = await createTeam(
+      "Equipe Contact Cascade",
+      "Brest",
+      [owner.id],
+      [owner.id],
+    );
+    const cascadeContactPageRes = await createPageRaw({
+      team: cascadeContactOwner.id,
+    });
+    const cascadeContactPage = createdRecord(
+      cascadeContactPageRes,
+      "create-page-cascade-contact",
+    );
+    if (cascadeContactPage) {
+      const publishCascadeContact = await patchPage(cascadeContactPage.id, {
+        published: true,
+        region: "bretagne",
+        contactEmail: "cascade-contact@example.test",
+      });
+      const cascadeContactSlug = String(cascadeContactPage.slug || "");
+      const cascadeContactPost = await request(
+        `/cantines/${cascadeContactSlug}/contact`,
+        {
+          method: "POST",
+          form: {
+            senderName: "Camille Cascade",
+            senderEmail: "cascade.contact@example.test",
+            message: "Demande de cascade",
+          },
+        },
+      );
+      const cascadeContacts = await request(
+        `/api/collections/team_contact_requests/records?perPage=50&filter=${encodeURIComponent(`team='${cascadeContactOwner.id}'`)}`,
+        { token: adminToken },
+      );
+      const cascadeContactId = String(
+        (cascadeContacts.json?.items ?? [])[0]?.id ?? "",
+      );
+      const deleteCascadeTeam = await request(
+        `/api/collections/teams/records/${cascadeContactOwner.id}`,
+        { method: "DELETE", token: adminToken },
+      );
+      const cascadeContactAfter = await getContactRecord(cascadeContactId);
+      check(
+        failures,
+        "cascade-suppression-equipe-purge-team-contact-requests",
+        publishCascadeContact.status === 200 &&
+          cascadeContactPost.status === 303 &&
+          !!cascadeContactId &&
+          (deleteCascadeTeam.status === 200 ||
+            deleteCascadeTeam.status === 204) &&
+          cascadeContactAfter.status === 404,
+        `publish=${publishCascadeContact.status}, post=${cascadeContactPost.status}, contact=${cascadeContactId}, delete team=${deleteCascadeTeam.status}, contact apres=${cascadeContactAfter.status}`,
+      );
+    }
+
     if (pageA) {
       const hideRes = await patchPage(pageA.id, { published: false });
       const hiddenPublic = await request(`/cantines/${pageSlug}`);
@@ -1564,8 +2216,78 @@ async function main(): Promise<void> {
       `status=${emptySitemap.status}, lastmod present=${emptySitemap.text.includes("<lastmod>")}`,
     );
 
-    // --- 13. Echec ferme variables d'environnement ------------------------
+    // --- 13. Purge, echec ferme vars env, rate-limit ------------------------
+    if (pageA) {
+      const republish = await patchPage(
+        pageA.id,
+        { published: true },
+        owner.token,
+      );
+      if (republish.status !== 200) {
+        throw new Error(
+          `re-publish pageA -> ${republish.status} ${republish.text.slice(0, 200)}`,
+        );
+      }
+    }
+    const purgeOld = await createAdminContact({
+      team: teamA.id,
+      senderName: "Ancienne demande",
+      senderEmail: "purge-old@example.test",
+      message: "PURGE_OLD",
+      status: "new",
+      replies: [],
+    });
+    const purgeRecent = await createAdminContact({
+      team: teamA.id,
+      senderName: "Demande recente",
+      senderEmail: "purge-recent@example.test",
+      message: "PURGE_RECENT",
+      status: "new",
+      replies: [],
+    });
+
     await stopPb(running);
+    // Copie jetable : backdate la demande ancienne (13 mois) et ecrit les
+    // regles de rate-limit `/cantines` et `/cantines/` (audience @guest) dans
+    // `_params` AVANT de mesurer (la base locale n'a pas ces regles).
+    {
+      const db = new Database(join(dirs.dataDir, "data.db"));
+      try {
+        db.exec("PRAGMA busy_timeout = 5000");
+        const oldDate = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000)
+          .toISOString()
+          .replace("T", " ");
+        db.query(
+          "update team_contact_requests set updated = ? where id = ?",
+        ).run(oldDate, purgeOld.id);
+        const row = db
+          .query("select value from _params where id = 'settings'")
+          .get() as { value: Uint8Array } | null;
+        if (!row) throw new Error("_params settings introuvables sur la copie");
+        const settings = JSON.parse(Buffer.from(row.value).toString("utf8"));
+        settings.rateLimits.rules.push(
+          {
+            label: "/cantines",
+            audience: "@guest",
+            duration: 10,
+            maxRequests: 20,
+          },
+          {
+            label: "/cantines/",
+            audience: "@guest",
+            duration: 10,
+            maxRequests: 20,
+          },
+        );
+        db.query("update _params set value = ? where id = 'settings'").run(
+          new Uint8Array(Buffer.from(JSON.stringify(settings), "utf8")),
+        );
+      } finally {
+        db.close();
+      }
+    }
+
+    // --- 13a. ENKA_BASE_URL absente ----------------------------------------
     running = startPb(dirs, { base: true });
     await waitForHealth(running);
     const noBaseDirectory = await request("/cantines");
@@ -1573,6 +2295,25 @@ async function main(): Promise<void> {
     const noBaseSitemap = await request("/sitemap.xml");
     const noBaseNotFound = await request("/cantines/foo/bar");
     const noBasePreview = await request(previewPath, { token: owner.token });
+    const noBaseMerci = await request(merciPath);
+    const noBaseErrorPost = await request(contactPath, {
+      method: "POST",
+      form: { senderName: "Camille", senderEmail: "pas-un-email", message: "" },
+    });
+    const baseMissingValidEmail = `base-absente-${suffix}@example.test`;
+    const noBaseValidPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Sans Base",
+        senderEmail: baseMissingValidEmail,
+        message: "Demande sans base",
+      },
+    });
+    const noBaseRecord = (await listTeamContacts()).find(
+      (item) => item.senderEmail === baseMissingValidEmail,
+    );
+    await Bun.sleep(200);
+    const logNoBase = readFileSync(SERVER_LOG, "utf-8");
     check(
       failures,
       "echec-ferme-env-base-absente-500",
@@ -1580,10 +2321,27 @@ async function main(): Promise<void> {
         noBasePage.status === 500 &&
         noBaseSitemap.status === 500 &&
         noBaseNotFound.status === 404 &&
-        noBasePreview.status === 500,
-      `/cantines=${noBaseDirectory.status}, page=${noBasePage.status}, sitemap=${noBaseSitemap.status}, 404=${noBaseNotFound.status}, apercu=${noBasePreview.status}`,
+        noBasePreview.status === 500 &&
+        noBaseMerci.status === 200 &&
+        noBaseErrorPost.status === 200 &&
+        header(noBaseErrorPost, "cache-control") === "no-store",
+      `/cantines=${noBaseDirectory.status}, page=${noBasePage.status}, sitemap=${noBaseSitemap.status}, 404=${noBaseNotFound.status}, apercu=${noBasePreview.status}, merci=${noBaseMerci.status}, erreurs POST=${noBaseErrorPost.status}`,
+    );
+    check(
+      failures,
+      "base-absente-post-valide-303-notification-sautee",
+      noBaseValidPost.status === 303 &&
+        header(noBaseValidPost, "location") === `/cantines/${pageSlug}/merci` &&
+        !!noBaseRecord &&
+        noBaseRecord.status === "new" &&
+        !!noBaseRecord.id &&
+        logNoBase.includes(
+          `notification sautée: ENKA_BASE_URL manquante (demande ${noBaseRecord.id})`,
+        ),
+      `status=${noBaseValidPost.status}, location=${header(noBaseValidPost, "location")}, record=${noBaseRecord?.id}, logSkip=${logNoBase.includes(`notification sautée: ENKA_BASE_URL manquante (demande ${noBaseRecord?.id})`)}`,
     );
 
+    // --- 13b. ENKA_PUBLIC_CONTACT_EMAIL absente ----------------------------
     await stopPb(running);
     running = startPb(dirs, { contact: true });
     await waitForHealth(running);
@@ -1594,6 +2352,27 @@ async function main(): Promise<void> {
     const noContactPreview = await request(previewPath, {
       token: owner.token,
     });
+    const noContactMerci = await request(merciPath);
+    const noContactErrorPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Camille",
+        senderEmail: "pas-un-email",
+        message: "Bonjour",
+      },
+    });
+    const contactMissingValidEmail = `contact-absente-${suffix}@example.test`;
+    const noContactValidPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        senderName: "Sans Contact",
+        senderEmail: contactMissingValidEmail,
+        message: "Demande sans email association",
+      },
+    });
+    const noContactRecord = (await listTeamContacts()).find(
+      (item) => item.senderEmail === contactMissingValidEmail,
+    );
     check(
       failures,
       "echec-ferme-env-contact-absente-500",
@@ -1601,8 +2380,20 @@ async function main(): Promise<void> {
         noContactPage.status === 500 &&
         noContactNotFound.status === 500 &&
         noContactSitemap.status === 200 &&
-        noContactPreview.status === 500,
-      `/cantines=${noContactDirectory.status}, page=${noContactPage.status}, 404=${noContactNotFound.status}, sitemap=${noContactSitemap.status} (sitemap non concerne), apercu=${noContactPreview.status}`,
+        noContactPreview.status === 500 &&
+        noContactMerci.status === 500 &&
+        noContactErrorPost.status === 500,
+      `/cantines=${noContactDirectory.status}, page=${noContactPage.status}, 404=${noContactNotFound.status}, sitemap=${noContactSitemap.status} (sitemap non concerne), apercu=${noContactPreview.status}, merci=${noContactMerci.status}, erreurs POST=${noContactErrorPost.status}`,
+    );
+    check(
+      failures,
+      "contact-absente-post-valide-303-malgre-tout",
+      noContactValidPost.status === 303 &&
+        header(noContactValidPost, "location") ===
+          `/cantines/${pageSlug}/merci` &&
+        !!noContactRecord &&
+        noContactRecord.status === "new",
+      `status=${noContactValidPost.status}, location=${header(noContactValidPost, "location")}, record=${noContactRecord?.id}`,
     );
     const serverLog = readFileSync(SERVER_LOG, "utf-8");
     check(
@@ -1611,6 +2402,76 @@ async function main(): Promise<void> {
       serverLog.includes("ENKA_BASE_URL") &&
         serverLog.includes("ENKA_PUBLIC_CONTACT_EMAIL"),
       "logs serveur contiennent les manques ENKA_BASE_URL / ENKA_PUBLIC_CONTACT_EMAIL",
+    );
+
+    // --- 13c. Purge > 12 mois et rate-limit (config copie jetable) ---------
+    await stopPb(running);
+    running = startPb(dirs);
+    await waitForHealth(running);
+    const purgeTrigger = await request(
+      "/api/crons/purge_team_contact_requests",
+      { method: "POST", token: adminToken },
+    );
+    await Bun.sleep(400);
+    const purgeOldAfter = await request(
+      `/api/collections/team_contact_requests/records/${purgeOld.id}`,
+      { token: adminToken },
+    );
+    const purgeRecentAfter = await request(
+      `/api/collections/team_contact_requests/records/${purgeRecent.id}`,
+      { token: adminToken },
+    );
+    check(
+      failures,
+      "purge-plus-12-mois-supprime-conserve-recent",
+      (purgeTrigger.status === 204 || purgeTrigger.status === 200) &&
+        purgeOldAfter.status === 404 &&
+        purgeRecentAfter.status === 200,
+      `trigger=${purgeTrigger.status}, ancienne=${purgeOldAfter.status}, recente=${purgeRecentAfter.status}`,
+    );
+
+    const rateStatusesDirectory: number[] = [];
+    let first429Directory: Resp | null = null;
+    for (let i = 0; i < 25; i++) {
+      const res = await request("/cantines");
+      rateStatusesDirectory.push(res.status);
+      if (res.status === 429 && !first429Directory) first429Directory = res;
+    }
+    const rateStatusesPage: number[] = [];
+    let first429Page: Resp | null = null;
+    for (let i = 0; i < 25; i++) {
+      const res = await request(`/cantines/${pageSlug}`);
+      rateStatusesPage.push(res.status);
+      if (res.status === 429 && !first429Page) first429Page = res;
+    }
+    const sitemapAfterLimit = await request("/sitemap.xml");
+    const first429DirectoryCache = first429Directory
+      ? header(first429Directory, "cache-control")
+      : "";
+    const first429DirectoryRobots = first429Directory
+      ? header(first429Directory, "x-robots-tag")
+      : "";
+    check(
+      failures,
+      "rate-limit-cantines-429-non-cache",
+      rateStatusesDirectory.includes(429) &&
+        rateStatusesDirectory[0] === 200 &&
+        !!first429Directory &&
+        !first429DirectoryCache.includes("public") &&
+        !first429DirectoryCache.includes("s-maxage"),
+      `statuts=${rateStatusesDirectory.join(",")}, cache429=${JSON.stringify(first429DirectoryCache)}, x-robots429=${JSON.stringify(first429DirectoryRobots)}`,
+    );
+    check(
+      failures,
+      "rate-limit-route-page-429",
+      rateStatusesPage.includes(429),
+      `statuts=${rateStatusesPage.join(",")}, cache429=${JSON.stringify(first429Page ? header(first429Page, "cache-control") : "")}`,
+    );
+    check(
+      failures,
+      "rate-limit-sitemap-hors-label",
+      sitemapAfterLimit.status === 200,
+      `sitemap -> ${sitemapAfterLimit.status}`,
     );
   } finally {
     try {
@@ -1627,7 +2488,7 @@ async function main(): Promise<void> {
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — pages, annuaire, filtre, sitemap, 404, hooks, regles, cascade, echec ferme"
+      ? "VERDICT global: ok — pages, annuaire, filtre, sitemap, 404, hooks, regles, cascade, contact, purge, rate-limit, echec ferme"
       : `VERDICT global: FAIL — ${failures.length} verification(s) en echec`,
   );
   if (failures.length > 0) {

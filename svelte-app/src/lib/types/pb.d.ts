@@ -21,6 +21,7 @@ import type {
   RecipesForkSubReasonsOptions,
   RecipesTypeROptions,
   RecipesStatusOptions,
+  TeamContactRequestsRecord,
 } from "./pb-generated";
 import type { EventMeal, EventContributor, EventTodo } from "./events";
 import type { RecipeIngredient, RecipeMaterielRef } from "./recipes.types";
@@ -350,6 +351,26 @@ export type ShareLinks = PbDoc & {
   useCount: number;
   isActive: boolean;
 };
+
+// =============================================================================
+// JSON FIELD SHAPES — collections hors moteur de sync
+// =============================================================================
+
+/**
+ * Entrée append-only du fil de réponses d'une demande de contact
+ * (`team_contact_requests.replies`).
+ */
+export type TeamContactReplyEntry = {
+  at: string;
+  byName: string;
+  body: string;
+  emailOk: boolean;
+};
+
+/** Record `team_contact_requests` avec `replies` typé par la shape métier. */
+export type TeamContactRequestRecord = TeamContactRequestsRecord<
+  TeamContactReplyEntry[]
+>;
 
 // =============================================================================
 // REMOVED — collections that no longer exist

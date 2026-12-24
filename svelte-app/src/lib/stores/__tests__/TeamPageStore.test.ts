@@ -135,7 +135,9 @@ describe("TeamPageStore — lecture et TTL", () => {
 
     await expect(teamPageStore.load(TEAM_ID)).resolves.toBeUndefined();
 
-    expect(teamPageStore.readError).toContain("réseau indisponible");
+    expect(teamPageStore.readError).toBe(
+      "Serveur injoignable — données du cache",
+    );
     expect(teamPageStore.writeError).toBeNull();
     expect(teamPageStore.isLoaded(TEAM_ID)).toBe(false);
   });

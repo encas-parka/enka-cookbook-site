@@ -1,7 +1,7 @@
 /**
  * Page publique d'une équipe — cache mémoire court, sans Dexie ni sync.
  *
- * `team_pages` vit hors du moteur de sync (D-12, ADR 0013 comme patron) : ce
+ * `team_pages` vit hors du moteur de sync (ADR 0013 comme patron) : ce
  * store garde la page lue par équipe pendant un TTL court, invalide son
  * entrée à chaque écriture acceptée et vide tout son cache au changement
  * d'identité. Le store ne lit ni `globalState` ni `pb.authStore` : l'identité
@@ -11,6 +11,7 @@
  */
 
 import { SvelteMap } from "svelte/reactivity";
+import { describeSyncError } from "$lib/utils/sync-error-messages";
 import {
   createTeamPage,
   getTeamPage,
@@ -82,10 +83,7 @@ class TeamPageStore {
         this.#entries.set(teamId, { page, fetchedAt: Date.now() });
       }
     } catch (err) {
-      this.#readError =
-        err instanceof Error
-          ? err.message
-          : "Erreur de chargement de la page publique";
+      this.#readError = describeSyncError(err);
       console.error(
         "[TeamPageStore] Chargement de la page publique échoué:",
         err,

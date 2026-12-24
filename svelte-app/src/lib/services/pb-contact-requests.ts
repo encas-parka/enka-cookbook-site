@@ -3,7 +3,7 @@
  * moteur de sync).
  *
  * Exception assumée au cache Dexie : `team_contact_requests` n'est pas une
- * collection de sync (ADR 0013 comme patron, D-12). Aucun email de visiteur
+ * collection de sync (ADR 0013 comme patron). Aucun email de visiteur
  * n'est répliqué dans le Dexie d'un membre ; la lecture et l'écriture passent
  * par l'API, bornées aux membres (lecture, statut) et aux owners (suppression)
  * par les règles serveur. Aucune table Dexie, aucun participant au registre.
@@ -21,27 +21,23 @@
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
+import type { TeamContactRequestsStatusOptions } from "$lib/types/pb-generated";
 import type {
-  TeamContactRequestsRecord,
-  TeamContactRequestsStatusOptions,
-} from "$lib/types/pb-generated";
+  TeamContactReplyEntry,
+  TeamContactRequestRecord,
+} from "$lib/types/pb";
 
 // ===========================================================================
 //  TYPES ET CONSTANTES
 // ===========================================================================
 
 /** Une demande de contact telle que l'API la renvoie (champs système PB natifs). */
-export type ContactRequest = TeamContactRequestsRecord;
+export type ContactRequest = TeamContactRequestRecord;
 
 export type ContactRequestStatus = TeamContactRequestsStatusOptions;
 
-/** Entrée append-only du fil de réponses (`replies`). */
-export interface ContactReply {
-  at: string;
-  byName: string;
-  body: string;
-  emailOk: boolean;
-}
+/** Entrée append-only du fil de réponses (`replies`) — shape dans `pb.d.ts`. */
+export type ContactReply = TeamContactReplyEntry;
 
 /** Borne serveur du corps d'une réponse (caractères). */
 export const CONTACT_REPLY_MAX = 2000;

@@ -1,7 +1,7 @@
 /**
  * Demandes de contact d'une équipe — cache mémoire court, sans Dexie ni sync.
  *
- * `team_contact_requests` vit hors du moteur de sync (D-12, ADR 0013 comme
+ * `team_contact_requests` vit hors du moteur de sync (ADR 0013 comme
  * patron) : ce store garde la liste lue par équipe pendant un TTL court,
  * invalide son entrée à chaque écriture acceptée et vide tout son cache au
  * changement d'identité. Le store ne lit ni `globalState` ni `pb.authStore` :
@@ -12,6 +12,7 @@
  */
 
 import { SvelteMap } from "svelte/reactivity";
+import { describeSyncError } from "$lib/utils/sync-error-messages";
 import {
   archiveContactRequest,
   getContactRequest,
@@ -103,10 +104,7 @@ class ContactRequestsStore {
         this.#entries.set(teamId, { items, fetchedAt: Date.now() });
       }
     } catch (err) {
-      this.#readError =
-        err instanceof Error
-          ? err.message
-          : "Erreur de chargement des demandes de contact";
+      this.#readError = describeSyncError(err);
       console.error(
         "[ContactRequestsStore] Chargement des demandes échoué:",
         err,

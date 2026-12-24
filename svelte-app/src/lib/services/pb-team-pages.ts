@@ -2,7 +2,7 @@
  * Pages publiques d'équipes — accès PocketBase direct (hors moteur de sync).
  *
  * Exception assumée au cache Dexie : `team_pages` n'est pas une collection de
- * sync (ADR 0013 comme patron, D-12). La lecture et l'écriture passent par
+ * sync (ADR 0013 comme patron). La lecture et l'écriture passent par
  * l'API, bornées aux owners par les règles serveur ; aucun état local, aucune
  * table Dexie, aucun participant au registre.
  *
@@ -34,7 +34,7 @@ export type TeamPage = TeamPagesRecord;
 export const TEAM_PAGE_SUMMARY_MAX = 350;
 export const TEAM_PAGE_BODY_MAX = 2000;
 
-/** Les 18 régions françaises (slugs D-19, libellés alignés sur la vue publique). */
+/** Les 18 régions françaises (libellés alignés sur la vue publique). */
 export const TEAM_PAGE_REGIONS: ReadonlyArray<{
   slug: TeamPagesRegionOptions;
   label: string;

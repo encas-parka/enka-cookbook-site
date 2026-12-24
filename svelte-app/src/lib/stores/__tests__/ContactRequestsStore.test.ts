@@ -154,7 +154,9 @@ describe("ContactRequestsStore — lecture et TTL", () => {
 
     await expect(contactRequestsStore.load(TEAM_ID)).resolves.toBeUndefined();
 
-    expect(contactRequestsStore.readError).toContain("réseau indisponible");
+    expect(contactRequestsStore.readError).toBe(
+      "Serveur injoignable — données du cache",
+    );
     expect(contactRequestsStore.writeError).toBeNull();
     expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
   });

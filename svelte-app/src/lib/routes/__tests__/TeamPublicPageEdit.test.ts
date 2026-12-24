@@ -15,13 +15,18 @@
  *    déclenchent aucune lecture ;
  *  - chargement, erreur + relance, page absente (formulaire de création) ;
  *  - création brouillon : payload borné aux champs éditables (dont nom, ville,
- *    département, annonces), slug serveur en lecture seule, lien public et
- *    copie ;
+ *    département, annonces), préfill du nom depuis l'équipe, slug serveur en
+ *    lecture seule, lien public et copie ;
  *  - update borné (jamais slug, team ni published) ;
- *  - publication bloquée avec raison affichée si sale, région, nom public ou
- *    email de contact manquant/invalide (formulaire actif), permise sans email
- *    quand le formulaire est désactivé ;
- *  - bascule Publier/Masquer confirmée, badge et lien « Ouvrir la page » ;
+ *  - en-tête : « Voir la page publique » quand publiée, « Voir les autres
+ *    cantines » toujours visible en nouvel onglet ;
+ *  - Enregistrer actif dès que le formulaire est sale, validation locale
+ *    ordonnée au clic (nom puis email si formulaire actif), aucun écrit en cas
+ *    d'échec, erreur effacée dès la saisie ;
+ *  - publication bloquée avec raison affichée si sale, nom public ou email de
+ *    contact manquant/invalide (formulaire actif), région facultative, permise
+ *    sans email quand le formulaire est désactivé ;
+ *  - bascule Publier/Masquer confirmée et badge ;
  *  - aperçu : fetch authentifié, iframe sandbox sans allow-scripts ;
  *  - garde de sortie si dirty (UnsavedChangesGuard).
  */
@@ -140,6 +145,7 @@ function pageRecord(
     region: "bretagne",
     contactEmail: "equipe@example.test",
     contactFormEnabled: true,
+    publicEventsEnabled: true,
     ...overrides,
   };
 }
@@ -390,6 +396,7 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
       region: "bretagne",
       contactEmail: "equipe@example.test",
       contactFormEnabled: true,
+      publicEventsEnabled: true,
     });
     expect(action(actions, "public-page-save").disabled).toBe(true);
 
@@ -461,6 +468,7 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
         region: "bretagne",
         contactEmail: "equipe@example.test",
         contactFormEnabled: true,
+        publicEventsEnabled: true,
       },
     });
     expect(updates[0]!.data).not.toHaveProperty("slug");
@@ -475,6 +483,180 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
     await vi.waitFor(() => {
       expect(action(actions, "public-page-save").disabled).toBe(true);
     });
+  });
+});
+
+describe("TeamPublicPageEdit — en-tête et préfill", () => {
+  it("préfill le nom public depuis team.name, tronqué à 50", async () => {
+    const fake = currentFakePb();
+    const longTeam = makeTeam({
+      name: "x".repeat(48) + "  abc",
+    });
+    const target = mountPage(longTeam);
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const name = field<HTMLInputElement>(target, "public-page-name");
+    expect(name.value).toBe("x".repeat(48));
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+    expect(fake.records("team_pages")).toHaveLength(0);
+  });
+
+  it("Voir les autres cantines : toujours visible, nouvel onglet", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord({ published: false })]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const directory = target.querySelector<HTMLAnchorElement>(
+      '[data-action="open-directory"]',
+    );
+    expect(directory?.getAttribute("href")).toBe("/cantines");
+    expect(directory?.getAttribute("target")).toBe("_blank");
+    expect(directory?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(directory?.textContent).toContain("Voir les autres cantines");
+    expect(target.querySelector('[data-action="open-public-page"]')).toBeNull();
+  });
+
+  it("Voir la page publique : seulement quand la page est publiée", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord({ published: true })]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const link = target.querySelector<HTMLAnchorElement>(
+      '[data-action="open-public-page"]',
+    );
+    expect(link?.getAttribute("href")).toBe(
+      `${window.location.origin}/cantines/cantine-du-port`,
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link?.textContent).toContain("Voir la page publique");
+  });
+});
+
+describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
+  it("Enregistrer actif dès dirty même sans email ; clic invalide puis correction", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [
+      pageRecord({ contactEmail: "", contactFormEnabled: true }),
+    ]);
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: Record<string, unknown>) => {
+          updates.push({ id, data });
+          return api.update(id, data);
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-city"),
+      "Lorient",
+    );
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    action(actions, "public-page-save").click();
+    flushSync();
+
+    const email = field<HTMLInputElement>(target, "public-page-contact-email");
+    expect(updates).toHaveLength(0);
+    expect(toastStub.error).toHaveBeenCalledTimes(1);
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    expect(email.getAttribute("aria-describedby")).toBe(
+      "public-page-contact-email-error",
+    );
+    expect(
+      target.querySelector("#public-page-contact-email-error")?.textContent,
+    ).toContain("adresse email valide");
+    expect(document.activeElement).toBe(email);
+
+    setInputValue(email, "equipe@example.test");
+    expect(email.getAttribute("aria-invalid")).toBe("false");
+    expect(target.querySelector("#public-page-contact-email-error")).toBeNull();
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      expect(updates).toHaveLength(1);
+    });
+    expect(updates[0]!.data.contactEmail).toBe("equipe@example.test");
+    expect(updates[0]!.data.city).toBe("Lorient");
+  });
+
+  it("validation ordonnée : nom public avant email", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [
+      pageRecord({
+        name: "  ",
+        contactEmail: "invalide",
+        contactFormEnabled: true,
+      }),
+    ]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-city"),
+      "Lorient",
+    );
+    action(actions, "public-page-save").click();
+    flushSync();
+
+    const name = field<HTMLInputElement>(target, "public-page-name");
+    const email = field<HTMLInputElement>(target, "public-page-contact-email");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(email.getAttribute("aria-invalid")).toBe("false");
+    expect(document.activeElement).toBe(name);
+    expect(
+      target.querySelector("#public-page-name-error")?.textContent,
+    ).toContain("nom public");
+    expect(fake.records("team_pages")[0]?.city).toBe("Brest");
+  });
+
+  it("toggle des prochaines cantines envoyé dans le payload", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: Record<string, unknown>) => {
+          updates.push({ id, data });
+          return api.update(id, data);
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const toggle = field<HTMLInputElement>(target, "public-page-events-toggle");
+    expect(toggle.checked).toBe(true);
+    toggle.click();
+    flushSync();
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      expect(updates).toHaveLength(1);
+    });
+    expect(updates[0]!.data.publicEventsEnabled).toBe(false);
   });
 });
 
@@ -503,14 +685,14 @@ describe("TeamPublicPageEdit — blocage de publication", () => {
     );
   });
 
-  it("région manquante : bascule désactivée et message région", async () => {
+  it("région vide : la publication reste permise", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord({ region: "" })]);
     const target = mountPage();
     await waitForForm(target);
 
-    expect(action(target, "toggle-publish").disabled).toBe(true);
-    expect(publishBlockReason(target)).toContain("région");
+    expect(action(target, "toggle-publish").disabled).toBe(false);
+    expect(publishBlockReason(target)).toBe("");
   });
 
   it("nom public manquant : bascule désactivée et message nom public", async () => {
@@ -550,7 +732,7 @@ describe("TeamPublicPageEdit — blocage de publication", () => {
 });
 
 describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
-  it("publier puis masquer : confirmation, badge et lien Ouvrir la page", async () => {
+  it("publier puis masquer : confirmation, badge et lien Voir la page publique", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord({ published: false })]);
     const target = mountPage();

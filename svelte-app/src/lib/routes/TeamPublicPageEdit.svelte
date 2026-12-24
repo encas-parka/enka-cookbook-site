@@ -10,7 +10,7 @@
    * bascule explicite confirmée par `ConfirmModal`.
    */
   import { untrack } from "svelte";
-  import { Copy, ExternalLink, Eye, Globe, Save } from "@lucide/svelte";
+  import { Copy, ExternalLink, Eye, Globe, Save, Store } from "@lucide/svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -19,9 +19,11 @@
   import {
     isTeamPageRegion,
     isValidTeamPageContactEmail,
+    TEAM_PAGE_NAME_MAX,
     type TeamPage,
     type TeamPageInput,
   } from "$lib/services/pb-team-pages";
+  import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { copyLink } from "$lib/utils/share-utils";
@@ -48,6 +50,7 @@
   let region = $state("");
   let contactFormEnabled = $state(true);
   let contactEmail = $state("");
+  let publicEventsEnabled = $state(true);
   // Baseline d'ouverture : signature des champs au remplissage puis après
   // save. Le dirty est dérivé, jamais recalculé par un effet (canon
   // LoanReturnForm, docs/ui-conventions.md § Formulaires d'édition).
@@ -58,6 +61,11 @@
   let confirmPublishToggle = $state(false);
   let previewOpen = $state(false);
   let previewSlug = $state<string | null>(null);
+  let validationError = $state<{
+    role: string;
+    message: string;
+    signature: string;
+  } | null>(null);
 
   const page = $derived(teamId ? teamPageStore.page(teamId) : null);
   const loaded = $derived(teamId ? teamPageStore.isLoaded(teamId) : false);
@@ -67,20 +75,23 @@
   const dirty = $derived(initializedFor !== null && signature() !== baseline);
 
   const nameValid = $derived(name.trim().length > 0);
-  const regionValid = $derived(isTeamPageRegion(region));
   const contactEmailValid = $derived(
     !contactFormEnabled || isValidTeamPageContactEmail(contactEmail),
   );
-  const pageValid = $derived(nameValid && regionValid && contactEmailValid);
+  const pageValid = $derived(nameValid && contactEmailValid);
   const publishBlockReason = $derived.by(() => {
     if (dirty) return "Enregistrez vos modifications avant de publier";
-    if (!regionValid) return "Choisissez une région pour publier la page.";
     if (!nameValid) return "Renseignez un nom public pour publier la page.";
     if (!contactEmailValid)
       return "Renseignez une adresse email valide pour publier avec le formulaire de contact.";
     return "";
   });
   const publishBlocked = $derived(dirty || !pageValid || saving || publishBusy);
+  const visibleValidationError = $derived(
+    validationError && validationError.signature === signature()
+      ? validationError
+      : null,
+  );
   const publicPageUrl = $derived(
     page ? `${window.location.origin}/cantines/${page.slug}` : "",
   );
@@ -140,11 +151,13 @@
       region,
       contactFormEnabled,
       contactEmail,
+      publicEventsEnabled,
     ]);
   }
 
   function fillFormFrom(source: TeamPage | null): void {
-    name = source?.name ?? "";
+    const teamName = (team?.name ?? "").slice(0, TEAM_PAGE_NAME_MAX).trimEnd();
+    name = source?.name ?? teamName;
     city = source?.city ?? "";
     department = source?.department ?? "";
     annonces = source?.annonces ?? "";
@@ -153,6 +166,7 @@
     region = source?.region ?? "";
     contactFormEnabled = source?.contactFormEnabled ?? true;
     contactEmail = source?.contactEmail ?? "";
+    publicEventsEnabled = source?.publicEventsEnabled ?? true;
   }
 
   function currentPageInput(): TeamPageInput {
@@ -166,6 +180,7 @@
       region: isTeamPageRegion(region) ? region : "",
       contactEmail: contactEmail.trim(),
       contactFormEnabled,
+      publicEventsEnabled,
     };
   }
 
@@ -173,9 +188,45 @@
     navigate("/dashboard");
   }
 
+  /** Validation locale ordonnée avant écriture : nom public, puis email si formulaire actif. */
+  function validationProblem(): { role: string; message: string } | null {
+    if (!nameValid) {
+      return {
+        role: "public-page-name",
+        message: "Renseignez un nom public pour enregistrer la page.",
+      };
+    }
+    if (!contactEmailValid) {
+      return {
+        role: "public-page-contact-email",
+        message:
+          "Renseignez une adresse email valide pour enregistrer la page avec le formulaire de contact.",
+      };
+    }
+    return null;
+  }
+
+  function revealField(role: string): void {
+    const element = document.querySelector<HTMLElement>(
+      `[data-role="${role}"]`,
+    );
+    if (!element) return;
+    element.scrollIntoView?.({ block: "center" });
+    element.focus?.();
+  }
+
   async function savePage() {
     if (!allowWrite()) return;
-    if (!teamId || !dirty || !pageValid) return;
+    if (!teamId || !dirty) return;
+
+    const problem = validationProblem();
+    if (problem) {
+      validationError = { ...problem, signature: signature() };
+      toastService.error(problem.message);
+      revealField(problem.role);
+      return;
+    }
+    validationError = null;
 
     saving = true;
     try {
@@ -238,7 +289,7 @@
     class="btn btn-primary btn-sm"
     data-action="public-page-save"
     onclick={savePage}
-    disabled={!pageValid || !dirty || saving || publishBusy || !loaded}
+    disabled={!dirty || saving || publishBusy || !loaded}
   >
     {#if saving}
       <span class="loading loading-sm loading-spinner"></span>
@@ -317,7 +368,42 @@
           </span>
         {/if}
       {/snippet}
+
+      {#snippet actions()}
+        {#if page?.published}
+          <a
+            class="btn btn-outline"
+            href={publicPageUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-action="open-public-page"
+          >
+            <ExternalLink size={16} />
+            Voir la page publique
+          </a>
+        {/if}
+        <a
+          class="btn btn-ghost"
+          href="/cantines"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-action="open-directory"
+        >
+          <Store size={16} />
+          Voir les autres cantines
+        </a>
+      {/snippet}
     </PageHeader>
+
+    <p
+      class="text-base-content/80 mb-6 leading-relaxed"
+      data-role="public-page-intro"
+    >
+      Votre page publique est la vitrine de votre cantine : une fois publiée,
+      elle est visible par tout le monde et présente votre équipe, vos
+      prochaines cantines et un formulaire pour vous contacter. Elle est
+      distincte de la description interne, réservée aux membres de votre équipe.
+    </p>
 
     {#if !loaded && !readError}
       <div
@@ -361,8 +447,10 @@
         bind:region
         bind:contactFormEnabled
         bind:contactEmail
+        bind:publicEventsEnabled
         slug={page?.slug ?? ""}
         disabled={saving || publishBusy}
+        fieldError={visibleValidationError}
       />
 
       {#if page}
@@ -398,7 +486,7 @@
           class="border-line mt-6 space-y-3 border-t pt-4"
           data-section="public-page-link"
         >
-          <h4 class="text-sm font-medium opacity-70">Lien public</h4>
+          <h4 class="text-base font-semibold">Lien public</h4>
           <code
             class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
             data-role="public-page-url">{publicPageUrl}</code
@@ -413,18 +501,6 @@
               <Copy size={16} />
               Copier le lien public
             </button>
-            {#if page.published}
-              <a
-                class="btn btn-sm btn-outline"
-                href={publicPageUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-action="open-public-page"
-              >
-                <ExternalLink size={16} />
-                Ouvrir la page
-              </a>
-            {/if}
             <button
               type="button"
               class="btn btn-sm btn-outline"

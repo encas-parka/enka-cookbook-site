@@ -10,7 +10,10 @@
  *  - le slug est généré serveur à la création et immuable ;
  *  - `published` est forcé à faux à la création (la publication est une
  *    écriture explicite) ;
- *  - `contactFormEnabled` est posé à vrai par défaut, envoyé explicitement ici ;
+ *  - `contactFormEnabled` et `publicEventsEnabled` sont posés à vrai par
+ *    défaut, envoyés explicitement ici ;
+ *  - `region` est facultative, y compris à la publication ; le résumé public
+ *    est borné à 250 caractères ;
  *  - l'aperçu `GET /api/enka/team-page-preview/{slug}` rend du HTML : le SDK
  *    parse toujours la réponse en JSON (`Client.send`), d'où un `fetch`
  *    authentifié brut qui ne passe pas par `pb.afterSend` — le refus 401 est
@@ -35,7 +38,7 @@ export const TEAM_PAGE_NAME_MAX = 50;
 export const TEAM_PAGE_CITY_MAX = 50;
 export const TEAM_PAGE_DEPARTMENT_MAX = 60;
 export const TEAM_PAGE_ANNONCES_MAX = 1200;
-export const TEAM_PAGE_SUMMARY_MAX = 350;
+export const TEAM_PAGE_SUMMARY_MAX = 250;
 export const TEAM_PAGE_BODY_MAX = 2000;
 
 /** Les 18 régions françaises (libellés alignés sur la vue publique). */
@@ -73,6 +76,7 @@ export interface TeamPageInput {
   region: TeamPagesRegionOptions | "";
   contactEmail: string;
   contactFormEnabled: boolean;
+  publicEventsEnabled: boolean;
 }
 
 // ===========================================================================
@@ -150,6 +154,7 @@ function editableFields(input: TeamPageInput): Record<string, unknown> {
     region: input.region,
     contactEmail: input.contactEmail,
     contactFormEnabled: input.contactFormEnabled,
+    publicEventsEnabled: input.publicEventsEnabled,
   };
 }
 
@@ -211,7 +216,8 @@ export async function updateTeamPage(
 
 /**
  * Bascule la publication sur l'état enregistré (`update` partiel `{ published }`).
- * La validation serveur refuse une publication incomplète (région, email).
+ * La validation serveur refuse une publication incomplète (nom public, email
+ * si le formulaire est actif ; la région reste facultative).
  *
  * @throws TeamPageAuthRequiredError sans session
  */

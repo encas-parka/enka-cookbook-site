@@ -3,6 +3,7 @@
 # Une ligne sans raison est ignoree par le script (volontairement bruyant).
 lib/components/reviews/__tests__/ReviewForm.test.ts maxlength seule barriere de la borne 2000 : pas de garde JS a la sauvegarde, le compteur n'est qu'affichage ; l'attribut EST le comportement
 lib/components/recipes/__tests__/RecipeAlternatives.test.ts empty-text not.toBe("") = contrat du libelle de repli (lien a nom accessible) ; echoue si le nom de repli est undefined, et seul observable dans l'environnement simulé (pas d'aria-label sur le lien de repli)
+lib/components/teams/__tests__/TeamPublicPageFields.test.ts maxlength borne metier 250 reprise du schema team_pages et du compteur ; l'attribut evite une saisie refusee ensuite par le serveur, et le test verifie l'alignement sur TEAM_PAGE_SUMMARY_MAX
 lib/components/ui/__tests__/ActionMenu.test.ts css-class is-open est l'etat ouvert/ferme ; Popover API partielle dans l'environnement simulé, c'est le seul observable fiable de l'ouverture (repli documente dans le composant)
 lib/components/ui/__tests__/LeftPanel.test.ts css-class page-action-dock--panel est l'etat derive panelOnly (mode compact) ; aucun data-*/aria equivalent et l'environnement simulé ne rend pas la largeur pilotee
 lib/components/ui/__tests__/PageActionDock.test.ts css-class page-action-dock--panel : meme etat derive panelOnly, seul observable direct du booleen (notamment barre share-only)

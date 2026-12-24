@@ -736,13 +736,15 @@ export type TeamPagesRecord = {
 	id: string
 	/** Nom public affiche sur la page et dans l'annuaire ; requis pour publier. */
 	name?: string
+	/** Afficher le bloc des prochaines cantines publiees sur la page (defaut vrai). */
+	publicEventsEnabled?: boolean
 	/** Bascule de publication : seul un record publie est servi au public. */
 	published?: boolean
-	/** Region francaise (slug), requise pour publier la page. */
+	/** Region francaise (slug), facultative ; sert au filtre par region de l'annuaire. */
 	region?: TeamPagesRegionOptions
 	/** Slug public de la page, genere cote serveur a la creation et immuable ensuite. */
 	slug: string
-	/** Resume public (meta description et carte d'annuaire). */
+	/** Votre cantine, en quelques mots ; resume public (meta description et carte d'annuaire) */
 	summary?: string
 	/** Equipe proprietaire de la page (une page au plus par equipe). */
 	team: RecordIdString

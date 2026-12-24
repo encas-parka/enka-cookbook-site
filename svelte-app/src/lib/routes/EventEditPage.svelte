@@ -38,7 +38,7 @@
   import { onDestroy, untrack } from "svelte";
   import EventStats from "../components/EventStats.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
-  import { formatDateRange } from "$lib/utils/date-helpers";
+  import { formatDateRange, toInputDate } from "$lib/utils/date-helpers";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { createEditLock } from "$lib/locks/edit-lock.svelte";
   import { statusBarStore } from "../stores/StatusBarStore.svelte";
@@ -53,6 +53,7 @@
   import ActionList from "$lib/components/ui/ActionList.svelte";
   import ActionRow from "$lib/components/ui/ActionRow.svelte";
   import AssignDateModal from "$lib/components/eventEdit/AssignDateModal.svelte";
+  import EventPublicFieldsModal from "$lib/components/eventEdit/EventPublicFieldsModal.svelte";
   import { UNDATED_TARGET } from "$lib/components/eventEdit/assign-target";
   import { recipeCreateHref } from "$lib/recipes/recipe-links";
   import { recipesStore } from "../stores/RecipesStore.svelte";
@@ -91,6 +92,19 @@
     "proposition" | "confirmed" | "canceled" | "archive" | "local"
   >("proposition");
   let minContrib = $state<number>(1);
+  let listedPublicly = $state(false);
+  let publicDescription = $state("");
+  let publicDateStart = $state("");
+  let publicDateEnd = $state("");
+  let publicLocation = $state("");
+  let showPublicFieldsModal = $state(false);
+  let publicFieldsSnapshot: {
+    listedPublicly: boolean;
+    publicDescription: string;
+    publicDateStart: string;
+    publicDateEnd: string;
+    publicLocation: string;
+  } | null = null;
 
   // Meals sans date (recettes à planifier)
   const undatedMeals = $derived(meals.filter((m) => m.date === ""));
@@ -150,6 +164,13 @@
     if (description !== (currentEvent.description || "")) return true;
     if (status !== currentEvent.status) return true;
     if (minContrib !== (currentEvent.minContrib || 1)) return true;
+    if (listedPublicly !== (currentEvent.listedPublicly === true)) return true;
+    if (publicDescription !== (currentEvent.publicDescription || ""))
+      return true;
+    if (publicDateStart !== toInputDate(currentEvent.publicDateStart))
+      return true;
+    if (publicDateEnd !== toInputDate(currentEvent.publicDateEnd)) return true;
+    if (publicLocation !== (currentEvent.publicLocation || "")) return true;
 
     // Comparaison structurelle des meals
     const currentMeals = currentEvent.meals || [];
@@ -265,6 +286,13 @@
     description = source?.description || "";
     status = source?.status || "proposition";
     minContrib = source?.minContrib || 1;
+    listedPublicly = source?.listedPublicly === true;
+    publicDescription = source?.publicDescription || "";
+    publicDateStart = toInputDate(source?.publicDateStart);
+    publicDateEnd = toInputDate(source?.publicDateEnd);
+    publicLocation = source?.publicLocation || "";
+    showPublicFieldsModal = false;
+    publicFieldsSnapshot = null;
   }
 
   $effect(() => {
@@ -433,6 +461,38 @@
       };
     }
 
+    if (publicDescription.length > 2000) {
+      return {
+        isValid: false,
+        errorMessage:
+          "La description publique ne doit pas dépasser 2000 caractères",
+      };
+    }
+
+    if (publicLocation.length > 200) {
+      return {
+        isValid: false,
+        errorMessage: "Le lieu public ne doit pas dépasser 200 caractères",
+      };
+    }
+
+    if (listedPublicly) {
+      if (!publicDateStart) {
+        return {
+          isValid: false,
+          errorMessage:
+            "Renseignez une date de début publique pour afficher l'événement publiquement",
+        };
+      }
+      if (publicDateEnd && publicDateEnd < publicDateStart) {
+        return {
+          isValid: false,
+          errorMessage:
+            "La date de fin publique doit être postérieure ou égale à la date de début publique",
+        };
+      }
+    }
+
     return { isValid: true };
   }
 
@@ -450,6 +510,11 @@
       status,
       minContrib,
       meals,
+      listedPublicly,
+      publicDescription,
+      publicDateStart,
+      publicDateEnd,
+      publicLocation,
     });
   }
 
@@ -480,6 +545,11 @@
       description,
       status,
       minContrib,
+      listedPublicly,
+      publicDescription,
+      publicDateStart: publicDateStart || null,
+      publicDateEnd: publicDateEnd || null,
+      publicLocation,
       dateStart: allDatesSorted.length > 0 ? allDatesSorted[0] : null,
       dateEnd:
         allDatesSorted.length > 0
@@ -626,6 +696,91 @@
     // Saisie continue : le brouillon mute immédiatement, le bail suit via
     // l'effet piloté par `isDirty`.
     eventName = (e.target as HTMLInputElement).value;
+  }
+
+  function publicFieldsAreEmpty(): boolean {
+    return (
+      publicDescription === "" &&
+      publicDateStart === "" &&
+      publicDateEnd === "" &&
+      publicLocation === ""
+    );
+  }
+
+  /**
+   * Copie en instantané des valeurs internes de l'événement (description en
+   * cours d'édition, dates internes persistées, lieu interne) : sert de
+   * point de départ à la modale des champs publics, sans lien ensuite.
+   */
+  function copyPublicFieldsFromInternal() {
+    return {
+      publicDescription: description,
+      publicDateStart: toInputDate(currentEvent?.dateStart),
+      publicDateEnd: toInputDate(currentEvent?.dateEnd),
+      publicLocation: currentEvent?.location || "",
+    };
+  }
+
+  /**
+   * Coche : opt-in sous bail, copie des valeurs internes seulement si les
+   * champs publics sont tous vides, puis ouvre la modale. Décoche : retire du
+   * public sans vider les champs publics (ferme la modale).
+   */
+  async function handleToggleListedPublicly(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const next = input.checked;
+    if (next === listedPublicly) return;
+
+    if (!next) {
+      const ok = await withLeaseForGesture(() => {
+        listedPublicly = false;
+        showPublicFieldsModal = false;
+        publicFieldsSnapshot = null;
+      });
+      if (!ok) input.checked = listedPublicly;
+      return;
+    }
+
+    const before = {
+      listedPublicly,
+      publicDescription,
+      publicDateStart,
+      publicDateEnd,
+      publicLocation,
+    };
+    const ok = await withLeaseForGesture(() => {
+      listedPublicly = true;
+      if (publicFieldsAreEmpty()) {
+        const copy = copyPublicFieldsFromInternal();
+        publicDescription = copy.publicDescription;
+        publicDateStart = copy.publicDateStart;
+        publicDateEnd = copy.publicDateEnd;
+        publicLocation = copy.publicLocation;
+      }
+      publicFieldsSnapshot = before;
+      showPublicFieldsModal = true;
+    });
+    if (!ok) input.checked = listedPublicly;
+  }
+
+  /** La modale a validé : retour au formulaire, le save persiste les champs. */
+  function handleConfirmPublicFields() {
+    publicFieldsSnapshot = null;
+    showPublicFieldsModal = false;
+  }
+
+  /** Annuler la modale rétablit l'état du brouillon d'avant la coche. */
+  function handleCancelPublicFields() {
+    const snapshot = publicFieldsSnapshot;
+    if (snapshot) {
+      listedPublicly = snapshot.listedPublicly;
+      publicDescription = snapshot.publicDescription;
+      publicDateStart = snapshot.publicDateStart;
+      publicDateEnd = snapshot.publicDateEnd;
+      publicLocation = snapshot.publicLocation;
+    }
+    publicFieldsSnapshot = null;
+    showPublicFieldsModal = false;
   }
 
   async function addMeal() {
@@ -1216,6 +1371,36 @@
               {/if}
             </Fieldset>
 
+            <Fieldset
+              bgClass="bg-inherit"
+              legend="Pages publiques"
+              section="public-event"
+            >
+              <label class="label cursor-pointer justify-start gap-3">
+                <input
+                  type="checkbox"
+                  class="checkbox"
+                  checked={listedPublicly}
+                  onchange={handleToggleListedPublicly}
+                  disabled={!canEdit}
+                  data-action="toggle-listed-publicly"
+                />
+                <span class="label-text"
+                  >Afficher cet événement sur les pages publiques des équipes</span
+                >
+              </label>
+              {#if listedPublicly}
+                <p
+                  class="alert alert-soft alert-info mt-3 text-sm"
+                  role="note"
+                  data-role="public-warning"
+                >
+                  Seront publics : le nom de l'événement et ces quatre champs —
+                  rien d'autre.
+                </p>
+              {/if}
+            </Fieldset>
+
             {#if globalState.userId && eventId}
               <div class="md:ms-auto md:max-w-3/5">
                 <ActionList>
@@ -1424,6 +1609,19 @@
     datedMeals={modalDatedMeals}
     onAssign={handleAssignDateRecipe}
     allowSetAside={assigningRecipe.sourceHasDate}
+  />
+{/if}
+
+<!-- Modal des champs publics d'un événement publié -->
+{#if showPublicFieldsModal}
+  <EventPublicFieldsModal
+    isOpen={showPublicFieldsModal}
+    bind:publicDescription
+    bind:publicDateStart
+    bind:publicDateEnd
+    bind:publicLocation
+    onCancel={handleCancelPublicFields}
+    onConfirm={handleConfirmPublicFields}
   />
 {/if}
 

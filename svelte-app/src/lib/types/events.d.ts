@@ -150,4 +150,9 @@ export interface UpdateEventData {
   contributors?: EventContributor[];
   guestUsers?: string[];
   status?: EventStatus;
+  listedPublicly?: boolean;
+  publicDescription?: string;
+  publicDateStart?: string | null;
+  publicDateEnd?: string | null;
+  publicLocation?: string;
 }

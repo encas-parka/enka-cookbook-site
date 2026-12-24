@@ -96,6 +96,12 @@ export type Main = PbDoc & {
   meals: EventMeal[] | null;
   contributors: EventContributor[] | null;
   todos: EventTodo[] | null;
+  /** Champs publics d'événement (opt-in `listedPublicly`, page publique). */
+  listedPublicly?: boolean | null;
+  publicDescription?: string | null;
+  publicDateStart?: string | null;
+  publicDateEnd?: string | null;
+  publicLocation?: string | null;
 };
 
 /** @deprecated Alias — will be renamed to Events in Phase 2 */

@@ -796,6 +796,16 @@ export class EventsStore {
     if (data.description !== undefined)
       serialized.description = data.description;
     if (data.minContrib !== undefined) serialized.minContrib = data.minContrib;
+    if (data.listedPublicly !== undefined)
+      serialized.listedPublicly = data.listedPublicly;
+    if (data.publicDescription !== undefined)
+      serialized.publicDescription = data.publicDescription;
+    if (data.publicDateStart !== undefined)
+      serialized.publicDateStart = data.publicDateStart;
+    if (data.publicDateEnd !== undefined)
+      serialized.publicDateEnd = data.publicDateEnd;
+    if (data.publicLocation !== undefined)
+      serialized.publicLocation = data.publicLocation;
 
     // PocketBase gère le JSON nativement — pas de stringify
     if (data.meals !== undefined) {

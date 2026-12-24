@@ -1190,11 +1190,17 @@ aux sections qui partagent une rangée (carte équipe).
 ### Carte équipe (`TeamDashboardCard`)
 
 L'identité d'équipe est un **en-tête N1**, pas une section N2 : nom,
-compteur de membres avec quatre noms puis `+N`, bouton Inviter, et description
-limitée à deux lignes (`line-clamp-2`, texte complet dans le `title`). Le nom
-garde l'échelle native du `h2` ; les quatre sections (« Événements »,
-« Demandes de contact », « Matériel », « Documents récents ») passent par
-`SectionCard`, qui rend leur `h3` en `text-base font-semibold`.
+compteur de membres avec quatre noms puis `+N`, bouton **Gérer**
+(`btn btn-link text-accent btn-sm`, dans la continuité directe de la liste des
+membres — la ligne ne pousse pas le bouton à droite, pas de `ms-auto` ni de
+`justify-between`), et description limitée à deux lignes (`line-clamp-2`,
+texte complet dans le `title`). L'en-tête porte le lien libellé **Page
+publique** (icône Globe + texte) vers `/dashboard/teams/:teamId/page-publique`
+— l'ancien engrenage « Paramètres de l'équipe » et le bouton « Inviter » ont
+disparu ; « Gérer » ouvre `TeamDetailModal` sur l'onglet Membres. Le nom garde
+l'échelle native du `h2` ; les quatre sections (« Événements », « Demandes de
+contact », « Matériel », « Documents récents ») passent par `SectionCard`, qui
+rend leur `h3` en `text-base font-semibold`.
 
 Sous `md`, les sections s'empilent : chacune perd son fond et gagne le
 filet `border-line-strong`, la section prend `pt-6` et le conteneur `gap-10`

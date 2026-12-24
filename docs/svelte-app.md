@@ -261,28 +261,58 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   ancre même origine sans `target` (`onGlobalClick`) et ferait une navigation
   SPA sans route (404) ; `target` impose la navigation document et ouvre le
   site public à côté de l'app ; liens croisés annuaire ↔ pages ↔ pied de page.
-- **Onglet « Page publique »** de `TeamDetailModal.svelte` (owner-only, ajouté
-  à la dérivation `activeTab` qui replie un onglet owner-only interdit) :
-  champs `TeamPublicPageFields.svelte` (résumé ≤ 350, présentation ≤ 2000,
-  région — 18 régions, requise pour publier ; interrupteur
-  « Afficher le formulaire de contact » défaut coché ; `contactEmail` requis
-  seulement quand le formulaire est activé) ; `pageValid` (région connue et,
-  formulaire activé, adresse valide) gouverne ensemble l'enregistrement et la
-  bascule Publier/Masquer, désactivée si le formulaire est sale ou invalide
-  (message « Enregistrez vos modifications avant de publier ») : un brouillon
-  enregistré est donc déjà complet au sens de la publication, alors que le
-  serveur n'exige ces conditions qu'à la publication ; le record `team_pages` est créé au premier enregistrement
-  (brouillon, slug serveur), sans record ni lien ni aperçu (« Pas encore de
-  page publique »). Lien public construit depuis `window.location.origin +
-  "/cantines/" + slug` (copie via `copyLink`, ouverture dans un nouvel onglet
-  seulement si publiée). **Aperçu** (`TeamPagePreviewModal.svelte`) : état
-  enregistré uniquement, `fetchTeamPagePreview(slug)` (`pb-team-pages.ts`) —
-  `fetch` brut authentifié (`pb.baseURL`, `Authorization: <jeton brut>`, le SDK
-  ne sait pas lire du HTML), 401 convergé vers `notifyAuthRefusal`
+- **Page publique d'équipe** : la configuration est une **page drill-in**
+  `/dashboard/teams/:teamId/page-publique` (`TeamPublicPageEditRoute.svelte`
+  keyé sur `teamId`, `TeamPublicPageEdit.svelte`), pas un onglet de modale —
+  elle ne porte que des informations publiques. Garde owner (règle serveur
+  `team_pages` owners seuls) : un non-owner voit « La page publique est
+  réservée aux responsables de l'équipe. », une équipe inconnue « Équipe
+  introuvable. » ; aucune lecture n'est déclenchée sans droit. Structure :
+  `PageContent width="reading"`, `PageBack` → `/dashboard`, `PageHeader`
+  « Page publique » avec le nom de l'équipe en `meta` et le badge d'état
+  (`Publiée` / `Brouillon`), formulaire puis blocs publication / lien public.
+  Champs `TeamPublicPageFields.svelte`, regroupés et légendés : **Identité
+  publique** (`name` ≤ 50, sous-label nom affiché sur la page et dans
+  l'annuaire, requis pour publier), **Localisation** (`city` ≤ 50,
+  `department` ≤ 60 texte libre aidé par une auto-complétion sur les 101
+  départements français — `data/departements.ts` (code + libellé) consommé
+  par `AutocompleteInput` (`clearOnSelect` faux), valeur enregistrée =
+  libellé ; région — 18 régions, requise pour publier), **Présentation**
+  (résumé ≤ 350, présentation ≤ 2000, annonces multi-ligne ≤ 1200 avec
+  compteur), **Contact** (interrupteur « Afficher le formulaire de contact »
+  coché par défaut ; `contactEmail` requis pour publier seulement quand le
+  formulaire est activé), **Adresse de la page** (slug généré serveur en
+  lecture seule). Bornes et `TeamPageInput` dans `pb-team-pages.ts`
+  (`TEAM_PAGE_NAME_MAX`, `TEAM_PAGE_CITY_MAX`, `TEAM_PAGE_DEPARTMENT_MAX`,
+  `TEAM_PAGE_ANNONCES_MAX`, …). `pageValid` (nom non vide, région connue,
+  email valide si formulaire activé) gouverne l'enregistrement et la bascule ;
+  `Enregistrer` vit dans les actions navbar (« Page publique », désactivé si
+  propre/invalide/en cours) ; `UnsavedChangesGuard` protège le dirty.
+  Publication (record `team_pages` créé au premier enregistrement, brouillon,
+  slug serveur, états chargement / erreur + relance / absence « Pas encore de
+  page publique ») : `ConfirmModal` warning, bascule désactivée avec raison
+  affichée si dirty (« Enregistrez vos modifications avant de publier »),
+  région, nom public ou email de contact manquant/invalide ; le serveur reste
+  autoritaire (mêmes règles à la publication). Lien public construit depuis
+  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`,
+  ouverture dans un nouvel onglet seulement si publiée). **Aperçu**
+  (`TeamPagePreviewModal.svelte`) : état enregistré uniquement,
+  `fetchTeamPagePreview(slug)` (`pb-team-pages.ts`) — `fetch` brut
+  authentifié (`pb.baseURL`, `Authorization: <jeton brut>`, le SDK ne sait pas
+  lire du HTML), 401 convergé vers `notifyAuthRefusal`
   (`$lib/db-sync/auth-refusal`), 403/404 en message dans la modale — posé en
   `srcdoc` d'une `iframe sandbox="allow-same-origin"` sans `allow-scripts`,
-  pas de `blob:`. L'état sale de l'onglet entre dans la garde unique
-  `hasChanges`/`requestClose` de la modale (pas de `createEditLock` en v1).
+  pas de `blob:`. Le modal `TeamDetailModal.svelte` garde **Membres**,
+  **Invitations** et **Paramètres** (nom et description internes : légendes
+  « Nom (interne) » / « Description (interne) », sous-label « Visible
+  uniquement par les membres de l'équipe — jamais publiée. » ; non-owner en
+  lecture seule) ; depuis Paramètres, un bouton owner-only « Configurer la
+  page publique » ferme le modal puis navigue vers la page (désactivé tant
+  que les paramètres sont sales, avec message, pour ne pas perdre la saisie).
+  Dans `TeamDashboardCard.svelte`, l'en-tête porte un lien libellé « Page
+  publique » (icône Globe) vers cette page et le bouton « Gérer » (à la suite
+  des membres) ouvre le modal sur l'onglet Membres ; l'ancien engrenage et
+  « Inviter » ont disparu.
 - **Boîte de réception** : section « Demandes de contact » dans
   `TeamDashboardCard.svelte` (compteur `new` exact sur le titre de section, 3
   dernières, lien « Voir toutes les demandes », états chargement /

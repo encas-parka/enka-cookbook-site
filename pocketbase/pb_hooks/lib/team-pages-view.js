@@ -183,7 +183,8 @@ function genericMetaDescription(teamName, city) {
  *                 URL absolue : la base publique peut manquer)
  * @param {{ values?: Object, errors?: Object }} [options.contactForm] saisie
  *                 conservee et erreurs par champ (`senderName`,
- *                 `senderEmail`, `message`)
+ *                 `senderEmail`, `message`, `requestType`, `eventDate`,
+ *                 `eventCovers`, `eventLocation`)
  * @returns {Object}
  */
 function buildTeamPageModel(options) {
@@ -253,10 +254,25 @@ function buildTeamPageModel(options) {
     senderName: String(formValuesInput.senderName || ""),
     senderEmail: String(formValuesInput.senderEmail || ""),
     message: String(formValuesInput.message || ""),
+    requestType: formValuesInput.requestType === "event" ? "event" : "other",
+    eventDate: String(formValuesInput.eventDate || ""),
+    eventCovers:
+      formValuesInput.eventCovers === undefined ||
+      formValuesInput.eventCovers === null
+        ? ""
+        : String(formValuesInput.eventCovers),
+    eventLocation: String(formValuesInput.eventLocation || ""),
   };
   var contactErrors = {};
   var contactErrorList = [];
-  var errorFields = ["senderName", "senderEmail", "message"];
+  var errorFields = [
+    "eventDate",
+    "eventCovers",
+    "eventLocation",
+    "senderName",
+    "senderEmail",
+    "message",
+  ];
   for (var f = 0; f < errorFields.length; f++) {
     var errorField = errorFields[f];
     if (formErrorsInput[errorField]) {
@@ -307,6 +323,9 @@ function buildTeamPageModel(options) {
     message: contactErrors.message
       ? "message-error message-hint"
       : "message-hint",
+    eventDate: contactErrors.eventDate ? "eventDate-error" : "",
+    eventCovers: contactErrors.eventCovers ? "eventCovers-error" : "",
+    eventLocation: contactErrors.eventLocation ? "eventLocation-error" : "",
   };
   model.events = events;
   model.eventsEmpty = events.length === 0;

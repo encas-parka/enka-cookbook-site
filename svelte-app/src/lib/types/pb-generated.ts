@@ -666,13 +666,27 @@ export const TeamContactRequestsStatusOptions = {
 	"archived": "archived",
 } as const
 export type TeamContactRequestsStatusOptions = typeof TeamContactRequestsStatusOptions[keyof typeof TeamContactRequestsStatusOptions]
+
+export const TeamContactRequestsRequestTypeOptions = {
+	"event": "event",
+	"other": "other",
+} as const
+export type TeamContactRequestsRequestTypeOptions = typeof TeamContactRequestsRequestTypeOptions[keyof typeof TeamContactRequestsRequestTypeOptions]
 export type TeamContactRequestsRecord<Treplies = unknown> = {
 	created: IsoAutoDateString
+	/** Nombre de couverts prevus (entier, 0 ou absent = non renseigne). */
+	eventCovers?: number
+	/** Date de l'evenement propose (requise pour une proposition d'evenement, vide sinon). */
+	eventDate?: IsoDateString
+	/** Lieu de l'evenement propose (optionnel, max 200). */
+	eventLocation?: string
 	id: string
 	/** Message du visiteur (texte simple). */
 	message: string
 	/** Reponses append-only { at, byName, body, emailOk } ; pose a [] a la creation. */
 	replies?: null | Treplies
+	/** Type de demande : event (proposition d'evenement) ou other (autre demande, defaut effectif si absent). */
+	requestType?: TeamContactRequestsRequestTypeOptions
 	/** Adresse email du visiteur (reponse par email ; borne 254 en validation de route). */
 	senderEmail: string
 	/** Nom du visiteur (nettoye et borne par la route publique). */

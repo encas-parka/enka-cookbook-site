@@ -286,6 +286,83 @@ p {
   gap: 0.35rem;
 }
 
+/* Choix du type de demande : radios-cartes, affichage conditionnel en CSS
+   seul. Le bloc .event-fields est frere direct des radios dans .kind-choices
+   (selecteur ~) : pas de :has(), et sans CSS tous les champs restent visibles. */
+.request-kind {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.request-kind legend {
+  font-weight: 600;
+  font-size: 0.95rem;
+  padding: 0;
+  margin-bottom: 0.4rem;
+}
+
+.kind-choices {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.kind-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kind-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-height: 44px;
+  padding: 0.65rem 0.8rem;
+  background: #fff;
+  border: 1px solid var(--tp-line);
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.kind-card-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.kind-card-text {
+  color: var(--tp-muted);
+  font-size: 0.85rem;
+}
+
+.kind-radio:checked + .kind-card {
+  border-color: var(--tp-primary);
+  background: var(--tp-surface);
+  box-shadow: inset 0 0 0 1px var(--tp-primary);
+}
+
+.kind-radio:focus-visible + .kind-card {
+  outline: 3px solid var(--tp-focus);
+  outline-offset: 2px;
+}
+
+.event-fields {
+  display: none;
+  grid-column: 1 / -1;
+}
+
+.kind-event:checked ~ .event-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
 .privacy-note {
   font-size: 0.9rem;
   color: var(--tp-muted);
@@ -373,6 +450,10 @@ p {
 
 @media (min-width: 48rem) {
   .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kind-choices {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

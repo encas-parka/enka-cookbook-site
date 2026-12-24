@@ -244,6 +244,65 @@ describe("ContactRequestDetailPage — ouverture", () => {
     expect(reply?.textContent).toContain("Oui, samedi dès 9 h.");
   });
 
+  it("affiche la section Proposition d'événement avec date, couverts et lieu", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord({
+        status: "read",
+        requestType: "event",
+        eventDate: "2026-06-20 00:00:00.000Z",
+        eventCovers: 40,
+        eventLocation: "Salle des fêtes",
+      }),
+    ]);
+
+    const target = mountSvelte(ContactRequestDetailPage);
+    await waitForCondition(
+      () => target.querySelector('[data-section="contact-event"]') !== null,
+      "la section événement est rendue",
+      100,
+      flushSync,
+    );
+
+    const section = target.querySelector('[data-section="contact-event"]');
+    expect(
+      target.querySelector('[data-role="contact-event-date"]')?.textContent,
+    ).toContain("20 juin 2026");
+    expect(
+      target
+        .querySelector('[data-role="contact-event-covers"]')
+        ?.textContent?.trim(),
+    ).toBe("40");
+    expect(
+      target
+        .querySelector('[data-role="contact-event-location"]')
+        ?.textContent?.trim(),
+    ).toBe("Salle des fêtes");
+    expect(section?.textContent).toContain("Proposition d'événement");
+  });
+
+  it("n'affiche pas la section Proposition d'événement pour une autre demande", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord({ status: "read", requestType: "other" }),
+      requestRecord({
+        id: "t12req000000002",
+        status: "read",
+        senderName: "Demande antérieure",
+      }),
+    ]);
+
+    const target = mountSvelte(ContactRequestDetailPage);
+    await waitForCondition(
+      () => target.querySelector('[data-section="contact-message"]') !== null,
+      "le détail est rendu",
+      100,
+      flushSync,
+    );
+
+    expect(target.querySelector('[data-section="contact-event"]')).toBeNull();
+  });
+
   it("demande introuvable : message explicite et retour à la liste", async () => {
     currentFakePb().seed("team_contact_requests", []);
     const target = mountSvelte(ContactRequestDetailPage);

@@ -75,6 +75,28 @@ describe("team_contact_requests — coherence du schema", () => {
     expect(message.required).toBe(true);
     expect(message.max).toBe(4000);
 
+    const requestType = requests.fields.getByName("requestType");
+    expect(requestType.type).toBe("select");
+    expect(requestType.required).toBe(false);
+    expect(requestType.maxSelect).toBe(1);
+    expect(requestType.values).toEqual(["event", "other"]);
+
+    const eventDate = requests.fields.getByName("eventDate");
+    expect(eventDate.type).toBe("date");
+    expect(eventDate.required).toBe(false);
+
+    const eventCovers = requests.fields.getByName("eventCovers");
+    expect(eventCovers.type).toBe("number");
+    expect(eventCovers.required).toBe(false);
+    expect(eventCovers.onlyInt).toBe(true);
+    expect(eventCovers.min).toBe(0);
+    expect(eventCovers.max).toBe(10000);
+
+    const eventLocation = requests.fields.getByName("eventLocation");
+    expect(eventLocation.type).toBe("text");
+    expect(eventLocation.required).toBe(false);
+    expect(eventLocation.max).toBe(200);
+
     const status = requests.fields.getByName("status");
     expect(status.type).toBe("select");
     expect(status.required).toBe(true);

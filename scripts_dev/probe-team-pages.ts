@@ -454,6 +454,10 @@ async function main(): Promise<void> {
         contactFieldNames.includes("senderName") &&
         contactFieldNames.includes("senderEmail") &&
         contactFieldNames.includes("message") &&
+        contactFieldNames.includes("requestType") &&
+        contactFieldNames.includes("eventDate") &&
+        contactFieldNames.includes("eventCovers") &&
+        contactFieldNames.includes("eventLocation") &&
         contactFieldNames.includes("status") &&
         contactFieldNames.includes("replies") &&
         contactSchema.json?.createRule === null &&
@@ -1743,13 +1747,18 @@ async function main(): Promise<void> {
 
     const initialContacts = await listTeamContacts();
 
-    // POST valide -> 303 /merci, record new, notification owners en dry-run
+    // POST valide -> 303 /merci, record new, notification owners en dry-run.
+    // Type `other` : les champs evenement fournis sont jetes.
     const validPost = await request(contactPath, {
       method: "POST",
       form: {
         senderName: "  Camille   Dupont ",
         senderEmail: " camille@example.test ",
         message: "Bonjour !\r\n\r\nPouvez-vous cuisiner samedi ?\r\n",
+        requestType: "other",
+        eventDate: "2026-06-20",
+        eventCovers: "40",
+        eventLocation: "Lieu ignore",
       },
     });
     check(
@@ -1775,9 +1784,13 @@ async function main(): Promise<void> {
         validRecord.status === "new" &&
         validRecord.senderName === "Camille Dupont" &&
         validRecord.message === "Bonjour !\n\nPouvez-vous cuisiner samedi ?" &&
+        validRecord.requestType === "other" &&
+        !validRecord.eventDate &&
+        !validRecord.eventCovers &&
+        !validRecord.eventLocation &&
         Array.isArray(validReplies) &&
         validReplies.length === 0,
-      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, replies: validRecord?.replies })}`,
+      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, requestType: validRecord?.requestType, eventDate: validRecord?.eventDate, eventCovers: validRecord?.eventCovers, eventLocation: validRecord?.eventLocation, replies: validRecord?.replies })}`,
     );
     const logAfterValid = readFileSync(SERVER_LOG, "utf-8");
     const dryRunLine = logAfterValid
@@ -1877,6 +1890,66 @@ async function main(): Promise<void> {
         errorMessageHtml.includes('aria-describedby="senderEmail-error"') &&
         afterErrorsContacts.length === afterValidContacts.length,
       `status=${errorMessagePost.status}, message conserve=${errorMessageHtml.includes(">Mon message conservé</textarea>")}, email conserve=${errorMessageHtml.includes('value="pas-un-email"')}, count=${afterErrorsContacts.length}`,
+    );
+
+    // Proposition d'evenement : date requise ; champs evenement stockes
+    const eventErrorPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        requestType: "event",
+        senderName: "Camille Événement",
+        senderEmail: "camille.event@example.test",
+        message: "Proposition sans date",
+        eventCovers: "40",
+        eventLocation: "Salle des fêtes",
+      },
+    });
+    const eventErrorHtml = eventErrorPost.text;
+    const afterEventErrorContacts = await listTeamContacts();
+    check(
+      failures,
+      "contact-event-date-requise-200",
+      eventErrorPost.status === 200 &&
+        header(eventErrorPost, "cache-control") === "no-store" &&
+        eventErrorHtml.includes("Indiquez la date de l") &&
+        eventErrorHtml.includes('aria-describedby="eventDate-error"') &&
+        eventErrorHtml.includes('aria-required="true"') &&
+        eventErrorHtml.includes('value="40"') &&
+        eventErrorHtml.includes('value="Salle des fêtes"') &&
+        afterEventErrorContacts.length === afterErrorsContacts.length,
+      `status=${eventErrorPost.status}, cache=${header(eventErrorPost, "cache-control")}, date=${eventErrorHtml.includes("Indiquez la date de l")}, aria=${eventErrorHtml.includes('aria-describedby="eventDate-error"')}, count=${afterEventErrorContacts.length}/${afterErrorsContacts.length}`,
+    );
+
+    const eventPost = await request(contactPath, {
+      method: "POST",
+      form: {
+        requestType: "event",
+        senderName: "Camille Événement",
+        senderEmail: "camille.event@example.test",
+        message: "Proposition de cantine",
+        eventDate: "2026-06-20",
+        eventCovers: "40",
+        eventLocation: "Salle des fêtes",
+      },
+    });
+    await Bun.sleep(200);
+    const afterEventContacts = await listTeamContacts();
+    const eventRecord = afterEventContacts.find(
+      (item) => item.senderEmail === "camille.event@example.test",
+    );
+    check(
+      failures,
+      "contact-event-champs-stockes",
+      eventPost.status === 303 &&
+        header(eventPost, "location") === `/cantines/${pageSlug}/merci` &&
+        header(eventPost, "cache-control") === "no-store" &&
+        afterEventContacts.length === afterEventErrorContacts.length + 1 &&
+        !!eventRecord &&
+        eventRecord.requestType === "event" &&
+        String(eventRecord.eventDate).startsWith("2026-06-20") &&
+        eventRecord.eventCovers === 40 &&
+        eventRecord.eventLocation === "Salle des fêtes",
+      `status=${eventPost.status}, count=${afterEventErrorContacts.length}->${afterEventContacts.length}, record=${JSON.stringify({ requestType: eventRecord?.requestType, eventDate: eventRecord?.eventDate, eventCovers: eventRecord?.eventCovers, eventLocation: eventRecord?.eventLocation })}`,
     );
 
     // 404 : page non publiee / inconnue / formulaire desactive

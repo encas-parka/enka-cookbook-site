@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { formatContactRequestDate } from "../contact-request-status";
+import {
+  contactRequestTypeLabel,
+  formatContactRequestDate,
+  formatContactRequestEventDate,
+} from "../contact-request-status";
 import { formatDateDayMonthShort } from "../date-helpers";
 
 describe("formatContactRequestDate", () => {
@@ -31,5 +35,30 @@ describe("formatContactRequestDate", () => {
     expect(formatContactRequestDate("2026-12-24 12:00:00.000Z")).not.toContain(
       ":",
     );
+  });
+});
+
+describe("contactRequestTypeLabel", () => {
+  it("seule la proposition d'événement porte un badge", () => {
+    expect(contactRequestTypeLabel("event")).toBe("Proposition d'événement");
+    expect(contactRequestTypeLabel("other")).toBe("");
+    expect(contactRequestTypeLabel(undefined)).toBe("");
+    expect(contactRequestTypeLabel("inconnu")).toBe("");
+  });
+});
+
+describe("formatContactRequestEventDate", () => {
+  it("rend le jour complet en français depuis une date PocketBase ou une saisie", () => {
+    expect(formatContactRequestEventDate("2026-06-20")).toBe("20 juin 2026");
+    expect(formatContactRequestEventDate("2026-06-20 00:00:00.000Z")).toBe(
+      "20 juin 2026",
+    );
+  });
+
+  it("rend une chaîne vide pour une valeur absente ou invalide", () => {
+    expect(formatContactRequestEventDate(null)).toBe("");
+    expect(formatContactRequestEventDate(undefined)).toBe("");
+    expect(formatContactRequestEventDate("")).toBe("");
+    expect(formatContactRequestEventDate("pas-une-date")).toBe("");
   });
 });

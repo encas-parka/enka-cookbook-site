@@ -1,16 +1,27 @@
 /**
- * Formulaire public de contact — normalisation, validation et curseur de
- * retention. Le test importe le module reel du hook (aucune copie TS).
+ * Formulaire public de contact — normalisation, validation (dont type de
+ * demande et champs d'événement) et curseur de rétention. Le test importe le
+ * module réel du hook (aucune copie TS).
  */
 
 import { describe, expect, it } from "vitest";
 
 import * as contactModule from "../../../../../pocketbase/pb_hooks/lib/team-contact.js";
 
+interface EvaluationValues {
+  senderName: string;
+  senderEmail: string;
+  message: string;
+  requestType: "event" | "other";
+  eventDate: string;
+  eventCovers: string;
+  eventLocation: string;
+}
+
 interface Evaluation {
   honeypot: boolean;
   valid: boolean;
-  values: { senderName: string; senderEmail: string; message: string };
+  values: EvaluationValues;
   errors: Record<string, string>;
   errorList: Array<{ field: string; message: string }>;
 }
@@ -19,10 +30,22 @@ const contact = contactModule as unknown as {
   SENDER_NAME_MAX: number;
   SENDER_EMAIL_MAX: number;
   MESSAGE_MAX: number;
+  EVENT_LOCATION_MAX: number;
+  EVENT_COVERS_MAX: number;
   FIELD_ORDER: string[];
+  REQUEST_TYPES: string[];
   evaluateSubmission: (raw: Record<string, unknown>) => Evaluation;
+  normalizeRequestType: (raw: unknown) => "event" | "other";
+  isValidEventDate: (value: unknown) => boolean;
+  normalizeEventCovers: (raw: unknown) => string;
   isValidEmail: (value: unknown) => boolean;
   computeRetentionCutoff: (now?: Date | string | number) => string;
+};
+
+const VALID_BASE = {
+  senderName: "Camille",
+  senderEmail: "camille@example.test",
+  message: "Bonjour",
 };
 
 describe("evaluateSubmission — normalisation et validation", () => {
@@ -39,6 +62,10 @@ describe("evaluateSubmission — normalisation et validation", () => {
       senderName: "Camille Dupont",
       senderEmail: "Camille@Example.TEST",
       message: "Bonjour !\n\nPouvez-vous cuisiner samedi ?",
+      requestType: "other",
+      eventDate: "",
+      eventCovers: "",
+      eventLocation: "",
     });
     expect(result.errors).toEqual({});
     expect(result.errorList).toEqual([]);
@@ -52,7 +79,9 @@ describe("evaluateSubmission — normalisation et validation", () => {
     });
 
     expect(result.valid).toBe(false);
-    expect(Object.keys(result.errors)).toEqual(contact.FIELD_ORDER);
+    expect(Object.keys(result.errors)).toEqual(
+      contact.FIELD_ORDER.filter((field) => field in result.errors),
+    );
     expect(result.errors.senderName).toContain("nom");
     expect(result.errors.senderEmail).toContain("email");
     expect(result.errors.message).toContain("message");
@@ -65,9 +94,8 @@ describe("evaluateSubmission — normalisation et validation", () => {
 
   it("borne le nom et le message aux limites du schema", () => {
     const nameTooLong = contact.evaluateSubmission({
+      ...VALID_BASE,
       senderName: "n".repeat(contact.SENDER_NAME_MAX + 1),
-      senderEmail: "a@b.test",
-      message: "ok",
     });
     expect(nameTooLong.errors.senderName).toContain(
       String(contact.SENDER_NAME_MAX),
@@ -75,15 +103,13 @@ describe("evaluateSubmission — normalisation et validation", () => {
     expect(nameTooLong.errorList.map((e) => e.field)).toEqual(["senderName"]);
 
     const nameAtLimit = contact.evaluateSubmission({
+      ...VALID_BASE,
       senderName: "n".repeat(contact.SENDER_NAME_MAX),
-      senderEmail: "a@b.test",
-      message: "ok",
     });
     expect(nameAtLimit.valid).toBe(true);
 
     const messageTooLong = contact.evaluateSubmission({
-      senderName: "Camille",
-      senderEmail: "a@b.test",
+      ...VALID_BASE,
       message: "m".repeat(contact.MESSAGE_MAX + 1),
     });
     expect(messageTooLong.errors.message).toContain(
@@ -91,8 +117,7 @@ describe("evaluateSubmission — normalisation et validation", () => {
     );
 
     const messageAtLimit = contact.evaluateSubmission({
-      senderName: "Camille",
-      senderEmail: "a@b.test",
+      ...VALID_BASE,
       message: "m".repeat(contact.MESSAGE_MAX),
     });
     expect(messageAtLimit.valid).toBe(true);
@@ -109,9 +134,8 @@ describe("evaluateSubmission — normalisation et validation", () => {
     ];
     for (const senderEmail of invalidEmails) {
       const result = contact.evaluateSubmission({
-        senderName: "Camille",
+        ...VALID_BASE,
         senderEmail,
-        message: "Bonjour",
       });
       expect(result.valid, `email=${JSON.stringify(senderEmail)}`).toBe(false);
       expect(result.errors.senderEmail).toBeTruthy();
@@ -128,6 +152,8 @@ describe("evaluateSubmission — normalisation et validation", () => {
       senderName: "",
       senderEmail: "pas-un-email",
       message: "",
+      requestType: "event",
+      eventDate: "2026-06-20",
       website: "https://spam.example",
     });
 
@@ -135,17 +161,219 @@ describe("evaluateSubmission — normalisation et validation", () => {
     expect(result.valid).toBe(false);
     expect(result.errors).toEqual({});
     expect(result.errorList).toEqual([]);
+    expect(result.values.requestType).toBe("event");
   });
 
   it("champ piege vide ou espaces : soumission normale", () => {
     const result = contact.evaluateSubmission({
-      senderName: "Camille",
-      senderEmail: "camille@example.test",
-      message: "Bonjour",
+      ...VALID_BASE,
       website: "   ",
     });
     expect(result.honeypot).toBe(false);
     expect(result.valid).toBe(true);
+  });
+});
+
+describe("evaluateSubmission — type de demande et champs d'événement", () => {
+  it("type inconnu ou vide -> other", () => {
+    expect(contact.REQUEST_TYPES).toEqual(["event", "other"]);
+    for (const raw of [undefined, null, "", "  ", "festival", "EVENT"]) {
+      expect(contact.normalizeRequestType(raw), String(raw)).toBe("other");
+    }
+    expect(contact.normalizeRequestType(" event ")).toBe("event");
+
+    const result = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "festival",
+    });
+    expect(result.valid).toBe(true);
+    expect(result.values.requestType).toBe("other");
+  });
+
+  it("other : les champs événement sont jetés, valeurs normalisées vides, aucune erreur", () => {
+    const result = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "other",
+      eventDate: "2026-06-20",
+      eventCovers: "40",
+      eventLocation: "Salle des fêtes",
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual({});
+    expect(result.values.requestType).toBe("other");
+    expect(result.values.eventDate).toBe("");
+    expect(result.values.eventCovers).toBe("");
+    expect(result.values.eventLocation).toBe("");
+  });
+
+  it("proposition d'événement complète : date, couverts, lieu normalisés", () => {
+    const result = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: " 2026-06-20 ",
+      eventCovers: " 40 ",
+      eventLocation: "  Salle   des fêtes \n",
+    });
+
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual({});
+    expect(result.values.requestType).toBe("event");
+    expect(result.values.eventDate).toBe("2026-06-20");
+    expect(result.values.eventCovers).toBe("40");
+    expect(result.values.eventLocation).toBe("Salle des fêtes");
+  });
+
+  it("événement sans date : date requise, valeur conservée vide", () => {
+    const result = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "   ",
+      eventCovers: "40",
+      eventLocation: "Salle des fêtes",
+    });
+
+    expect(result.valid).toBe(false);
+    expect(result.values.eventDate).toBe("");
+    expect(result.errors.eventDate).toContain("date");
+    expect(result.errorList).toEqual([
+      { field: "eventDate", message: result.errors.eventDate },
+    ]);
+  });
+
+  it("date invalide (format ou jour inexistant) : refusée, saisie conservée pour l'écho", () => {
+    for (const eventDate of [
+      "demain",
+      "20/06/2026",
+      "2026-13-01",
+      "2026-02-31",
+      "2026-00-10",
+      "2026-06-20T10:00:00Z",
+    ]) {
+      expect(contact.isValidEventDate(eventDate), eventDate).toBe(false);
+      const result = contact.evaluateSubmission({
+        ...VALID_BASE,
+        requestType: "event",
+        eventDate,
+      });
+      expect(result.valid, eventDate).toBe(false);
+      expect(result.values.eventDate).toBe(eventDate);
+      expect(result.errors.eventDate).toContain("date valide");
+    }
+
+    expect(contact.isValidEventDate("2026-06-20")).toBe(true);
+    expect(contact.isValidEventDate("2028-02-29")).toBe(true);
+    expect(contact.isValidEventDate("2026-02-29")).toBe(false);
+  });
+
+  it("couverts : entier optionnel, 0 ou vide = non renseigné", () => {
+    for (const raw of [undefined, null, "", "   ", "0", " 00 "]) {
+      expect(contact.normalizeEventCovers(raw), String(raw)).toBe("");
+      const result = contact.evaluateSubmission({
+        ...VALID_BASE,
+        requestType: "event",
+        eventDate: "2026-06-20",
+        eventCovers: raw,
+      });
+      expect(result.valid, String(raw)).toBe(true);
+      expect(result.values.eventCovers, String(raw)).toBe("");
+    }
+
+    const atLimit = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventCovers: String(contact.EVENT_COVERS_MAX),
+    });
+    expect(atLimit.valid).toBe(true);
+    expect(atLimit.values.eventCovers).toBe(String(contact.EVENT_COVERS_MAX));
+  });
+
+  it("couverts non entiers ou hors bornes : refusés, saisie conservée", () => {
+    for (const eventCovers of [
+      "2.5",
+      "-3",
+      "abc",
+      String(contact.EVENT_COVERS_MAX + 1),
+      "999999",
+    ]) {
+      const result = contact.evaluateSubmission({
+        ...VALID_BASE,
+        requestType: "event",
+        eventDate: "2026-06-20",
+        eventCovers,
+      });
+      expect(result.valid, eventCovers).toBe(false);
+      expect(result.errors.eventCovers, eventCovers).toBeTruthy();
+      expect(result.values.eventCovers, eventCovers).toBe(eventCovers);
+    }
+
+    const nonInteger = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventCovers: "2.5",
+    });
+    expect(nonInteger.errors.eventCovers).toContain("entier");
+
+    const tooMany = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventCovers: String(contact.EVENT_COVERS_MAX + 1),
+    });
+    expect(tooMany.errors.eventCovers).toContain(
+      String(contact.EVENT_COVERS_MAX),
+    );
+  });
+
+  it("lieu : borne 200 caractères, espaces compactés", () => {
+    const atLimit = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventLocation: "l".repeat(contact.EVENT_LOCATION_MAX),
+    });
+    expect(atLimit.valid).toBe(true);
+    expect(atLimit.values.eventLocation).toHaveLength(
+      contact.EVENT_LOCATION_MAX,
+    );
+
+    const tooLong = contact.evaluateSubmission({
+      ...VALID_BASE,
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventLocation: "l".repeat(contact.EVENT_LOCATION_MAX + 1),
+    });
+    expect(tooLong.valid).toBe(false);
+    expect(tooLong.errors.eventLocation).toContain(
+      String(contact.EVENT_LOCATION_MAX),
+    );
+  });
+
+  it("errorList suit FIELD_ORDER (événement puis coordonnées)", () => {
+    const result = contact.evaluateSubmission({
+      senderName: "",
+      senderEmail: "",
+      message: "",
+      requestType: "event",
+      eventDate: "",
+      eventCovers: "2.5",
+      eventLocation: "l".repeat(contact.EVENT_LOCATION_MAX + 1),
+    });
+
+    expect(result.valid).toBe(false);
+    expect(contact.FIELD_ORDER).toEqual([
+      "eventDate",
+      "eventCovers",
+      "eventLocation",
+      "senderName",
+      "senderEmail",
+      "message",
+    ]);
+    expect(result.errorList.map((entry) => entry.field)).toEqual(
+      contact.FIELD_ORDER,
+    );
   });
 });
 

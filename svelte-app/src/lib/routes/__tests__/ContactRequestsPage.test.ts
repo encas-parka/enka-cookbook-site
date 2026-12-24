@@ -277,6 +277,48 @@ describe("ContactRequestsPage — liste et pagination", () => {
     expect(rows(target)[0]?.getAttribute("data-request-id")).toBe("req-ete");
   });
 
+  it("signale une proposition d'événement par un badge, les autres demandes sans badge", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord(0, {
+        id: "req-event",
+        senderName: "Camille",
+        requestType: "event",
+        eventDate: "2026-06-20",
+        eventCovers: 40,
+        eventLocation: "Salle des fêtes",
+      }),
+      requestRecord(1, {
+        id: "req-other",
+        senderName: "Bertrand",
+        requestType: "other",
+      }),
+      requestRecord(2, { id: "req-legacy", senderName: "Chloé" }),
+    ]);
+
+    const target = mountSvelte(ContactRequestsPage);
+    await waitForCondition(
+      () => rows(target).length === 3,
+      "les trois demandes sont rendues",
+      100,
+      flushSync,
+    );
+
+    const rowById = (id: string) =>
+      rows(target).find((row) => row.getAttribute("data-request-id") === id)!;
+    expect(
+      rowById("req-event")
+        .querySelector('[data-role="contact-type"]')
+        ?.textContent?.trim(),
+    ).toBe("Proposition d'événement");
+    expect(
+      rowById("req-other").querySelector('[data-role="contact-type"]'),
+    ).toBeNull();
+    expect(
+      rowById("req-legacy").querySelector('[data-role="contact-type"]'),
+    ).toBeNull();
+  });
+
   it("états : chargement, erreur avec relance, puis liste ; retour au tableau de bord", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord(0)]);

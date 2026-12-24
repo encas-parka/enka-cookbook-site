@@ -204,6 +204,19 @@ function escapeHtml(str) {
 }
 
 /**
+ * Jour d'un evenement au format lisible `JJ/MM/AAAA` depuis une date
+ * PocketBase (`YYYY-MM-DD HH:mm:ss.SSSZ`) ou une saisie `YYYY-MM-DD`.
+ * Chaine vide si illisible.
+ */
+function formatContactEventDate(value) {
+  var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(
+    String(value === undefined || value === null ? "" : value).trim(),
+  );
+  if (!match) return "";
+  return match[3] + "/" + match[2] + "/" + match[1];
+}
+
+/**
  * Construit le sujet et le HTML de la notification d'une nouvelle demande de
  * contact recue sur une page publique d'equipe (envoyee aux destinataires de
  * l'equipe). Toutes les donnees du visiteur sont echappees ; le lien mene a
@@ -217,6 +230,10 @@ function escapeHtml(str) {
  * @param {string} options.senderName
  * @param {string} options.senderEmail
  * @param {string} options.message
+ * @param {string} [options.requestType] `event` | `other` (defaut effectif `other`)
+ * @param {string} [options.eventDate] date de l'evenement (`YYYY-MM-DD` ou date PocketBase)
+ * @param {number} [options.eventCovers] nombre de couverts (> 0 seulement)
+ * @param {string} [options.eventLocation] lieu de l'evenement
  * @param {string} options.teamId
  * @param {string} options.requestId
  * @param {string} options.baseUrl
@@ -232,6 +249,14 @@ function buildContactRequestEmail(options) {
   var senderName = String(opts.senderName || "").trim();
   var senderEmail = String(opts.senderEmail || "").trim();
   var message = String(opts.message || "").trim();
+  var isEvent = String(opts.requestType || "").trim() === "event";
+  var eventDate = isEvent ? formatContactEventDate(opts.eventDate) : "";
+  var eventCovers = isEvent ? Number(opts.eventCovers) : 0;
+  var coversValid =
+    Number.isFinite(eventCovers) && eventCovers > 0
+      ? Math.floor(eventCovers)
+      : 0;
+  var eventLocation = isEvent ? String(opts.eventLocation || "").trim() : "";
   var teamId = String(opts.teamId || "");
   var requestId = String(opts.requestId || "");
 
@@ -252,11 +277,38 @@ function buildContactRequestEmail(options) {
       escapeHtml(teamName) +
       "</strong></p>"
     : "";
+  var typeLine =
+    '<p style="color:#555;font-size:15px;margin:0 0 8px;">Type : <strong>' +
+    escapeHtml(isEvent ? "Proposition d'événement" : "Autre demande") +
+    "</strong></p>";
+  var eventDetails = [];
+  if (eventDate) {
+    eventDetails.push(
+      "Date de l'événement : <strong>" + escapeHtml(eventDate) + "</strong>",
+    );
+  }
+  if (coversValid > 0) {
+    eventDetails.push(
+      "Couverts : <strong>" + escapeHtml(String(coversValid)) + "</strong>",
+    );
+  }
+  if (eventLocation) {
+    eventDetails.push(
+      "Lieu : <strong>" + escapeHtml(eventLocation) + "</strong>",
+    );
+  }
+  var eventLines = eventDetails.length
+    ? '<p style="color:#555;font-size:15px;margin:0 0 8px;">' +
+      eventDetails.join(" · ") +
+      "</p>"
+    : "";
 
   var html =
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
     '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">Nouvelle demande de contact</h1>' +
     teamLine +
+    typeLine +
+    eventLines +
     '<p style="color:#555;font-size:15px;margin:0 0 8px;">' +
     "De : <strong>" +
     escapeHtml(senderName) +
@@ -371,6 +423,7 @@ module.exports = {
   buildInvitationEmail: buildInvitationEmail,
   buildTeamInvitationEmail: buildTeamInvitationEmail,
   buildContactRequestEmail: buildContactRequestEmail,
+  formatContactEventDate: formatContactEventDate,
   buildContactReplyEmail: buildContactReplyEmail,
   escapeHtml: escapeHtml,
 };

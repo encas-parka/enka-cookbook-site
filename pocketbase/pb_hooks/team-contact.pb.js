@@ -12,7 +12,9 @@
  *     -> 200 HTML `no-store` (resume `role="alert"`, valeurs conservees,
  *     `aria-describedby` ; n'exige pas `ENKA_BASE_URL`, exige
  *     `ENKA_PUBLIC_CONTACT_EMAIL`) ; soumission valide -> enregistrement
- *     `team_contact_requests` (`status: "new"`, `replies: []`), notification
+ *     `team_contact_requests` (`status: "new"`, `replies: []`,
+ *     `requestType: "event"|"other"` ; pour `event` seulement : `eventDate`
+ *     requise, `eventCovers` si > 0, `eventLocation` si non vide), notification
  *     best-effort des destinataires, 303 relatif vers `/merci` (ni base URL
  *     ni email association requis : notification sautee avec log si la base
  *     manque) ;
@@ -134,6 +136,10 @@ routerAdd(
       senderName: readField("senderName"),
       senderEmail: readField("senderEmail"),
       message: readField("message"),
+      requestType: readField("requestType"),
+      eventDate: readField("eventDate"),
+      eventCovers: readField("eventCovers"),
+      eventLocation: readField("eventLocation"),
       website: readField("website"),
     });
 
@@ -202,8 +208,17 @@ routerAdd(
         senderName: evaluation.values.senderName,
         senderEmail: evaluation.values.senderEmail,
         message: evaluation.values.message,
+        requestType: evaluation.values.requestType,
         status: "new",
       });
+      if (evaluation.values.requestType === "event") {
+        saved.set("eventDate", evaluation.values.eventDate);
+        var eventCovers = Number(evaluation.values.eventCovers);
+        if (eventCovers > 0) saved.set("eventCovers", eventCovers);
+        if (evaluation.values.eventLocation) {
+          saved.set("eventLocation", evaluation.values.eventLocation);
+        }
+      }
       saved.set("replies", JSON.stringify([]));
       $app.save(saved);
     } catch (err) {

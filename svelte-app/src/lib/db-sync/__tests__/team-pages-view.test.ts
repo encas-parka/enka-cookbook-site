@@ -51,11 +51,22 @@ interface ViewModel {
     senderName: string;
     senderEmail: string;
     message: string;
+    requestType: "event" | "other";
+    eventDate: string;
+    eventCovers: string;
+    eventLocation: string;
   };
   contactErrors?: Record<string, string>;
   contactErrorList?: string[];
   contactHasErrors?: boolean;
-  contactAria?: { senderName: string; senderEmail: string; message: string };
+  contactAria?: {
+    senderName: string;
+    senderEmail: string;
+    message: string;
+    eventDate: string;
+    eventCovers: string;
+    eventLocation: string;
+  };
   preview?: boolean;
   metaCsp?: string;
   assetBase?: string;
@@ -281,6 +292,10 @@ describe("buildTeamPageModel", () => {
       senderName: "",
       senderEmail: "",
       message: "",
+      requestType: "other",
+      eventDate: "",
+      eventCovers: "",
+      eventLocation: "",
     });
     expect(model.contactErrors).toEqual({});
     expect(model.contactErrorList).toEqual([]);
@@ -289,6 +304,9 @@ describe("buildTeamPageModel", () => {
       senderName: "",
       senderEmail: "",
       message: "message-hint",
+      eventDate: "",
+      eventCovers: "",
+      eventLocation: "",
     });
   });
 
@@ -319,6 +337,10 @@ describe("buildTeamPageModel", () => {
       senderName: "<script>alert(1)</script> Camille",
       senderEmail: "pas-un-email",
       message: "Mon message",
+      requestType: "other",
+      eventDate: "",
+      eventCovers: "",
+      eventLocation: "",
     });
     expect(model.contactErrors).toEqual({
       senderEmail: "Indiquez une adresse email valide.",
@@ -333,7 +355,90 @@ describe("buildTeamPageModel", () => {
       senderName: "",
       senderEmail: "senderEmail-error",
       message: "message-error message-hint",
+      eventDate: "",
+      eventCovers: "",
+      eventLocation: "",
     });
+  });
+
+  it("re-rendu d'une proposition d'événement : valeurs, erreurs et aria des champs événement", () => {
+    const model = pageModel({
+      baseUrl: "",
+      errorPage: true,
+      contactForm: {
+        values: {
+          senderName: "Camille",
+          senderEmail: "camille@example.test",
+          message: "Proposition",
+          requestType: "event",
+          eventDate: "2026-06-20",
+          eventCovers: "40",
+          eventLocation: "Salle <b>des fêtes</b>",
+        },
+        errors: {
+          eventDate: "Indiquez la date de l'événement.",
+          eventCovers: "Indiquez un nombre entier de couverts.",
+          eventLocation: "Le lieu ne doit pas dépasser 200 caractères.",
+        },
+      },
+    });
+
+    expect(model.contactValues).toEqual({
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      message: "Proposition",
+      requestType: "event",
+      eventDate: "2026-06-20",
+      eventCovers: "40",
+      eventLocation: "Salle <b>des fêtes</b>",
+    });
+    expect(model.contactErrorList).toEqual([
+      "Indiquez la date de l'événement.",
+      "Indiquez un nombre entier de couverts.",
+      "Le lieu ne doit pas dépasser 200 caractères.",
+    ]);
+    expect(model.contactAria).toEqual({
+      senderName: "",
+      senderEmail: "",
+      message: "message-hint",
+      eventDate: "eventDate-error",
+      eventCovers: "eventCovers-error",
+      eventLocation: "eventLocation-error",
+    });
+  });
+
+  it("type de demande inconnu -> other dans le modèle d'écho", () => {
+    const model = pageModel({
+      errorPage: true,
+      contactForm: { values: { requestType: "festival" }, errors: {} },
+    });
+    expect(model.contactValues?.requestType).toBe("other");
+  });
+
+  it("les erreurs événement précèdent les coordonnées dans le résumé", () => {
+    const model = pageModel({
+      baseUrl: "",
+      errorPage: true,
+      contactForm: {
+        values: { requestType: "event" },
+        errors: {
+          message: "Message requis.",
+          senderName: "Nom requis.",
+          senderEmail: "Email requis.",
+          eventDate: "Date requise.",
+          eventCovers: "Couverts invalides.",
+          eventLocation: "Lieu trop long.",
+        },
+      },
+    });
+    expect(model.contactErrorList).toEqual([
+      "Date requise.",
+      "Couverts invalides.",
+      "Lieu trop long.",
+      "Nom requis.",
+      "Email requis.",
+      "Message requis.",
+    ]);
   });
 
   it("les erreurs sont ordonnees nom, email, message", () => {

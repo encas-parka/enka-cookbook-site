@@ -43,6 +43,22 @@ function readField(record, name) {
   return String(value);
 }
 
+function readNumber(record, name) {
+  if (!record) return 0;
+  if (typeof record.getInt === "function") {
+    try {
+      var intValue = record.getInt(name);
+      return typeof intValue === "number" && isFinite(intValue) ? intValue : 0;
+    } catch (err) {
+      return 0;
+    }
+  }
+  var raw = readField(record, name).trim();
+  if (!raw) return 0;
+  var parsed = Number(raw);
+  return isFinite(parsed) ? parsed : 0;
+}
+
 function readStringSlice(record, name) {
   if (!record) return [];
   var value;
@@ -184,7 +200,7 @@ function collectRecipientEmails(options) {
  * @param {Object} options
  * @param {Object} options.app
  * @param {Object} options.team record `teams` (owners, name)
- * @param {Object} options.request record `team_contact_requests` (id, team, senderName, senderEmail, message)
+ * @param {Object} options.request record `team_contact_requests` (id, team, senderName, senderEmail, message, requestType, eventDate, eventCovers, eventLocation)
  * @param {Object} options.mailer module `lib/mailer.js` (sendBatch)
  * @param {Object} options.templates module `lib/email-templates.js` (buildContactRequestEmail)
  * @param {string} [options.baseUrl] base publique sans slash final ; vide/absente = saut
@@ -240,6 +256,10 @@ function notifyNewContactRequest(options) {
       senderName: readField(request, "senderName").trim(),
       senderEmail: readField(request, "senderEmail").trim(),
       message: readField(request, "message"),
+      requestType: readField(request, "requestType"),
+      eventDate: readField(request, "eventDate"),
+      eventCovers: readNumber(request, "eventCovers"),
+      eventLocation: readField(request, "eventLocation"),
       teamId: readField(request, "team") || readField(team, "id"),
       requestId: requestId,
       baseUrl: baseUrl,

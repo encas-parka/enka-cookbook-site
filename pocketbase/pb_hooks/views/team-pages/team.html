@@ -55,6 +55,38 @@
 <label for="website">Site web</label>
 <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
 </div>
+<fieldset class="request-kind">
+<legend>Votre demande</legend>
+<div class="kind-choices">
+<input class="kind-radio kind-event" id="requestType-event" name="requestType" type="radio" value="event"{{if eq .contactValues.requestType "event"}} checked{{end}}>
+<label class="kind-card" for="requestType-event">
+<span class="kind-card-title">Proposition d'événement</span>
+<span class="kind-card-text">Proposer une date de cantine pour un événement.</span>
+</label>
+<input class="kind-radio kind-other" id="requestType-other" name="requestType" type="radio" value="other"{{if eq .contactValues.requestType "other"}} checked{{end}}>
+<label class="kind-card" for="requestType-other">
+<span class="kind-card-title">Autre demande</span>
+<span class="kind-card-text">Question, partenariat ou autre sujet.</span>
+</label>
+<div class="event-fields">
+<div class="field">
+<label for="eventDate">Date de l'événement *</label>
+<input id="eventDate" name="eventDate" type="date" value="{{.contactValues.eventDate}}" aria-required="true"{{if .contactErrors.eventDate}} aria-describedby="{{.contactAria.eventDate}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.eventDate}}<p class="field-error" id="eventDate-error">{{.contactErrors.eventDate}}</p>{{end}}
+</div>
+<div class="field">
+<label for="eventCovers">Nombre de couverts</label>
+<input id="eventCovers" name="eventCovers" type="number" step="any" inputmode="numeric" value="{{.contactValues.eventCovers}}"{{if .contactErrors.eventCovers}} aria-describedby="{{.contactAria.eventCovers}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.eventCovers}}<p class="field-error" id="eventCovers-error">{{.contactErrors.eventCovers}}</p>{{end}}
+</div>
+<div class="field">
+<label for="eventLocation">Lieu de l'événement</label>
+<input id="eventLocation" name="eventLocation" type="text" maxlength="200" autocomplete="off" value="{{.contactValues.eventLocation}}"{{if .contactErrors.eventLocation}} aria-describedby="{{.contactAria.eventLocation}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.eventLocation}}<p class="field-error" id="eventLocation-error">{{.contactErrors.eventLocation}}</p>{{end}}
+</div>
+</div>
+</div>
+</fieldset>
 <div class="field">
 <label for="senderName">Votre nom *</label>
 <input id="senderName" name="senderName" type="text" autocomplete="name" maxlength="100" required value="{{.contactValues.senderName}}"{{if .contactErrors.senderName}} aria-describedby="{{.contactAria.senderName}}" aria-invalid="true"{{end}}>
@@ -71,7 +103,7 @@
 <p class="field-hint" id="message-hint">4000 caractères maximum.</p>
 {{if .contactErrors.message}}<p class="field-error" id="message-error">{{.contactErrors.message}}</p>{{end}}
 </div>
-<p class="privacy-note">Vos nom, adresse email et message sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
+<p class="privacy-note">Vos nom, adresse email et message — ainsi que, pour une proposition d'événement, la date, le nombre de couverts et le lieu — sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
 <button type="submit" class="button">Envoyer le message</button>
 </form>
 </section>

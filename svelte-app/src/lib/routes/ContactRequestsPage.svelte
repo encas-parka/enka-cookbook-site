@@ -17,6 +17,7 @@
   import {
     contactRequestStatusBadgeClass,
     contactRequestStatusLabel,
+    contactRequestTypeLabel,
     formatContactRequestDate,
   } from "$lib/utils/contact-request-status";
   import { normalizeText } from "$lib/utils/normalize-text";
@@ -289,7 +290,15 @@
                   {request.senderEmail}
                 </p>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 flex-wrap items-center gap-2">
+                {#if contactRequestTypeLabel(request.requestType)}
+                  <span
+                    class="badge badge-outline text-xs whitespace-nowrap"
+                    data-role="contact-type"
+                  >
+                    {contactRequestTypeLabel(request.requestType)}
+                  </span>
+                {/if}
                 <span
                   class="badge badge-soft whitespace-nowrap {contactRequestStatusBadgeClass(
                     request.status,

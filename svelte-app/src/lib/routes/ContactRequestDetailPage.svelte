@@ -24,6 +24,7 @@
     contactRequestStatusBadgeClass,
     contactRequestStatusLabel,
     formatContactRequestDate,
+    formatContactRequestEventDate,
   } from "$lib/utils/contact-request-status";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -82,6 +83,11 @@
       : null,
   );
   const replies = $derived(parseContactReplies(request?.replies));
+  const eventDate = $derived(
+    request && request.requestType === "event"
+      ? formatContactRequestEventDate(request.eventDate)
+      : "",
+  );
   const isOwner = $derived(globalState.isTeamOwner(teamId));
   const replyValid = $derived(
     replyBody.trim().length > 0 && replyBody.length <= CONTACT_REPLY_MAX,
@@ -287,6 +293,37 @@
         {request.message}
       </p>
     </section>
+
+    {#if request.requestType === "event"}
+      <section
+        class="rounded-box border-line bg-base-100 mb-6 border p-4 shadow-sm"
+        data-section="contact-event"
+      >
+        <h2 class="mb-2 text-base font-semibold">Proposition d'événement</h2>
+        <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+          {#if eventDate}
+            <div>
+              <dt class="text-base-content/60">Date de l'événement</dt>
+              <dd data-role="contact-event-date">{eventDate}</dd>
+            </div>
+          {/if}
+          {#if (request.eventCovers ?? 0) > 0}
+            <div>
+              <dt class="text-base-content/60">Couverts</dt>
+              <dd data-role="contact-event-covers">{request.eventCovers}</dd>
+            </div>
+          {/if}
+          {#if request.eventLocation}
+            <div>
+              <dt class="text-base-content/60">Lieu</dt>
+              <dd data-role="contact-event-location">
+                {request.eventLocation}
+              </dd>
+            </div>
+          {/if}
+        </dl>
+      </section>
+    {/if}
 
     <section
       class="rounded-box border-line bg-base-100 mb-6 border p-4 shadow-sm"

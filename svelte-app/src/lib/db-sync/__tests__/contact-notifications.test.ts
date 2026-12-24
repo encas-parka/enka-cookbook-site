@@ -396,6 +396,49 @@ describe("notifyNewContactRequest", () => {
     expect(logs.some((line) => line.includes("SMTP indisponible"))).toBe(true);
   });
 
+  it("proposition d'événement : les champs événement de la demande nourrissent la notification", () => {
+    const { users, team } = fixtures();
+    const request = fakeRecord({
+      id: "req-event",
+      team: "team1",
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      message: "Proposition de cantine",
+      requestType: "event",
+      eventDate: "2026-06-20 00:00:00.000Z",
+      eventCovers: 40,
+      eventLocation: "Salle <b>des fêtes</b>",
+    });
+    const sent: Array<{ subject: string; html: string }> = [];
+    const result = notifications.notifyNewContactRequest({
+      app: fakeApp(users),
+      team,
+      request,
+      templates,
+      mailer: {
+        sendBatch(emails: Array<{ subject: string; html: string }>) {
+          for (const email of emails) sent.push(email);
+          return emails.map((email) => ({
+            to: "owner@example.test",
+            ok: true,
+          }));
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.html).toContain("Proposition d&#039;événement");
+    expect(sent[0]!.html).toContain("20/06/2026");
+    expect(sent[0]!.html).toContain("Couverts : <strong>40</strong>");
+    expect(sent[0]!.html).toContain(
+      "Lieu : <strong>Salle &lt;b&gt;des fêtes&lt;/b&gt;</strong>",
+    );
+  });
+
   it("template en echec : saut propre, aucun envoi", () => {
     const { users, team, request } = fixtures();
     const logs: string[] = [];
@@ -449,6 +492,54 @@ describe("buildContactRequestEmail", () => {
     );
     expect(html).not.toContain("https://enka.test//dashboard");
     expect(html).toContain("répondre depuis le tableau de bord");
+  });
+
+  it("proposition d'événement : type, date, couverts et lieu annoncés, tout échappé", () => {
+    const { subject, html } = templates.buildContactRequestEmail({
+      teamName: "Les Marmitons",
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      message: "Bonjour",
+      requestType: "event",
+      eventDate: "2026-06-20 00:00:00.000Z",
+      eventCovers: 40,
+      eventLocation: `<b>Salle</b> & <img src=x onerror=alert(1)>`,
+      teamId: "team1",
+      requestId: "req1",
+      baseUrl: "https://enka.test",
+    });
+
+    expect(subject).toBe("Nouvelle demande de contact — Les Marmitons");
+    expect(html).toContain("Proposition d&#039;événement");
+    expect(html).toContain("Date de l'événement");
+    expect(html).toContain("20/06/2026");
+    expect(html).toContain("Couverts : <strong>40</strong>");
+    expect(html).toContain(
+      "Lieu : <strong>&lt;b&gt;Salle&lt;/b&gt; &amp; &lt;img src=x onerror=alert(1)&gt;</strong>",
+    );
+    expect(html).not.toContain("<b>Salle</b>");
+    expect(html).not.toContain("<img src=x");
+  });
+
+  it("autre demande : type affiché sans bloc événement", () => {
+    const { html } = templates.buildContactRequestEmail({
+      teamName: "Les Marmitons",
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      message: "Question",
+      requestType: "other",
+      eventDate: "2026-06-20",
+      eventCovers: 40,
+      eventLocation: "Salle des fêtes",
+      teamId: "team1",
+      requestId: "req1",
+      baseUrl: "https://enka.test",
+    });
+
+    expect(html).toContain("Type : <strong>Autre demande</strong>");
+    expect(html).not.toContain("Date de l");
+    expect(html).not.toContain("Couverts :");
+    expect(html).not.toContain("Salle des fêtes");
   });
 
   it("exige une base URL (echec ferme)", () => {

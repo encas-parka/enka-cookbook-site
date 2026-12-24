@@ -26,6 +26,14 @@ var OG_IMAGE_ALT = "Enka Cookbook — cantines solidaires";
 var DIRECTORY_PATH = "/cantines";
 var PRIVACY_PATH = "/confidentialite.html";
 var META_DESCRIPTION_MAX = 160;
+/**
+ * CSP portee par `<meta http-equiv="Content-Security-Policy">` dans le
+ * document d'apercu (les en-tetes HTTP de la reponse API ne s'appliquent pas
+ * au document `srcdoc`). `frame-ancestors` est ignore en meta : omis ici,
+ * porte par l'en-tete HTTP de la route d'apercu.
+ */
+var PREVIEW_CSP =
+  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'";
 
 var REGIONS = [
   { slug: "auvergne-rhone-alpes", label: "Auvergne-Rhône-Alpes" },
@@ -226,6 +234,10 @@ function baseModel(associationEmail) {
     og: null,
     twitter: null,
     jsonLd: null,
+    preview: false,
+    metaCsp: "",
+    /** Prefixe des URLs d'assets (vide en page publique = relatif). */
+    assetBase: "",
   };
 }
 
@@ -246,6 +258,8 @@ function genericMetaDescription(teamName, city) {
  * @param {string} options.associationEmail email public de l'association
  * @param {Array}  [options.events] evenements publics deja filtres (champs publics)
  * @param {Date}   [options.now]
+ * @param {boolean} [options.preview] apercu owner : non indexable, sans
+ *                 canonical ni action de formulaire, assets absolus
  * @returns {Object}
  */
 function buildTeamPageModel(options) {
@@ -254,6 +268,7 @@ function buildTeamPageModel(options) {
   var pageInput = input.page || {};
   var baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   var associationEmail = String(input.associationEmail || "");
+  var preview = input.preview === true;
   var slug = String(pageInput.slug || "");
   var name = String(
     teamInput.name === undefined || teamInput.name === null
@@ -274,14 +289,15 @@ function buildTeamPageModel(options) {
     summary || body || genericMetaDescription(name, city),
     META_DESCRIPTION_MAX,
   );
-  var canonical = baseUrl + DIRECTORY_PATH + "/" + slug;
-  var social = buildSocialMeta(title, metaDescription, canonical, baseUrl);
+  var canonical = preview ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
+  var pageUrl = baseUrl + DIRECTORY_PATH + "/" + slug;
+  var social = buildSocialMeta(title, metaDescription, pageUrl, baseUrl);
 
   var organization = {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: name,
-    url: canonical,
+    url: pageUrl,
     address: {
       "@type": "PostalAddress",
       addressLocality: city,
@@ -318,6 +334,10 @@ function buildTeamPageModel(options) {
   model.title = title;
   model.metaDescription = metaDescription;
   model.canonical = canonical;
+  model.robots = preview ? "noindex" : "";
+  model.preview = preview;
+  model.metaCsp = preview ? PREVIEW_CSP : "";
+  model.assetBase = preview ? baseUrl : "";
   model.og = social.og;
   model.twitter = social.twitter;
   model.jsonLd = organization;
@@ -330,10 +350,10 @@ function buildTeamPageModel(options) {
     summary: summary,
     body: body,
     slug: slug,
-    pageUrl: canonical,
+    pageUrl: pageUrl,
   };
   model.contactFormEnabled = contactFormEnabled;
-  model.contactAction = DIRECTORY_PATH + "/" + slug + "/contact";
+  model.contactAction = preview ? "" : DIRECTORY_PATH + "/" + slug + "/contact";
   model.events = events;
   model.eventsEmpty = events.length === 0;
   return model;
@@ -477,6 +497,7 @@ module.exports = {
   getRegionLabel: getRegionLabel,
   truncateText: truncateText,
   formatPublicDateRange: formatPublicDateRange,
+  PREVIEW_CSP: PREVIEW_CSP,
   buildTeamPageModel: buildTeamPageModel,
   buildDirectoryModel: buildDirectoryModel,
   buildNotFoundModel: buildNotFoundModel,

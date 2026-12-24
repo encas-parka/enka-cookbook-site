@@ -34,7 +34,7 @@
 <section class="section" aria-labelledby="nous-contacter">
 <h2 id="nous-contacter">Nous contacter</h2>
 <p class="form-intro">Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.</p>
-<form class="contact-form" method="post" action="{{.contactAction}}">
+<form class="contact-form" method="post"{{if .contactAction}} action="{{.contactAction}}"{{end}}>
 <p class="form-hint">Les champs marqués d'un astérisque (*) sont obligatoires.</p>
 <div class="hp" aria-hidden="true">
 <label for="website">Site web</label>
@@ -53,7 +53,7 @@
 <textarea id="message" name="message" rows="8" maxlength="4000" required aria-describedby="message-hint"></textarea>
 <p class="field-hint" id="message-hint">4000 caractères maximum.</p>
 </div>
-<p class="privacy-note">Vos nom, adresse email et message sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="/confidentialite.html">politique de confidentialité</a>.</p>
+<p class="privacy-note">Vos nom, adresse email et message sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
 <button type="submit" class="button">Envoyer le message</button>
 </form>
 </section>

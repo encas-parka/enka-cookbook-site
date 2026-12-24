@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{block "title" .}}{{.title}}{{end}}</title>
+{{if .metaCsp}}<meta http-equiv="Content-Security-Policy" content="{{.metaCsp}}">{{end}}
 {{if .metaDescription}}<meta name="description" content="{{.metaDescription}}">{{end}}
 {{if .robots}}<meta name="robots" content="{{.robots}}">{{end}}
 {{if .canonical}}<link rel="canonical" href="{{.canonical}}">{{end}}
-<link rel="icon" href="/images/favicon.png" type="image/png">
-<link rel="stylesheet" href="/fonts/fredoka.css">
-<link rel="stylesheet" href="/fonts/sora.css">
-<link rel="stylesheet" href="/team-pages.css">
+<link rel="icon" href="{{.assetBase}}/images/favicon.png" type="image/png">
+<link rel="stylesheet" href="{{.assetBase}}/fonts/fredoka.css">
+<link rel="stylesheet" href="{{.assetBase}}/fonts/sora.css">
+<link rel="stylesheet" href="{{.assetBase}}/team-pages.css">
 {{if .og}}
 <meta property="og:title" content="{{.og.title}}">
 <meta property="og:description" content="{{.og.description}}">
@@ -38,8 +39,8 @@
 </main>
 <footer class="site-footer">
 <nav class="footer-nav" aria-label="Liens de pied de page">
-<a href="/cantines">Annuaire des cantines</a>
-<a href="/confidentialite.html">Confidentialité</a>
+<a href="{{.assetBase}}/cantines">Annuaire des cantines</a>
+<a href="{{.assetBase}}/confidentialite.html">Confidentialité</a>
 <a href="mailto:{{.associationEmail}}">{{.associationEmail}}</a>
 </nav>
 <p class="footer-brand">{{.siteName}}</p>

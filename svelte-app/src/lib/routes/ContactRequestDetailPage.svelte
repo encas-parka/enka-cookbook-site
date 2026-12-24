@@ -14,6 +14,7 @@
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { contactRequestsStore } from "$lib/stores/ContactRequestsStore.svelte";
   import {
     CONTACT_REPLY_MAX,
@@ -57,6 +58,13 @@
     untrack(() => {
       void contactRequestsStore.load(id);
     });
+  });
+
+  // Titre navbar : continuité de la boîte de réception. Sans config, le
+  // header garderait le titre de la page précédente (NavBarStore.title n'est
+  // pas estampillé par le chemin).
+  $effect(() => {
+    navBarStore.setConfig({ title: "Demandes de contact" });
   });
 
   const loaded = $derived(

@@ -72,10 +72,11 @@
     });
   });
 
+  // Titre navbar sans le nom d'équipe : le PageHeader N0 porte déjà le nom en
+  // meta — une seule fois chaque information à l'écran.
   $effect(() => {
-    const name = team?.name ?? "";
     navBarStore.setConfig({
-      title: name ? `Demandes de contact — ${name}` : "Demandes de contact",
+      title: "Demandes de contact",
       dockSearch: {
         placeholder: "Rechercher une demande…",
         ariaLabel: "Rechercher dans les demandes de contact",

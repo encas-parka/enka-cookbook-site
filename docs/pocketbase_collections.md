@@ -257,9 +257,8 @@ ne l'écrit (`CreateTeamModal`, `TeamDetailModal.saveSettings`,
 `TeamsStore.createTeam/updateTeam` n'écrivent que `name`/`description`/`city`,
 figé par les tests `native-teams-store-owners.test.ts`,
 `CreateTeamModal.test.ts`, `TeamDetailModal.test.ts`) — une équipe « publique »
-reste visible de ses seuls membres. La publication publique d'une équipe est
-portée par la collection dédiée `team_pages` (spécification :
-[equipes-publiques.md](equipes-publiques.md)) ; `isPublic` n'est pas réutilisé.
+reste visible de ses seuls membres. Le champ n'est réutilisé par aucune
+fonctionnalité.
 
 ## Collection `materiel_loan` — traçabilité des acteurs
 
@@ -519,10 +518,8 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
    une règle d'accès.
 4. **`teams.isPublic`** : le champ existe en base, mais **aucune règle ne
    l'utilise et aucune UI ne l'écrit** — une team « publique » reste
-   visible de ses seuls membres. Le champ est laissé dormant ; la
-   publication publique d'une équipe passe par `team_pages` (voir
-   [equipes-publiques.md](equipes-publiques.md)). Voir § Collection
-   `teams` — autorité `owners`.
+   visible de ses seuls membres. Le champ est laissé dormant. Voir
+   § Collection `teams` — autorité `owners`.
 5. **Soft-delete unifié** : `deleted: bool` sur `materiel` et
    `purchases` survit comme flag serveur, mais le client ne l'utilise plus
    pour masquer des rows. Les suppressions sont des hard deletes ; les

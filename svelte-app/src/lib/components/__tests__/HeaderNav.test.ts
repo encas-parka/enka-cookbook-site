@@ -184,6 +184,18 @@ describe("HeaderNav", () => {
     expect(hrefs).not.toContain("/event/e1/recipes");
   });
 
+  it("le lien Cantines est une navigation document, hors routeur SPA", () => {
+    const target = mountSvelte(HeaderNav, {});
+    const link = target.querySelector<HTMLAnchorElement>('a[href="/cantines"]');
+
+    expect(link).not.toBeNull();
+    // sv-router intercepte toute ancre même origine sans `target`
+    // (onGlobalClick) : sans l'attribut, le clic fait une navigation SPA
+    // sans route (404) au lieu d'atteindre la page rendue par PocketBase.
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
   it("le sélecteur matériel expose Inventaire et le lien Réservations", () => {
     route.pathname = "/dashboard/materiel/t1";
     route.params = { teamId: "t1" };

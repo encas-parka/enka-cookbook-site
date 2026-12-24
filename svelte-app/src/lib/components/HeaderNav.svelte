@@ -311,8 +311,14 @@
         <CookingPot size={18} />
         <span class="hidden md:inline">Recettes</span>
       </a>
+      <!-- Page publique rendue par PocketBase : target oblige sv-router à
+           laisser la navigation document (son écouteur global intercepte
+           toute ancre même origine sans target) et ouvre le site public à
+           côté de l'app. -->
       <a
         href="/cantines"
+        target="_blank"
+        rel="noopener noreferrer"
         class="btn btn-ghost not-md:btn-square sm:btn-sm md:gap-2"
       >
         <Store size={18} />

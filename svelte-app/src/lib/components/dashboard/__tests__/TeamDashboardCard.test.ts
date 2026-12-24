@@ -36,6 +36,20 @@ const eventsStoreMock = vi.hoisted(() => ({
   retry: vi.fn(),
   getRsvpStatus: vi.fn(() => null),
 }));
+const contactRequestsStoreMock = vi.hoisted(() => ({
+  items: vi.fn(() => [] as unknown[]),
+  newCount: vi.fn(() => 0),
+  isLoaded: vi.fn(() => true),
+  loading: false,
+  readError: null as string | null,
+  load: vi.fn(() => Promise.resolve()),
+  setIdentity: vi.fn(),
+}));
+const globalStateMock = vi.hoisted(() => ({
+  user: null,
+  userId: "t12user00000001" as string | null,
+  isMobile: false,
+}));
 
 vi.mock("$lib/router", () => ({
   p: (path: string) => path,
@@ -57,7 +71,10 @@ vi.mock("$lib/stores/EventsStore.svelte", async () => {
   return { eventsStore: eventsStoreMock };
 });
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: { user: null, userId: null, isMobile: false },
+  globalState: globalStateMock,
+}));
+vi.mock("$lib/stores/ContactRequestsStore.svelte", () => ({
+  contactRequestsStore: contactRequestsStoreMock,
 }));
 
 import TeamDashboardCard from "../TeamDashboardCard.svelte";
@@ -122,6 +139,18 @@ beforeEach(() => {
   eventsStoreMock.count = 0;
   eventsStoreMock.syncFailed = false;
   eventsStoreMock.loading = false;
+  contactRequestsStoreMock.items.mockReset();
+  contactRequestsStoreMock.items.mockReturnValue([]);
+  contactRequestsStoreMock.newCount.mockReset();
+  contactRequestsStoreMock.newCount.mockReturnValue(0);
+  contactRequestsStoreMock.isLoaded.mockReset();
+  contactRequestsStoreMock.isLoaded.mockReturnValue(true);
+  contactRequestsStoreMock.loading = false;
+  contactRequestsStoreMock.readError = null;
+  contactRequestsStoreMock.load.mockReset();
+  contactRequestsStoreMock.load.mockResolvedValue(undefined);
+  contactRequestsStoreMock.setIdentity.mockReset();
+  globalStateMock.userId = "t12user00000001";
 });
 
 afterEach(() => cleanupSvelte());
@@ -196,8 +225,89 @@ describe("TeamDashboardCard", () => {
       (section) => section.getAttribute("data-section"),
     );
 
-    expect(sections).toEqual(["events", "materiel", "documents"]);
+    expect(sections).toEqual([
+      "events",
+      "contact-requests",
+      "materiel",
+      "documents",
+    ]);
     expect(target.querySelectorAll("h2")).toHaveLength(1);
+  });
+
+  it("demandes de contact : compteur new exact, 3 dernières et lien vers la liste", () => {
+    const items = Array.from({ length: 5 }, (_, index) => ({
+      id: `req${index + 1}`,
+      senderName: `Visiteur ${index + 1}`,
+      senderEmail: `visiteur${index + 1}@example.test`,
+      message: "Bonjour",
+      status: index < 2 ? "new" : "read",
+      created: "2026-12-24 09:00:00.000Z",
+      updated: `2026-12-${String(24 - index).padStart(2, "0")} 09:00:00.000Z`,
+      replies: [],
+    }));
+    contactRequestsStoreMock.items.mockReturnValue(items);
+    contactRequestsStoreMock.newCount.mockReturnValue(2);
+
+    const target = mountCard();
+    const section = target.querySelector('[data-section="contact-requests"]');
+    expect(section).not.toBeNull();
+
+    const rows = section!.querySelectorAll('[data-role="contact-preview-row"]');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.textContent).toContain("Visiteur 1");
+    expect(rows[2]?.textContent).toContain("Visiteur 3");
+    expect(section!.textContent).not.toContain("Visiteur 4");
+
+    const count = section!.querySelector('[data-role="contact-new-count"]');
+    expect(count?.textContent?.replace(/\s+/g, " ").trim()).toBe("2 nouvelles");
+
+    const hrefs = Array.from(section!.querySelectorAll("a")).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toContain(`/dashboard/teams/${TEAM}/contact`);
+    expect(hrefs).toContain(`/dashboard/teams/${TEAM}/contact/req1`);
+    expect(contactRequestsStoreMock.load).toHaveBeenCalledWith(TEAM);
+    expect(contactRequestsStoreMock.setIdentity).toHaveBeenCalledWith(
+      globalStateMock.userId,
+    );
+  });
+
+  it("demandes de contact : états chargement, vide et erreur avec relance", () => {
+    contactRequestsStoreMock.isLoaded.mockReturnValue(false);
+    contactRequestsStoreMock.loading = true;
+    const loadingTarget = mountCard();
+
+    expect(
+      loadingTarget.querySelector('[data-role="contact-loading"]'),
+    ).not.toBeNull();
+    expect(
+      loadingTarget.querySelector('[data-role="contact-empty"]'),
+    ).toBeNull();
+    cleanupSvelte();
+
+    contactRequestsStoreMock.loading = false;
+    contactRequestsStoreMock.isLoaded.mockReturnValue(true);
+    const emptyTarget = mountCard();
+    expect(
+      emptyTarget.querySelector('[data-role="contact-empty"]')?.textContent,
+    ).toContain("Aucune demande de contact");
+    cleanupSvelte();
+
+    contactRequestsStoreMock.isLoaded.mockReturnValue(false);
+    contactRequestsStoreMock.readError = "réseau indisponible";
+    const errorTarget = mountCard();
+    const section = errorTarget.querySelector(
+      '[data-section="contact-requests"]',
+    );
+    expect(section?.textContent).toContain("Impossible de charger");
+    const retryButton = Array.from(section!.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Réessayer"),
+    );
+    retryButton!.click();
+    flushSync();
+    expect(contactRequestsStoreMock.load).toHaveBeenCalledWith(TEAM, {
+      force: true,
+    });
   });
 
   it("conserve les liens d'action de la carte", () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     Users,
     MapPin,
@@ -6,8 +7,11 @@
     Plus,
     ArrowRight,
     Calendar,
+    Inbox,
   } from "@lucide/svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { globalState } from "$lib/stores/GlobalState.svelte";
+  import { contactRequestsStore } from "$lib/stores/ContactRequestsStore.svelte";
   import { p } from "$lib/router";
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
   import ListEventCard from "./ListEventCard.svelte";
@@ -16,7 +20,12 @@
   import type { EnrichedEvent } from "$lib/types/events.d";
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
   import SectionCard from "$lib/components/ui/SectionCard.svelte";
+  import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { tooltip } from "$lib/attachments/tooltip.svelte";
+  import {
+    contactRequestStatusLabel,
+    formatContactRequestDate,
+  } from "$lib/utils/contact-request-status";
 
   interface Props {
     team: EnrichedNativeTeam;
@@ -68,6 +77,29 @@
       .filter((event) => event.teams?.includes(team.id))
       .slice(0, 3); // 3 événements passés récents
   });
+
+  // Demandes de contact — cache mémoire TTL du store, vidé au changement
+  // d'identité (le store ne lit ni globalState ni pb.authStore).
+  $effect(() => {
+    const userId = globalState.userId ?? null;
+    untrack(() => contactRequestsStore.setIdentity(userId));
+  });
+
+  $effect(() => {
+    const id = team.id;
+    const userId = globalState.userId ?? null;
+    if (!id || !userId) return;
+    untrack(() => {
+      void contactRequestsStore.load(id);
+    });
+  });
+
+  const contactItems = $derived(contactRequestsStore.items(team.id));
+  const contactNewCount = $derived(contactRequestsStore.newCount(team.id));
+  const contactLoaded = $derived(contactRequestsStore.isLoaded(team.id));
+  const contactLoading = $derived(contactRequestsStore.loading);
+  const contactReadError = $derived(contactRequestsStore.readError);
+  const contactPreview = $derived(contactItems.slice(0, 3));
 
   // Handlers
   function openTeamModal() {
@@ -195,6 +227,77 @@
             Créer un événement
           </a>
         {/snippet}
+      </SectionCard>
+
+      <!-- === DEMANDES DE CONTACT === -->
+      <SectionCard
+        section="contact-requests"
+        title="Demandes de contact"
+        icon={Inbox}
+      >
+        {#snippet actions()}
+          {#if contactNewCount > 0}
+            <span
+              class="badge badge-soft badge-secondary whitespace-nowrap"
+              data-role="contact-new-count"
+            >
+              {contactNewCount}
+              {contactNewCount > 1 ? "nouvelles" : "nouvelle"}
+            </span>
+          {/if}
+          <a
+            class="btn btn-link btn-sm"
+            href={p(`/dashboard/teams/${team.id}/contact`)}
+          >
+            Voir toutes les demandes
+            <ArrowRight class="size-4 shrink-0" />
+          </a>
+        {/snippet}
+
+        {#if contactReadError}
+          <RetryNotice
+            message="Impossible de charger les demandes de contact."
+            retrying={contactLoading}
+            onRetry={() => {
+              void contactRequestsStore.load(team.id, { force: true });
+            }}
+          />
+        {:else if !contactLoaded}
+          <div
+            class="text-base-content/60 flex items-center gap-2 text-sm"
+            data-role="contact-loading"
+          >
+            <span class="loading loading-spinner loading-sm"></span>
+            Chargement des demandes...
+          </div>
+        {:else if contactItems.length === 0}
+          <p class="text-base-content/60 text-sm" data-role="contact-empty">
+            Aucune demande de contact pour le moment.
+          </p>
+        {:else}
+          <ul class="space-y-2">
+            {#each contactPreview as request (request.id)}
+              <li>
+                <a
+                  class="border-line bg-base-100 hover:border-accent/60 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm transition"
+                  href={p(`/dashboard/teams/${team.id}/contact/${request.id}`)}
+                  data-role="contact-preview-row"
+                >
+                  <span class="min-w-0 truncate font-medium">
+                    {request.senderName}
+                  </span>
+                  <span
+                    class="text-base-content/60 shrink-0 text-xs"
+                    data-role="contact-preview-status"
+                  >
+                    {contactRequestStatusLabel(request.status)} ·
+                    {formatContactRequestDate(request.updated)}
+                  </span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </SectionCard>
 
       <!-- === MATÉRIEL | DOCUMENTS === -->

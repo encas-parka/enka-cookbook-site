@@ -321,6 +321,16 @@ describe("Routes — chaque route auth-requise porte son guard", () => {
     expect(eventPaths).toEqual(["/event/:id"]);
   });
 
+  it("la boîte de réception de contact est déclarée sous /dashboard avec authGuard", () => {
+    const dashboard = routes["/dashboard"] as
+      { hooks?: unknown; [key: string]: unknown } | undefined;
+    expect(dashboard?.hooks).toBe(authGuard);
+    expect(dashboard?.["/teams/:teamId/contact"]).toBeTypeOf("function");
+    expect(dashboard?.["/teams/:teamId/contact/:requestId"]).toBeTypeOf(
+      "function",
+    );
+  });
+
   it("aucun hooks attaché à une fonction composant (pattern silencieusement mort)", () => {
     const dead: string[] = [];
     const walk = (node: unknown, path: string) => {

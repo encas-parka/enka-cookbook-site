@@ -72,6 +72,11 @@ export const routes: Routes = {
     "/": () => import("$lib/routes/DashboardPage.svelte"),
     "/user": () => import("$lib/routes/UserPage.svelte"),
     "/teams": () => import("$lib/routes/TeamsManagement.svelte"),
+    // Boîte de réception des demandes de contact (membres de l'équipe).
+    "/teams/:teamId/contact": () =>
+      import("$lib/routes/ContactRequestsRoute.svelte"),
+    "/teams/:teamId/contact/:requestId": () =>
+      import("$lib/routes/ContactRequestDetailRoute.svelte"),
     "/eventCreate": () => import("$lib/routes/EventCreatePage.svelte"),
     "/eventCreate/:teamId": () => import("$lib/routes/EventCreatePage.svelte"),
     "/materiel": () => import("$lib/routes/MaterielPage.svelte"),

@@ -203,10 +203,100 @@ function escapeHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+/**
+ * Construit le sujet et le HTML de la notification d'une nouvelle demande de
+ * contact recue sur une page publique d'equipe (envoyee aux destinataires de
+ * l'equipe). Toutes les donnees du visiteur sont echappees ; le lien mene a
+ * l'espace de reponse du tableau de bord.
+ *
+ * `options.baseUrl` est requis (sans slash final) : l'appelant verifie la
+ * configuration publique avant d'appeler (echec ferme cote route).
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.senderName
+ * @param {string} options.senderEmail
+ * @param {string} options.message
+ * @param {string} options.teamId
+ * @param {string} options.requestId
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string }}
+ */
+function buildContactRequestEmail(options) {
+  var opts = options || {};
+  var baseUrl = String(opts.baseUrl || "").replace(/\/+$/, "");
+  if (!baseUrl) {
+    throw new Error("buildContactRequestEmail: options.baseUrl est requis");
+  }
+  var teamName = String(opts.teamName || "").trim();
+  var senderName = String(opts.senderName || "").trim();
+  var senderEmail = String(opts.senderEmail || "").trim();
+  var message = String(opts.message || "").trim();
+  var teamId = String(opts.teamId || "");
+  var requestId = String(opts.requestId || "");
+
+  var requestUrl =
+    baseUrl +
+    "/dashboard/teams/" +
+    encodeURIComponent(teamId) +
+    "/contact/" +
+    encodeURIComponent(requestId);
+  var subjectTeamName = teamName.replace(/[\r\n]+/g, " ").trim();
+  var subject = subjectTeamName
+    ? "Nouvelle demande de contact — " + subjectTeamName
+    : "Nouvelle demande de contact";
+
+  var messageHtml = escapeHtml(message).replace(/\n/g, "<br>");
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+
+  var html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
+    '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">Nouvelle demande de contact</h1>' +
+    teamLine +
+    '<p style="color:#555;font-size:15px;margin:0 0 8px;">' +
+    "De : <strong>" +
+    escapeHtml(senderName) +
+    "</strong> (" +
+    escapeHtml(senderEmail) +
+    ")" +
+    "</p>" +
+    '<div style="background-color:#f8f2eb;border-left:4px solid #b81742;padding:12px 16px;margin:16px 0;">' +
+    '<p style="color:#1f1a17;font-size:15px;margin:0;">' +
+    messageHtml +
+    "</p>" +
+    "</div>" +
+    '<div style="margin:32px 0;">' +
+    '<a href="' +
+    requestUrl +
+    '" style="background-color:#8e123b;color:white;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:16px;">' +
+    "Voir la demande" +
+    "</a>" +
+    "</div>" +
+    '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+    "Vous pouvez répondre depuis le tableau de bord : le visiteur recevra votre réponse par email." +
+    "</p>" +
+    '<p style="color:#a0aec0;font-size:13px;margin-top:32px;">' +
+    "Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br/>" +
+    '<a href="' +
+    requestUrl +
+    '" style="color:#4299e1;">' +
+    requestUrl +
+    "</a>" +
+    "</p>" +
+    "</div>";
+
+  return { subject: subject, html: html };
+}
+
 // CommonJS export
 module.exports = {
   getBaseUrl: getBaseUrl,
   buildInvitationEmail: buildInvitationEmail,
   buildTeamInvitationEmail: buildTeamInvitationEmail,
+  buildContactRequestEmail: buildContactRequestEmail,
   escapeHtml: escapeHtml,
 };

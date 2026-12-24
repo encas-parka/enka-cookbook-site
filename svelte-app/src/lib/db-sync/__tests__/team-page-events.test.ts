@@ -131,7 +131,10 @@ describe("isPublishedEvent — predicat public", () => {
   it("jour meme visible, veille absente", () => {
     expect(events.isPublishedEvent(event(), nowNoonParis)).toBe(true);
     expect(
-      events.isPublishedEvent(event({ publicDateStart: "2026-03-11" }), nowNoonParis),
+      events.isPublishedEvent(
+        event({ publicDateStart: "2026-03-11" }),
+        nowNoonParis,
+      ),
     ).toBe(false);
   });
 
@@ -166,12 +169,27 @@ describe("isPublishedEvent — predicat public", () => {
   });
 
   it("refuse hors statut confirme, hors opt-in ou sans date publique de debut", () => {
-    expect(events.isPublishedEvent(event({ status: "proposition" }), nowNoonParis)).toBe(false);
-    expect(events.isPublishedEvent(event({ status: "canceled" }), nowNoonParis)).toBe(false);
-    expect(events.isPublishedEvent(event({ status: "archive" }), nowNoonParis)).toBe(false);
-    expect(events.isPublishedEvent(event({ listedPublicly: false }), nowNoonParis)).toBe(false);
-    expect(events.isPublishedEvent(event({ listedPublicly: undefined }), nowNoonParis)).toBe(false);
-    expect(events.isPublishedEvent(event({ publicDateStart: "" }), nowNoonParis)).toBe(false);
+    expect(
+      events.isPublishedEvent(event({ status: "proposition" }), nowNoonParis),
+    ).toBe(false);
+    expect(
+      events.isPublishedEvent(event({ status: "canceled" }), nowNoonParis),
+    ).toBe(false);
+    expect(
+      events.isPublishedEvent(event({ status: "archive" }), nowNoonParis),
+    ).toBe(false);
+    expect(
+      events.isPublishedEvent(event({ listedPublicly: false }), nowNoonParis),
+    ).toBe(false);
+    expect(
+      events.isPublishedEvent(
+        event({ listedPublicly: undefined }),
+        nowNoonParis,
+      ),
+    ).toBe(false);
+    expect(
+      events.isPublishedEvent(event({ publicDateStart: "" }), nowNoonParis),
+    ).toBe(false);
   });
 
   it("borne minuit UTC vs Europe/Paris", () => {
@@ -179,10 +197,16 @@ describe("isPublishedEvent — predicat public", () => {
     const beforeParisMidnight = new Date("2026-03-11T22:30:00Z");
     const afterParisMidnight = new Date("2026-03-11T23:00:00Z");
     expect(
-      events.isPublishedEvent(event({ publicDateStart: "2026-03-11" }), beforeParisMidnight),
+      events.isPublishedEvent(
+        event({ publicDateStart: "2026-03-11" }),
+        beforeParisMidnight,
+      ),
     ).toBe(true);
     expect(
-      events.isPublishedEvent(event({ publicDateStart: "2026-03-11" }), afterParisMidnight),
+      events.isPublishedEvent(
+        event({ publicDateStart: "2026-03-11" }),
+        afterParisMidnight,
+      ),
     ).toBe(false);
     // En ete (UTC+2), la bascule tombe a 22:00 UTC.
     expect(

@@ -217,9 +217,12 @@ function compareEvents(a, b) {
 function buildPublicEventCard(event, now) {
   var source = event || {};
   return {
-    name: String(source.name === undefined || source.name === null ? "" : source.name).trim(),
+    name: String(
+      source.name === undefined || source.name === null ? "" : source.name,
+    ).trim(),
     description: String(
-      source.publicDescription === undefined || source.publicDescription === null
+      source.publicDescription === undefined ||
+        source.publicDescription === null
         ? ""
         : source.publicDescription,
     ).trim(),

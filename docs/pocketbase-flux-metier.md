@@ -806,7 +806,8 @@ existantes backfillés depuis `teams.name`/`teams.city` (champ vide seulement,
 équipe lisible), puis `teams.city` retirée. Perte assumée au cutover : la ville
 Appwrite des équipes n'est pas reportée (`2-transform-data.ts` ne produit plus
 de `city`) ; un brouillon de page reste sans nom/ville tant que l'équipe ne les
-saisit pas, et la publication exige un `region` connue et un `name` non vide.
+saisit pas, et la publication exige un `name` non vide (la `region` reste
+facultative, utilisée par le filtre de l'annuaire).
 
 - `/cantines` : annuaire des pages publiées (nom, ville, département, région,
   résumé, lien vers la page), indexable. Filtre `GET ?region=<slug>` sans
@@ -817,15 +818,19 @@ saisit pas, et la publication exige un `region` connue et un `name` non vide.
   absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et
   `addressRegion`, meta = ville · département · région, sections « À propos »,
   « Annonces » (juste après, si `annonces` non vide), « Nos prochaines
-  cantines », « Nous contacter » si `contactFormEnabled`) ; slug inconnu, non
+  cantines » (conditionnelle au toggle `team_pages.publicEventsEnabled`,
+  défaut vrai ; absente quand faux, phrase « Aucun événement confirmé à venir
+  pour le moment. » quand vrai sans événement), « Nous contacter » si
+  `contactFormEnabled`) ; slug inconnu, non
   publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`) → 404 HTML
   `no-store` + `noindex`. Jamais `contactEmail`, membres, owners, brouillons ni
   événements non publiés. Un département ou une ville/annonces vide n'affiche
   rien (aucun repli sur `teams`).
 - `/sitemap.xml` : URLs absolues échappées, `<lastmod>` = max réel des données
   visibles (page = max `team_pages.updated`, `teams.updated`, `events.updated`
-  des événements publiés visibles de la page ; `/cantines` = max des pages
-  publiées, omis sans donnée ; omis quand aucune donnée).
+  des événements publiés visibles de la page quand `publicEventsEnabled` est
+  vrai ; `/cantines` = max des pages publiées, omis sans donnée ; omis quand
+  aucune donnée).
 - **Échec fermé** : `ENKA_BASE_URL` (origine canonique de la SPA, sans slash
   final) ou `ENKA_PUBLIC_CONTACT_EMAIL` absente/invalide → 500 + log serveur
   sur les pages HTML publiques et l'aperçu (le sitemap ne dépend que de
@@ -965,11 +970,17 @@ saisit pas, et la publication exige un `region` connue et un `name` non vide.
 - La page n'affiche que le **nom** + `publicDescription` + **dates publiques**
   formatées (journées locales Paris) + `publicLocation` ; un champ public vide
   n'affiche rien (aucun repli sur l'interne) ; jamais de lien `/event/:id`.
-  Bloc « Nos prochaines cantines » (ou phrase « Aucun événement confirmé à
-  venir pour le moment ») ; un événement multi-équipes apparaît sur chaque page
+  Bloc « Nos prochaines cantines » conditionné au toggle
+  `team_pages.publicEventsEnabled` (défaut vrai, backfill vrai sur les pages
+  existantes ; faux = section entièrement absente et événements non chargés) :
+  quand le toggle est vrai, il rend les cartes ou, sans événement, la phrase
+  « Aucun événement confirmé à venir pour le moment » ; un événement
+  multi-équipes apparaît sur chaque page
   d'équipe publiée rattachée et reste sur les autres si une équipe est
   dépubliée ; sans aucune page publiée il n'apparaît nulle part. Le `<lastmod>`
-  de la page inclut `events.updated` des événements publiés visibles.
+  de la page inclut `events.updated` des événements publiés visibles seulement
+  quand `publicEventsEnabled` est vrai. Le prédicat par événement reste
+  inchangé (ADR 0028, amendement 24-12-2026).
 - Droit d'écriture inchangé : le gate produit d'édition (`canUserEditEvent` :
   créateur + participants confirmés, `EventsStore.svelte.ts`) gouverne la
   modale d'édition et l'opt-in `listedPublicly` ; `events.updateRule`

@@ -269,33 +269,62 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   réservée aux responsables de l'équipe. », une équipe inconnue « Équipe
   introuvable. » ; aucune lecture n'est déclenchée sans droit. Structure :
   `PageContent width="reading"`, `PageBack` → `/dashboard`, `PageHeader`
-  « Page publique » avec le nom de l'équipe en `meta` et le badge d'état
-  (`Publiée` / `Brouillon`), formulaire puis blocs publication / lien public.
-  Champs `TeamPublicPageFields.svelte`, regroupés et légendés : **Identité
-  publique** (`name` ≤ 50, sous-label nom affiché sur la page et dans
-  l'annuaire, requis pour publier), **Localisation** (`city` ≤ 50,
-  `department` ≤ 60 texte libre aidé par une auto-complétion sur les 101
-  départements français — `data/departements.ts` (code + libellé) consommé
-  par `AutocompleteInput` (`clearOnSelect` faux), valeur enregistrée =
-  libellé ; région — 18 régions, requise pour publier), **Présentation**
-  (résumé ≤ 350, présentation ≤ 2000, annonces multi-ligne ≤ 1200 avec
-  compteur), **Contact** (interrupteur « Afficher le formulaire de contact »
-  coché par défaut ; `contactEmail` requis pour publier seulement quand le
-  formulaire est activé), **Adresse de la page** (slug généré serveur en
-  lecture seule). Bornes et `TeamPageInput` dans `pb-team-pages.ts`
+  « Page publique » avec le nom de l'équipe en `meta`, le badge d'état
+  (`Publiée` / `Brouillon`) et deux actions L3 (boutons `btn` pleine taille) :
+  « Voir la page publique » (`btn btn-outline`, nouvel onglet, seulement si
+  `page.published`) et « Voir les autres cantines » (`btn btn-ghost`,
+  `/cantines`, nouvel onglet, toujours visible) ; sous le header, un paragraphe
+  explicatif permanent en langage non technique rappelle que la page est la
+  vitrine publique de la cantine, distincte de la description interne réservée
+  à l'équipe. Puis formulaire et blocs publication / lien public.
+  Champs `TeamPublicPageFields.svelte`, sections `h3` en
+  `text-lg font-semibold` : **Identité publique** (`name` ≤ 50, préfillé
+  depuis `teams.name` tronqué à 50 sur une page encore absente, sous-label nom
+  affiché sur la page et dans l'annuaire, requis pour publier),
+  **Localisation** (ordre région → département → ville : `region` 18 régions
+  en pleine largeur, **facultative** et sans `required`/`aria-required`,
+  sous-label « Facultatif : renseignez-la pour que votre page apparaisse dans
+  le filtre par région de l'annuaire. » ; grille 2 colonnes `department` ≤ 60
+  texte libre aidé par une auto-complétion sur les 101 départements français —
+  `data/departements.ts` (code + libellé) consommé par `AutocompleteInput`
+  (`clearOnSelect` faux), valeur enregistrée = libellé — puis `city` ≤ 50),
+  **Présentation** (légende résumé « Votre cantine, en quelques mots »,
+  `summary` ≤ 250 — `TEAM_PAGE_SUMMARY_MAX` — avec sous-label « Apparaît en
+  tête de votre page, sur votre carte dans l'annuaire des cantines et dans la
+  description de la page. » et compteur ; `body` ≤ 2000, sous-label « Apparaît
+  dans la section « À propos » de votre page, sous le résumé. » ; `annonces`
+  multi-ligne ≤ 1200, sous-label « Apparaît dans une section « Annonces » de
+  votre page, juste après la présentation. », compteurs), **Événements**
+  (toggle `toggle-primary` « Afficher les prochaines cantines » lié à
+  `publicEventsEnabled`, défaut vrai ; sous-label renvoyant à la section
+  « Pages publiques » de l'édition d'événement et précisant que seuls les
+  événements confirmés et publiés apparaissent), **Contact** (interrupteur
+  « Afficher le formulaire de contact » coché par défaut ; `contactEmail`
+  requis pour publier seulement quand le formulaire est activé), **Adresse de
+  la page** (slug généré serveur en lecture seule). Le bloc « Lien public »
+  (titre `text-base font-semibold`) garde « Copier le lien public » et
+  « Aperçu ». Bornes et `TeamPageInput` dans `pb-team-pages.ts`
   (`TEAM_PAGE_NAME_MAX`, `TEAM_PAGE_CITY_MAX`, `TEAM_PAGE_DEPARTMENT_MAX`,
-  `TEAM_PAGE_ANNONCES_MAX`, …). `pageValid` (nom non vide, région connue,
-  email valide si formulaire activé) gouverne l'enregistrement et la bascule ;
-  `Enregistrer` vit dans les actions navbar (« Page publique », désactivé si
-  propre/invalide/en cours) ; `UnsavedChangesGuard` protège le dirty.
-  Publication (record `team_pages` créé au premier enregistrement, brouillon,
-  slug serveur, états chargement / erreur + relance / absence « Pas encore de
-  page publique ») : `ConfirmModal` warning, bascule désactivée avec raison
-  affichée si dirty (« Enregistrez vos modifications avant de publier »),
-  région, nom public ou email de contact manquant/invalide ; le serveur reste
-  autoritaire (mêmes règles à la publication). Lien public construit depuis
-  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`,
-  ouverture dans un nouvel onglet seulement si publiée). **Aperçu**
+  `TEAM_PAGE_ANNONCES_MAX`, `TEAM_PAGE_SUMMARY_MAX`, …).
+  `Enregistrer` vit dans les actions navbar (« Page publique ») et s'active
+  **dès que le formulaire est sale** (`!dirty || saving || publishBusy ||
+  !loaded`) ; au clic, une **validation locale ordonnée** (nom public vide,
+  puis email invalide si formulaire actif ; région non validée) bloque
+  l'écriture en cas d'échec : `fieldError` passe `aria-invalid` et un message
+  `role="alert"` sur le champ fautif, toast `toastService.error`, focus et
+  défilement du champ, aucune écriture ; l'erreur disparaît dès que la saisie
+  change (dérivée de la signature). Les échecs serveur/réseau passent toujours
+  par `reportActionError`. `UnsavedChangesGuard` protège le dirty.
+  `pageValid` (nom non vide, email valide si formulaire activé) gouverne la
+  bascule de publication, pas l'enregistrement du brouillon. Publication
+  (record `team_pages` créé au premier enregistrement, brouillon, slug
+  serveur, états chargement / erreur + relance / absence « Pas encore de page
+  publique ») : `ConfirmModal` warning, bascule désactivée avec raison
+  affichée si dirty (« Enregistrez vos modifications avant de publier »), nom
+  public ou email de contact manquant/invalide ; la région n'est plus un motif
+  de blocage ; le serveur reste autoritaire (mêmes règles à la publication).
+  Lien public construit depuis
+  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`). **Aperçu**
   (`TeamPagePreviewModal.svelte`) : état enregistré uniquement,
   `fetchTeamPagePreview(slug)` (`pb-team-pages.ts`) — `fetch` brut
   authentifié (`pb.baseURL`, `Authorization: <jeton brut>`, le SDK ne sait pas

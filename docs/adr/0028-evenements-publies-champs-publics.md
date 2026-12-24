@@ -111,3 +111,18 @@ sont dispersées en France et le besoin est local à chaque page ; l'expérience
   suit sans autre changement.
 - **Brouillon séparé du publié pour les événements** : les champs publics
   actuels ne portent pas de cycle brouillon/public en deux états.
+
+## Amendement 24-12-2026
+
+Le bloc « Nos prochaines cantines » devient conditionnel au toggle
+`team_pages.publicEventsEnabled` (bool, défaut effectif vrai : posé à vrai par
+le hook de création sauf envoi explicite de faux, backfill à vrai sur les pages
+existantes par la migration `1797800600_team_pages_summary_events_toggle.js`).
+Toggle faux : la section est absente de la page publique, aucun événement n'est
+chargé pour elle et `events.updated` n'entre plus dans le `<lastmod>` du
+sitemap. Toggle vrai sans événement : la section reste rendue avec la phrase
+« Aucun événement confirmé à venir pour le moment. ». Le prédicat public par
+événement (`isPublishedEvent` : statut confirmé, `listedPublicly`, date de début
+publique et fin effective ≥ jour courant Europe/Paris) et les champs publics
+distincts restent inchangés ; le toggle ne filtre aucun événement, il masque le
+bloc entier.

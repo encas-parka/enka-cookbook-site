@@ -19,7 +19,12 @@
  *   - `GET /cantines/{slug}/contact` : 405 `no-store` si page publiee avec
  *     formulaire, 404 HTML sinon ;
  *   - `GET /cantines/{slug}/merci` : 200 HTML confirmation (`no-store`,
- *     `X-Robots-Tag: noindex`) si page publiee avec formulaire, 404 sinon.
+ *     `X-Robots-Tag: noindex`) si page publiee avec formulaire, 404 sinon ;
+ *   - `POST /api/enka/contact-reply` : reponse d'un membre de l'equipe a une
+ *     demande (session requise, 403 hors membres) — email au visiteur puis,
+ *     dans la meme transaction, entree `{ at, byName, body, emailOk }`
+ *     appendue a `replies` et statut `answered` ; echec SMTP -> transaction
+ *     avortee, aucune ecriture.
  *
  * Cron `purge_team_contact_requests` (quotidien 03:30) : suppression par lots
  * des demandes dont `updated` a plus de 12 mois (365 jours) — `updated` est
@@ -406,6 +411,173 @@ routerAdd("GET", "/cantines/{slug}/merci", function (e) {
   applyHeaders("no-store", true);
   return e.html(200, html);
 });
+
+// =============================================================================
+// Route de reponse : POST /api/enka/contact-reply
+// =============================================================================
+routerAdd(
+  "POST",
+  "/api/enka/contact-reply",
+  function (e) {
+    var mailer = require(__hooks + "/lib/mailer.js");
+    var templates = require(__hooks + "/lib/email-templates.js");
+    var jsonField = require(__hooks + "/lib/json-field.js");
+    var contactLib = require(__hooks + "/lib/team-contact.js");
+
+    if (!e.auth || !e.auth.id) {
+      throw new UnauthorizedError("Authentification requise");
+    }
+    var userId = e.auth.id;
+    var responderName = e.auth.getString("name") || "";
+
+    var body = e.requestInfo().body || {};
+    var requestId =
+      typeof body.requestId === "string" ? body.requestId.trim() : "";
+    if (!requestId) {
+      throw new BadRequestError("Demande de contact introuvable.");
+    }
+    var replyBody = typeof body.body === "string" ? body.body : "";
+    replyBody = replyBody.replace(/\r\n?/g, "\n").trim();
+    if (!replyBody) {
+      throw new BadRequestError("La réponse ne peut pas être vide.");
+    }
+    if (replyBody.length > 2000) {
+      throw new BadRequestError(
+        "La réponse ne doit pas dépasser 2000 caractères.",
+      );
+    }
+
+    var app = e.app || $app;
+
+    // Demande et equipe lues hors transaction pour les gardes d'acces : un
+    // non-membre recoit 403 avant toute ecriture, identifiant inconnu 404.
+    var contactRequest;
+    try {
+      contactRequest = app.findRecordById("team_contact_requests", requestId);
+    } catch (err) {
+      throw new NotFoundError("Demande de contact introuvable.");
+    }
+
+    var teamId = contactRequest.getString("team") || "";
+    var team;
+    try {
+      team = app.findRecordById("teams", teamId);
+    } catch (err) {
+      throw new NotFoundError("Équipe introuvable.");
+    }
+
+    var members = team.getStringSlice("members") || [];
+    var isMember = false;
+    for (var m = 0; m < members.length; m++) {
+      if (members[m] === userId) {
+        isMember = true;
+        break;
+      }
+    }
+    if (!isMember) {
+      throw new ForbiddenError(
+        "Vous ne faites pas partie de l'équipe destinataire.",
+      );
+    }
+
+    var page = null;
+    try {
+      page = app.findFirstRecordByFilter("team_pages", "team = {:team}", {
+        team: teamId,
+      });
+    } catch (err) {
+      page = null;
+    }
+    if (!page) {
+      throw new BadRequestError(
+        "Aucune page publique n'est configurée pour cette équipe.",
+      );
+    }
+    var contactEmail = String(page.getString("contactEmail") || "").trim();
+    if (!contactEmail || !contactLib.isValidEmail(contactEmail)) {
+      throw new BadRequestError(
+        "Aucune adresse de contact valide n'est configurée pour cette équipe.",
+      );
+    }
+
+    var senderEmail = String(
+      contactRequest.getString("senderEmail") || "",
+    ).trim();
+    if (!senderEmail) {
+      throw new BadRequestError(
+        "Le visiteur n'a pas d'adresse email de réponse.",
+      );
+    }
+
+    var teamName = team.getString("name") || "";
+    var nowIso = new Date().toISOString();
+    var dryRun = $os.getenv("ENKA_CONTACT_MAIL_DRY_RUN") === "1";
+
+    app.runInTransaction(function (txApp) {
+      var fresh;
+      try {
+        fresh = txApp.findRecordById("team_contact_requests", requestId);
+      } catch (err) {
+        throw new NotFoundError("Demande de contact introuvable.");
+      }
+
+      var built = templates.buildContactReplyEmail({
+        teamName: teamName,
+        senderName: fresh.getString("senderName") || "",
+        body: replyBody,
+        contactEmail: contactEmail,
+        includeContactEmail: false,
+      });
+
+      if (dryRun) {
+        console.log(
+          "[contact][dry-run] réponse demande=" +
+            requestId +
+            " destinataire=" +
+            senderEmail +
+            " sujet=" +
+            built.subject,
+        );
+      } else {
+        var sendResult;
+        try {
+          sendResult = mailer.sendEmail({
+            to: senderEmail,
+            subject: built.subject,
+            html: built.html,
+            replyTo: contactEmail,
+            senderName: "contact-reply",
+          });
+        } catch (err) {
+          console.log("[team-contact] réponse: envoi échoué: " + err);
+          throw new InternalServerError("L'envoi de la réponse a échoué.");
+        }
+        if (!sendResult || !sendResult.ok) {
+          console.log(
+            "[team-contact] réponse: envoi échoué: " +
+              (sendResult && sendResult.error ? sendResult.error : "inconnu"),
+          );
+          throw new InternalServerError("L'envoi de la réponse a échoué.");
+        }
+      }
+
+      var previousReplies = jsonField.readJsonArrayField(fresh, "replies");
+      previousReplies.push({
+        at: nowIso,
+        byName: responderName,
+        body: replyBody,
+        emailOk: true,
+      });
+      fresh.set("replies", JSON.stringify(previousReplies));
+      fresh.set("status", "answered");
+      txApp.save(fresh);
+    });
+
+    return e.json(200, { ok: true });
+  },
+  $apis.requireAuth(),
+  $apis.bodyLimit(16 * 1024),
+);
 
 cronAdd("purge_team_contact_requests", "30 3 * * *", function () {
   var contactLib = require(__hooks + "/lib/team-contact.js");

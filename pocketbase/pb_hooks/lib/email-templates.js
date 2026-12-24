@@ -292,11 +292,85 @@ function buildContactRequestEmail(options) {
   return { subject: subject, html: html };
 }
 
+/**
+ * Construit le sujet et le HTML de la reponse d'une equipe a une demande de
+ * contact (envoyee au visiteur). Toutes les donnees sont echappees ; le
+ * sujet reprend « Re : votre demande à {teamName} ».
+ *
+ * `options.includeContactEmail` ajoute l'adresse de l'equipe dans le corps
+ * (repli quand l'en-tete Reply-To n'est pas transmis par le relais SMTP) ;
+ * par defaut l'adresse vit dans l'en-tete Reply-To seulement.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.senderName
+ * @param {string} options.body
+ * @param {string} [options.contactEmail]
+ * @param {boolean} [options.includeContactEmail]
+ * @returns {{ subject: string, html: string }}
+ */
+function buildContactReplyEmail(options) {
+  var opts = options || {};
+  var teamName = String(opts.teamName || "").trim();
+  var senderName = String(opts.senderName || "").trim();
+  var body = String(opts.body || "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  var contactEmail = String(opts.contactEmail || "").trim();
+  var includeContactEmail = opts.includeContactEmail === true;
+
+  var subjectTeamName = teamName.replace(/[\r\n]+/g, " ").trim();
+  var subject = subjectTeamName
+    ? "Re : votre demande à " + subjectTeamName
+    : "Re : votre demande";
+
+  var bodyHtml = escapeHtml(body).replace(/\n/g, "<br>");
+  var greeting = senderName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Bonjour ' +
+      escapeHtml(senderName) +
+      ",</p>"
+    : "";
+  var teamHeading = teamName
+    ? "Réponse de l'équipe " + escapeHtml(teamName)
+    : "Réponse de l'équipe";
+  var contactLine =
+    includeContactEmail && contactEmail
+      ? '<p style="color:#555;font-size:15px;margin:16px 0;">Pour répondre directement à l&#39;équipe : ' +
+        '<a href="mailto:' +
+        escapeHtml(contactEmail) +
+        '">' +
+        escapeHtml(contactEmail) +
+        "</a></p>"
+      : "";
+
+  var html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
+    '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">' +
+    teamHeading +
+    "</h1>" +
+    greeting +
+    '<div style="background-color:#f8f2eb;border-left:4px solid #b81742;padding:12px 16px;margin:16px 0;">' +
+    '<p style="color:#1f1a17;font-size:15px;margin:0;">' +
+    bodyHtml +
+    "</p>" +
+    "</div>" +
+    contactLine +
+    '<p style="color:#a0aec0;font-size:13px;margin-top:32px;">' +
+    "Vous recevez cette réponse car vous avez envoyé une demande de contact" +
+    (teamName ? " à l'équipe " + escapeHtml(teamName) : "") +
+    " depuis sa page publique." +
+    "</p>" +
+    "</div>";
+
+  return { subject: subject, html: html };
+}
+
 // CommonJS export
 module.exports = {
   getBaseUrl: getBaseUrl,
   buildInvitationEmail: buildInvitationEmail,
   buildTeamInvitationEmail: buildTeamInvitationEmail,
   buildContactRequestEmail: buildContactRequestEmail,
+  buildContactReplyEmail: buildContactReplyEmail,
   escapeHtml: escapeHtml,
 };

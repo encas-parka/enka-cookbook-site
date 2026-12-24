@@ -50,14 +50,26 @@ function getSenderAddress() {
  * @param {string} opts.html - Corps HTML de l'email
  * @param {string} [opts.from] - Adresse d'expédition (défaut: config PB)
  * @param {string} [opts.senderName] - Nom pour le logging
+ * @param {string} [opts.replyTo] - Adresse de réponse (en-tête Reply-To) ;
+ *   validée strictement (email sans CR/LF ni caractère de contrôle). Vide ou
+ *   absente : aucun en-tête posé.
  * @returns {{ ok: boolean, error?: string }}
  */
+function isValidReplyToAddress(value) {
+  if (typeof value !== "string") return false;
+  if (/[\r\n\u0000-\u001f\u007f]/.test(value)) return false;
+  var email = value.trim();
+  if (!email || email.length > 254) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
 function sendEmail(opts) {
   var to = opts.to || "";
   var bcc = opts.bcc || [];
   var subject = opts.subject || "";
   var html = opts.html || "";
   var senderName = opts.senderName || "send-emails";
+  var replyTo = typeof opts.replyTo === "string" ? opts.replyTo.trim() : "";
 
   if (!to && bcc.length === 0) {
     return { ok: false, error: "Adresse destinataire manquante" };
@@ -65,6 +77,10 @@ function sendEmail(opts) {
 
   if (!subject) {
     return { ok: false, error: "Sujet manquant" };
+  }
+
+  if (replyTo && !isValidReplyToAddress(replyTo)) {
+    return { ok: false, error: "Adresse Reply-To invalide" };
   }
 
   var from = opts.from || getSenderAddress();
@@ -76,13 +92,17 @@ function sendEmail(opts) {
     var bccAddresses = bcc.map(function (address) {
       return { address: address };
     });
-    var message = new MailerMessage({
+    var messageData = {
       from: { address: from },
       to: [{ address: toAddress }],
       bcc: bccAddresses,
       subject: subject,
       html: html,
-    });
+    };
+    if (replyTo) {
+      messageData.headers = { "Reply-To": replyTo };
+    }
+    var message = new MailerMessage(messageData);
 
     $app.newMailClient().send(message);
 
@@ -114,7 +134,7 @@ function sendEmail(opts) {
  * en copie cachée. Un échec d'expédition marque tout son groupe ; les
  * résultats restent donnés par destinataire.
  *
- * @param {Array<{ to: string, subject: string, html: string }>} emails
+ * @param {Array<{ to: string, subject: string, html: string, replyTo?: string }>} emails
  * @param {string} [senderName] - Nom pour le logging
  * @returns {Array<{ to: string, ok: boolean, error?: string }>}
  */
@@ -123,17 +143,20 @@ function sendBatch(emails, senderName) {
   var okCount = 0;
   var failCount = 0;
 
-  // Regroupe par contenu : les emails d'un même événement partagent sujet
-  // et html (contenu relu côté serveur) → une seule expédition par groupe.
+  // Regroupe par contenu : les emails d'un même événement partagent sujet,
+  // html et replyTo (contenu relu côté serveur) → une seule expédition par
+  // groupe ; un destinataire avec un autre Reply-To ne partage pas le lot.
   var groups = [];
   var byContent = {};
   for (var i = 0; i < emails.length; i++) {
     var opts = emails[i];
-    var key = opts.subject + "\u0000" + opts.html;
+    var replyTo = typeof opts.replyTo === "string" ? opts.replyTo.trim() : "";
+    var key = opts.subject + "\u0000" + opts.html + "\u0000" + replyTo;
     if (!byContent[key]) {
       byContent[key] = {
         subject: opts.subject,
         html: opts.html,
+        replyTo: replyTo,
         recipients: [],
       };
       groups.push(byContent[key]);
@@ -147,6 +170,7 @@ function sendBatch(emails, senderName) {
       bcc: group.recipients,
       subject: group.subject,
       html: group.html,
+      replyTo: group.replyTo,
       senderName: senderName || "send-batch",
     });
 

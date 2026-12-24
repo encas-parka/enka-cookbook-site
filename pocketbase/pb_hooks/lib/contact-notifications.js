@@ -6,9 +6,10 @@
  * `app`, `mailer`, `templates`, `baseUrl`, `dryRun` et un `log`. Toutes les
  * erreurs sont absorbees (best-effort : jamais bloquant pour le visiteur).
  *
- * Destinataires (T3) : les owners de l'equipe, toujours. La resolution des
- * identifiants vit dans `collectRecipientUserIds` — un seul point d'extension
- * pour les membres opt-in (`users.notifyContactRequests`). Les emails sont
+ * Destinataires : les owners de l'equipe (toujours, sans preference) union
+ * les membres de l'equipe ayant active `users.notifyContactRequests`. Une
+ * personne est dedoublonnee (owner ET opt-in -> un seul email). La resolution
+ * des identifiants vit dans `collectRecipientUserIds` ; les emails sont
  * resolus cote serveur (`users.emailVisibility = false`) et dedoublonnes par
  * personne (id puis email, insensible a la casse).
  *
@@ -74,17 +75,67 @@ function readStringSlice(record, name) {
   return [String(value)];
 }
 
+function readBool(record, name) {
+  if (!record) return false;
+  var value;
+  if (typeof record.getBool === "function") {
+    try {
+      return record.getBool(name) === true;
+    } catch (err) {
+      return false;
+    }
+  }
+  if (typeof record.get === "function") {
+    try {
+      value = record.get(name);
+    } catch (err) {
+      value = undefined;
+    }
+  } else {
+    value = record[name];
+  }
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
 /**
  * Identifiants utilisateurs cibles de la notification, ordre conserve.
  *
- * T3 : les owners de l'equipe. L'extension aux membres de l'equipe ayant
- * active `users.notifyContactRequests` s'ajoute ici.
+ * Owners de l'equipe (toujours, sans preference) puis membres de l'equipe
+ * dont `users.notifyContactRequests === true` ; une personne dedoublonnee.
+ * `app` est requis pour lire la preference des membres (absent : owners seuls).
  *
- * @param {Object} team record PocketBase `teams` (ou objet simple `owners`)
+ * @param {Object} team record PocketBase `teams` (ou objet simple `owners`, `members`)
+ * @param {Object} [app] app PocketBase pour resoudre les utilisateurs
  * @returns {Array<string>}
  */
-function collectRecipientUserIds(team) {
-  return readStringSlice(team, "owners");
+function collectRecipientUserIds(team, app) {
+  var ids = [];
+  var seen = {};
+  var owners = readStringSlice(team, "owners");
+  for (var i = 0; i < owners.length; i++) {
+    var ownerId = String(owners[i] || "");
+    if (!ownerId || seen[ownerId]) continue;
+    seen[ownerId] = true;
+    ids.push(ownerId);
+  }
+
+  if (!app) return ids;
+  var members = readStringSlice(team, "members");
+  for (var m = 0; m < members.length; m++) {
+    var memberId = String(members[m] || "");
+    if (!memberId || seen[memberId]) continue;
+    var user = null;
+    try {
+      user = app.findRecordById("users", memberId);
+    } catch (err) {
+      user = null;
+    }
+    if (!user) continue;
+    if (!readBool(user, "notifyContactRequests")) continue;
+    seen[memberId] = true;
+    ids.push(memberId);
+  }
+  return ids;
 }
 
 /**
@@ -96,13 +147,13 @@ function collectRecipientUserIds(team) {
 function collectRecipientEmails(options) {
   var opts = options || {};
   var app = opts.app;
-  var ownerIds = collectRecipientUserIds(opts.team);
+  var recipientIds = collectRecipientUserIds(opts.team, app);
   var seenIds = {};
   var seenEmails = {};
   var recipients = [];
 
-  for (var i = 0; i < ownerIds.length; i++) {
-    var userId = String(ownerIds[i] || "");
+  for (var i = 0; i < recipientIds.length; i++) {
+    var userId = String(recipientIds[i] || "");
     if (!userId || seenIds[userId]) continue;
     seenIds[userId] = true;
 

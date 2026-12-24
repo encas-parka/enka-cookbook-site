@@ -46,6 +46,7 @@ interface FakeRecord {
   id: string;
   getString: (name: string) => string;
   getStringSlice: (name: string) => string[];
+  getBool: (name: string) => boolean;
 }
 
 function fakeRecord(data: Record<string, unknown>): FakeRecord {
@@ -58,6 +59,9 @@ function fakeRecord(data: Record<string, unknown>): FakeRecord {
     getStringSlice(name: string) {
       const value = data[name];
       return Array.isArray(value) ? value.map(String) : [];
+    },
+    getBool(name: string) {
+      return data[name] === true;
     },
   };
 }
@@ -93,6 +97,56 @@ function fixtures() {
 }
 
 describe("collectRecipientEmails", () => {
+  it("owners toujours notifies union membres opt-in, une personne dedoublonnee", () => {
+    const users: Record<string, Record<string, unknown>> = {
+      u1: { id: "u1", email: "owner1@example.test" },
+      u2: {
+        id: "u2",
+        email: "owner2@example.test",
+        notifyContactRequests: true,
+      },
+      u3: {
+        id: "u3",
+        email: "member-optin@example.test",
+        notifyContactRequests: true,
+      },
+      u4: {
+        id: "u4",
+        email: "member-default@example.test",
+        notifyContactRequests: false,
+      },
+      u5: { id: "u5", email: "member-absent@example.test" },
+    };
+    const team = fakeRecord({
+      id: "team1",
+      owners: ["u1", "u2", "u2"],
+      members: ["u1", "u2", "u3", "u4", "u5", "u-absent"],
+    });
+
+    expect(notifications.collectRecipientUserIds(team, fakeApp(users))).toEqual(
+      ["u1", "u2", "u3"],
+    );
+    expect(
+      notifications.collectRecipientEmails({
+        app: fakeApp(users),
+        team,
+      }),
+    ).toEqual([
+      { userId: "u1", email: "owner1@example.test" },
+      { userId: "u2", email: "owner2@example.test" },
+      { userId: "u3", email: "member-optin@example.test" },
+    ]);
+  });
+
+  it("sans app, seuls les owners sont retenus", () => {
+    const team = fakeRecord({
+      id: "team1",
+      owners: ["u1"],
+      members: ["u1", "u3"],
+    });
+    expect(notifications.collectRecipientUserIds(team)).toEqual(["u1"]);
+  });
+
   it("resout les owners, dedoublonne par personne et ignore les comptes introuvables", () => {
     const { users, team } = fixtures();
     const recipients = notifications.collectRecipientEmails({
@@ -121,6 +175,54 @@ describe("collectRecipientEmails", () => {
 });
 
 describe("notifyNewContactRequest", () => {
+  it("envoi reel : destinataires owners union membre opt-in, membre sans preference exclu", () => {
+    const users: Record<string, Record<string, unknown>> = {
+      u1: { id: "u1", email: "owner@example.test" },
+      u3: {
+        id: "u3",
+        email: "member-optin@example.test",
+        notifyContactRequests: true,
+      },
+      u4: {
+        id: "u4",
+        email: "member-default@example.test",
+        notifyContactRequests: false,
+      },
+    };
+    const team = fakeRecord({
+      id: "team1",
+      name: "Equipe Test",
+      owners: ["u1"],
+      members: ["u1", "u3", "u4"],
+    });
+    const request = fakeRecord({
+      id: "req1",
+      team: "team1",
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      message: "Bonjour",
+    });
+    const sentTo: string[] = [];
+    const result = notifications.notifyNewContactRequest({
+      app: fakeApp(users),
+      team,
+      request,
+      templates,
+      mailer: {
+        sendBatch(emails: Array<{ to: string }>) {
+          for (const email of emails) sentTo.push(email.to);
+          return emails.map((email) => ({ to: email.to, ok: true }));
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    expect(sentTo).toEqual(["owner@example.test", "member-optin@example.test"]);
+  });
+
   it("dry-run : aucun SMTP, succes simule loge, destinataires owners", () => {
     const { users, team, request } = fixtures();
     const logs: string[] = [];

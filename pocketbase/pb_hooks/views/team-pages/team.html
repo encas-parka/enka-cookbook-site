@@ -19,6 +19,7 @@
 </section>
 {{end}}
 
+{{if .publicEventsEnabled}}
 <section class="section" aria-labelledby="prochaines-cantines">
 <h2 id="prochaines-cantines">Nos prochaines cantines</h2>
 {{if .eventsEmpty}}
@@ -36,6 +37,7 @@
 </ul>
 {{end}}
 </section>
+{{end}}
 
 {{if .contactFormEnabled}}
 <section class="section" aria-labelledby="nous-contacter">

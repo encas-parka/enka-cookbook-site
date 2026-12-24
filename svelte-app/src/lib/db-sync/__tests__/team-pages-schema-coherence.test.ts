@@ -106,7 +106,7 @@ describe("team_pages — coherence du schema", () => {
 
     const summary = pages.fields.getByName("summary");
     expect(summary.type).toBe("text");
-    expect(summary.max).toBe(350);
+    expect(summary.max).toBe(250);
 
     const body = pages.fields.getByName("body");
     expect(body.type).toBe("text");
@@ -114,10 +114,12 @@ describe("team_pages — coherence du schema", () => {
 
     expect(pages.fields.getByName("contactEmail").type).toBe("email");
     expect(pages.fields.getByName("contactFormEnabled").type).toBe("bool");
+    expect(pages.fields.getByName("publicEventsEnabled").type).toBe("bool");
 
     const region = pages.fields.getByName("region");
     expect(region.type).toBe("select");
     expect(region.maxSelect).toBe(1);
+    expect(region.required).toBe(false);
     expect(region.values).toEqual(REGION_SLUGS);
 
     const created = pages.fields.getByName("created");

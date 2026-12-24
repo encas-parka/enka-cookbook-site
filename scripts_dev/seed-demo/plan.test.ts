@@ -554,7 +554,7 @@ describe("page publique, demandes de contact et événement publié", () => {
     expect(create.contactEmail).toBe(TEAM_PAGE_FIXTURE.contactEmail);
     expect(String(create.name).length).toBeLessThanOrEqual(50);
     expect(String(create.city).length).toBeLessThanOrEqual(50);
-    expect(String(create.summary).length).toBeLessThanOrEqual(350);
+    expect(String(create.summary).length).toBeLessThanOrEqual(250);
     expect(String(create.body).length).toBeLessThanOrEqual(2000);
     expect(buildTeamPagePublishPayload()).toEqual({ published: true });
   });

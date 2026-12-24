@@ -9,9 +9,10 @@
  *     reserves suffixes, collisions `-2`/`-3`, repli `equipe`, troncature 60,
  *     stable apres renommage), `published = false` force,
  *     `contactFormEnabled` par defaut vrai sauf faux explicite ;
- *   - `onRecordValidate` : publication sans region refusee, formulaire actif
- *     sans `contactEmail` valide refuse, formulaire desactive sans email
- *     accepte, bornes summary/body, slug et equipe immuables (hook) ;
+ *   - `onRecordValidate` : publication sans region acceptee (region
+ *     facultative), formulaire actif sans `contactEmail` valide refuse,
+ *     formulaire desactive sans email accepte, bornes summary/body, slug et
+ *     equipe immuables (hook) ;
  *   - regles API owners seuls (create/update/list/view/delete) ;
  *   - page publiee : 200 HTML complet (title, meta, canonical, OG, Twitter,
  *     JSON-LD Organization, contenu, formulaire, aucun contactEmail), en-tetes
@@ -413,6 +414,7 @@ async function main(): Promise<void> {
         fieldNames.includes("slug") &&
         fieldNames.includes("region") &&
         fieldNames.includes("contactFormEnabled") &&
+        fieldNames.includes("publicEventsEnabled") &&
         fieldNames.includes("created") &&
         fieldNames.includes("updated") &&
         indexStrings.includes("idx_team_pages_team") &&
@@ -867,17 +869,6 @@ async function main(): Promise<void> {
     }
 
     if (pageA) {
-      const noRegion = await patchPage(pageA.id, {
-        published: true,
-        contactEmail: "equipe-a@example.test",
-      });
-      check(
-        failures,
-        "reject-publish-sans-region",
-        noRegion.status === 400,
-        `published sans region -> ${noRegion.status} ${noRegion.text.slice(0, 140)}`,
-      );
-
       const noEmail = await patchPage(pageA.id, {
         published: true,
         region: "bretagne",
@@ -914,13 +905,13 @@ async function main(): Promise<void> {
       );
 
       const longSummary = await patchPage(pageA.id, {
-        summary: "x".repeat(351),
+        summary: "x".repeat(251),
       });
       check(
         failures,
-        "reject-summary-borne-350",
+        "reject-summary-borne-250",
         longSummary.status === 400,
-        `summary 351 -> ${longSummary.status}`,
+        `summary 251 -> ${longSummary.status}`,
       );
 
       const longBody = await patchPage(pageA.id, { body: "x".repeat(2001) });
@@ -1018,14 +1009,15 @@ async function main(): Promise<void> {
     if (pageFormOff) {
       const publishedFormOff = await patchPage(pageFormOff.id, {
         published: true,
-        region: "bretagne",
       });
       check(
         failures,
-        "publish-form-disabled-sans-email-accepte",
+        "publish-form-disabled-sans-region-ni-email-accepte",
         publishedFormOff.status === 200 &&
-          publishedFormOff.json?.contactFormEnabled === false,
-        `publish form disabled sans email -> ${publishedFormOff.status} ${publishedFormOff.text.slice(0, 140)}`,
+          publishedFormOff.json?.contactFormEnabled === false &&
+          publishedFormOff.json?.published === true &&
+          publishedFormOff.json?.publicEventsEnabled === true,
+        `publish form disabled sans region ni email -> ${publishedFormOff.status} ${publishedFormOff.text.slice(0, 140)}`,
       );
     }
 

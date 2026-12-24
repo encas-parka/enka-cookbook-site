@@ -171,6 +171,8 @@ function genericMetaDescription(teamName, city) {
  *                 summary, body, slug, contactFormEnabled }
  * @param {string} options.baseUrl base publique normalisee, sans slash final
  * @param {string} options.associationEmail email public de l'association
+ * @param {boolean} [options.publicEventsEnabled] affiche le bloc des prochaines
+ *                 cantines (defaut vrai pour retrocompat)
  * @param {Array}  [options.events] cartes d'evenements publies produites par
  *                 `team-page-events.js` : `{ name, description, datesText,
  *                 location }` (champs publics uniquement, dates deja
@@ -204,6 +206,10 @@ function buildTeamPageModel(options) {
   var summary = keepParagraphs(pageInput.summary);
   var body = keepParagraphs(pageInput.body);
   var contactFormEnabled = pageInput.contactFormEnabled !== false;
+  var publicEventsEnabled =
+    (input.publicEventsEnabled !== undefined
+      ? input.publicEventsEnabled
+      : pageInput.publicEventsEnabled) !== false;
 
   var title = city
     ? name + " — " + city + " | " + SITE_NAME
@@ -235,16 +241,18 @@ function buildTeamPageModel(options) {
 
   var rawEvents = Array.isArray(input.events) ? input.events : [];
   var events = [];
-  for (var i = 0; i < rawEvents.length; i++) {
-    var rawEvent = rawEvents[i] || {};
-    var eventName = cleanText(rawEvent.name);
-    if (!eventName) continue;
-    events.push({
-      name: eventName,
-      description: keepParagraphs(rawEvent.description),
-      datesText: cleanText(rawEvent.datesText),
-      location: cleanText(rawEvent.location),
-    });
+  if (publicEventsEnabled) {
+    for (var i = 0; i < rawEvents.length; i++) {
+      var rawEvent = rawEvents[i] || {};
+      var eventName = cleanText(rawEvent.name);
+      if (!eventName) continue;
+      events.push({
+        name: eventName,
+        description: keepParagraphs(rawEvent.description),
+        datesText: cleanText(rawEvent.datesText),
+        location: cleanText(rawEvent.location),
+      });
+    }
   }
 
   var formInput = input.contactForm || {};
@@ -327,6 +335,7 @@ function buildTeamPageModel(options) {
     eventCovers: contactErrors.eventCovers ? "eventCovers-error" : "",
     eventLocation: contactErrors.eventLocation ? "eventLocation-error" : "",
   };
+  model.publicEventsEnabled = publicEventsEnabled;
   model.events = events;
   model.eventsEmpty = events.length === 0;
   return model;

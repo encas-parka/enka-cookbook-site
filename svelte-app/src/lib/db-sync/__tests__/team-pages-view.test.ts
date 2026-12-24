@@ -45,6 +45,7 @@ interface ViewModel {
   cards?: Array<Record<string, unknown>>;
   events?: Array<Record<string, unknown>>;
   eventsEmpty?: boolean;
+  publicEventsEnabled?: boolean;
   contactFormEnabled?: boolean;
   contactAction?: string;
   contactValues?: {
@@ -484,6 +485,36 @@ describe("buildTeamPageModel", () => {
 
     const empty = pageModel({ events: [] });
     expect(empty.eventsEmpty).toBe(true);
+  });
+
+  it("bascule publicEventsEnabled : faux masque les evenements, vrai les conserve", () => {
+    const events = [
+      {
+        name: "Cantine de mars",
+        description: "Soupe et pain",
+        datesText: "Du 12 au 14 mars",
+        location: "Salle des fêtes",
+      },
+    ];
+    const off = pageModel({ publicEventsEnabled: false, events });
+    expect(off.publicEventsEnabled).toBe(false);
+    expect(off.events).toEqual([]);
+    expect(off.eventsEmpty).toBe(true);
+
+    const on = pageModel({ publicEventsEnabled: true, events });
+    expect(on.publicEventsEnabled).toBe(true);
+    expect(on.events).toHaveLength(1);
+    expect(on.eventsEmpty).toBe(false);
+
+    const defaultOn = pageModel({ events });
+    expect(defaultOn.publicEventsEnabled).toBe(true);
+    expect(defaultOn.events).toHaveLength(1);
+  });
+
+  it("evenements actifs sans aucun evenement : eventsEmpty vrai", () => {
+    const model = pageModel({ publicEventsEnabled: true, events: [] });
+    expect(model.publicEventsEnabled).toBe(true);
+    expect(model.eventsEmpty).toBe(true);
   });
 });
 

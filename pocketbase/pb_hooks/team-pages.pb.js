@@ -5,11 +5,13 @@
  *
  * Hooks (toute sauvegarde, API ou interne) :
  *   - `onRecordCreateRequest` : force `published = false`, `contactFormEnabled`
- *     a vrai sauf envoi explicite de faux, et `slug = slugify(teams.name)`
- *     (slug client ignore, reserves suffixes, collisions `-2`, `-3`...) ;
+ *     et `publicEventsEnabled` a vrai sauf envoi explicite de faux, et
+ *     `slug = slugify(teams.name)` (slug client ignore, reserves suffixes,
+ *     collisions `-2`, `-3`...) ;
  *   - `onRecordValidate` : bornes summary/body/name/city/department/annonces,
- *     publication (region connue et nom public requis, contactEmail valide si
- *     le formulaire est actif), slug et equipe immuables sur update.
+ *     publication (nom public requis, contactEmail valide si le formulaire est
+ *     actif ; la region reste facultative), slug et equipe immuables sur
+ *     update.
  *
  * Routes (GET, enregistrees avant l'attrape-tout) :
  *   - `/cantines` : annuaire des equipes publiees, filtre `?region=` ;
@@ -46,6 +48,10 @@ onRecordCreateRequest(function (e) {
   var explicitFalse =
     body.contactFormEnabled === false || body.contactFormEnabled === "false";
   record.set("contactFormEnabled", explicitFalse ? false : true);
+
+  var eventsExplicitFalse =
+    body.publicEventsEnabled === false || body.publicEventsEnabled === "false";
+  record.set("publicEventsEnabled", eventsExplicitFalse ? false : true);
 
   var teamId = record.getString("team") || body.team || "";
   var teamName = "";
@@ -87,14 +93,12 @@ onRecordCreateRequest(function (e) {
 }, "team_pages");
 
 onRecordValidate(function (e) {
-  var viewLib = require(__hooks + "/lib/team-pages-view.js");
   var envLib = require(__hooks + "/lib/public-base-url.js");
   var record = e.record;
 
   var published = record.getBool("published") === true;
   var formEnabled = record.getBool("contactFormEnabled") === true;
   var contactEmail = String(record.getString("contactEmail") || "").trim();
-  var region = String(record.getString("region") || "");
   var name = String(record.getString("name") || "");
   var city = String(record.getString("city") || "");
   var department = String(record.getString("department") || "");
@@ -124,19 +128,14 @@ onRecordValidate(function (e) {
       "Les annonces ne doivent pas dépasser 1200 caractères.",
     );
   }
-  if (summary.length > 350) {
+  if (summary.length > 250) {
     throw new BadRequestError(
-      "Le résumé public ne doit pas dépasser 350 caractères.",
+      "Le résumé public ne doit pas dépasser 250 caractères.",
     );
   }
   if (body.length > 2000) {
     throw new BadRequestError(
       "La présentation publique ne doit pas dépasser 2000 caractères.",
-    );
-  }
-  if (published && !viewLib.isKnownRegion(region)) {
-    throw new BadRequestError(
-      "Choisissez une région pour publier la page publique.",
     );
   }
   if (published && !name.trim()) {
@@ -341,11 +340,15 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
   try {
     var eventsLib = require(__hooks + "/lib/team-page-events.js");
     var now = new Date();
-    var publicEvents = eventsLib.selectPublicEvents(
-      eventsLib.loadPublishedEvents($app, now),
-      page.getString("team") || "",
-      now,
-    );
+    var publicEventsEnabled = page.getBool("publicEventsEnabled") === true;
+    var publicEvents = [];
+    if (publicEventsEnabled) {
+      publicEvents = eventsLib.selectPublicEvents(
+        eventsLib.loadPublishedEvents($app, now),
+        page.getString("team") || "",
+        now,
+      );
+    }
     var model = viewLib.buildTeamPageModel({
       page: {
         name: page.getString("name") || "",
@@ -360,6 +363,7 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,
+      publicEventsEnabled: publicEventsEnabled,
       events: publicEvents,
     });
     html = $template
@@ -436,12 +440,15 @@ routerAdd("GET", "/sitemap.xml", function (e) {
     } catch (err) {
       teamUpdated = "";
     }
+    var eventsVisible = page.getBool("publicEventsEnabled") === true;
     entries.push({
       slug: page.getString("slug") || "",
       lastmod: sitemapLib.buildPageLastmod({
         pageUpdated: page.getString("updated") || "",
         teamUpdated: teamUpdated,
-        eventUpdated: eventsLib.eventUpdatedForTeam(publishedEvents, teamId),
+        eventUpdated: eventsVisible
+          ? eventsLib.eventUpdatedForTeam(publishedEvents, teamId)
+          : "",
       }),
     });
   }
@@ -541,11 +548,15 @@ routerAdd("GET", "/api/enka/team-page-preview/{slug}", function (e) {
   try {
     var eventsLib = require(__hooks + "/lib/team-page-events.js");
     var now = new Date();
-    var publicEvents = eventsLib.selectPublicEvents(
-      eventsLib.loadPublishedEvents($app, now),
-      page.getString("team") || "",
-      now,
-    );
+    var publicEventsEnabled = page.getBool("publicEventsEnabled") === true;
+    var publicEvents = [];
+    if (publicEventsEnabled) {
+      publicEvents = eventsLib.selectPublicEvents(
+        eventsLib.loadPublishedEvents($app, now),
+        page.getString("team") || "",
+        now,
+      );
+    }
     var model = viewLib.buildTeamPageModel({
       page: {
         name: page.getString("name") || "",
@@ -560,6 +571,7 @@ routerAdd("GET", "/api/enka/team-page-preview/{slug}", function (e) {
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,
+      publicEventsEnabled: publicEventsEnabled,
       events: publicEvents,
       preview: true,
     });

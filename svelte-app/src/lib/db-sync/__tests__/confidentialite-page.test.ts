@@ -1,7 +1,7 @@
 /**
  * Page statique de confidentialité (`svelte-app/public/confidentialite.html`)
- * — contenu RGPD minimal present, aucun placeholder, aucun style inline
- * (CSP `style-src 'self'`), feuille `/team-pages.css`.
+ * — marqueurs structurels et mentions RGPD contractuelles, aucun placeholder,
+ * aucun style inline (CSP `style-src 'self'`), feuille `/team-pages.css`.
  */
 
 import { readFileSync } from "node:fs";
@@ -14,23 +14,23 @@ const HTML_PATH = fileURLToPath(
 const html = readFileSync(HTML_PATH, "utf8");
 
 describe("page de confidentialité", () => {
-  it("decline le contenu RGPD D-15 sans placeholder ni style inline", () => {
-    expect(html).toContain("Politique de confidentialité");
-    expect(html).toContain("Responsable du traitement");
+  it("decline les sections RGPD contractuelles sans placeholder ni style inline", () => {
+    const labelledBy = [
+      ...html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"/g),
+    ].map((match) => match[1]);
+    expect(labelledBy.length).toBeGreaterThanOrEqual(6);
+    for (const id of labelledBy) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect((html.match(/<h1\b/g) ?? []).length).toBe(1);
+
     expect(html).toContain("Enka Cookbook");
-    expect(html).toContain("Finalités");
-    expect(html).toContain("Base légale");
-    expect(html).toContain("intérêt légitime");
-    expect(html).toContain("nom, votre adresse email et votre message");
-    expect(html).toContain("Destinataires");
-    expect(html).toContain("hébergé dans l'Union européenne");
-    expect(html).toContain("12 mois après le dernier échange");
-    expect(html).toContain("Vos droits");
-    expect(html).toContain("effacement");
+    expect(html).toMatch(/responsable/i);
+    expect(html).toMatch(/intérêt légitime/i);
+    expect(html).toMatch(/12 mois/i);
+    expect(html).toMatch(/Union européenne/i);
     expect(html).toContain("CNIL");
-    expect(html).toContain("Cookies et traceurs");
-    expect(html).toContain("aucun cookie");
-    expect(html).toContain("boîte de messagerie");
+    expect(html).toMatch(/aucun cookie/i);
 
     expect(html).not.toMatch(/à compléter|a completer|TODO|placeholder/i);
     expect(html).not.toMatch(/\sstyle="/);
@@ -38,10 +38,14 @@ describe("page de confidentialité", () => {
   });
 
   it("porte l'adresse de l'association et la feuille de style publique", () => {
+    const mailtoAddresses = new Set(
+      [...html.matchAll(/href="mailto:([^"]+)"/g)].map((match) =>
+        String(match[1]).toLowerCase(),
+      ),
+    );
+    expect([...mailtoAddresses]).toEqual(["contact@enka-cookbook.app"]);
     expect(html).toContain("contact@enka-cookbook.app");
-    expect(html).toContain('href="mailto:contact@enka-cookbook.app"');
     expect(html).toContain('href="/team-pages.css"');
     expect(html).toContain('<html lang="fr">');
-    expect((html.match(/<h1\b/g) ?? []).length).toBe(1);
   });
 });

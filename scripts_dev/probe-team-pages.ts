@@ -1,6 +1,6 @@
 /**
- * Sonde runtime — pages publiques d'equipes (T1 lecture, T2 edition/apercu,
- * T3 formulaire de contact, stockage et RGPD).
+ * Sonde runtime — pages publiques d'equipes : lecture, edition/apercu,
+ * formulaire de contact, stockage et RGPD.
  *
  * Prouve le branchement reel des hooks, gabarits, routes, cron et regles
  * livres :
@@ -18,14 +18,14 @@
  *     CSP/nosniff/Referrer/Content-Type/Cache-Control, aucun Set-Cookie ;
  *   - page avec `contactFormEnabled = false` : pas de section Nous contacter,
  *     `/contact` (GET/POST) et `/merci` en 404 (GET via attrape-tout ; POST
- *     mesure et note pour T3) ;
+ *     mesure et note) ;
  *   - annuaire : liste, filtre region (`noindex, follow` + canonical
  *     auto-referent), region inconnue = liste complete, etats vides ;
  *   - sitemap absolu, lastmod = max reel (page/equipe), echappe ;
  *   - 404 HTML `no-store` + `X-Robots-Tag: noindex` (slug inconnu, non
  *     publie, sous-chemin, slash final mesure sans redirection) ;
  *   - echec ferme `ENKA_BASE_URL` / `ENKA_PUBLIC_CONTACT_EMAIL` -> 500 + log ;
- *   - T3 : POST `/cantines/{slug}/contact` (303 + record `new` + notification
+ *   - formulaire public : POST `/cantines/{slug}/contact` (303 + record `new` + notification
  *     owners en dry-run ; honeypot 303 sans ecriture ; erreurs 200 no-store
  *     avec `role="alert"`, `aria-describedby`, valeurs conservees et XSS
  *     echappe ; corps > 16 Ko -> 413 ; 404 page non publiee/inconnue/form
@@ -36,7 +36,7 @@
  *     12 mois ; rate-limit `/cantines` et `/cantines/` ecrit sur la copie
  *     jetable (`_params`) -> 429 non cache ;
  *   - suppression d'equipe -> cascade `team_pages` et `team_contact_requests` ;
- *   - T4 : preference `users.notifyContactRequests` (posee par le membre,
+ *   - boite de reception : preference `users.notifyContactRequests` (posee par le membre,
  *     persistee) ; notification dry-run a owners union membre opt-in
  *     dedoublonnee (owner sans preference puis owner opt-in = un seul email ;
  *     membre sans opt-in exclu) ; `POST /api/enka/contact-reply` (401 anonyme,
@@ -44,7 +44,7 @@
  *     dry-run -> reponse ajoutee `{at, byName, body, emailOk}` + `answered` ;
  *     echec SMTP reel (port ferme) -> transaction avortee, aucune ecriture ;
  *     SMTP reel via `smtp-sink.mjs` -> `Reply-To` transmis jusqu'au relais ;
- *   - T5 : champs publics d'evenement (schema), hook `onRecordValidate`
+ *   - evenements publies : champs publics d'evenement (schema), hook `onRecordValidate`
  *     (opt-in sans date publique ou dates inverses refusees, bornes des
  *     textes publics, non-liste sans date accepte), acteurs autorises par
  *     `events.updateRule` et hors role refuse ; page d'equipe : nom et
@@ -1130,7 +1130,7 @@ async function main(): Promise<void> {
       `${scriptTags.length} balise(s) script, uniquement JSON-LD`,
     );
 
-    // --- 6b. Apercu owner (D-14, D-20) ------------------------------------
+    // --- 6b. Apercu owner -------------------------------------------------
     const previewPath = `/api/enka/team-page-preview/${pageSlug}`;
     const previewAnon = await request(previewPath);
     check(
@@ -1305,13 +1305,13 @@ async function main(): Promise<void> {
         formOffContactPost.status === 404 &&
         header(formOffContactGet, "cache-control") === "no-store" &&
         header(formOffContactGet, "x-robots-tag") === "noindex",
-      `GET contact=${formOffContactGet.status}, GET merci=${formOffMerciGet.status}, POST contact=${formOffContactPost.status} (POST attendu 404/T3)`,
+      `GET contact=${formOffContactGet.status}, GET merci=${formOffMerciGet.status}, POST contact=${formOffContactPost.status} (POST attendu 404, formulaire desactive)`,
     );
 
-    // Page avec formulaire actif : GET contact mesure (T3 fera 405)
+    // Page avec formulaire actif : GET /contact est mesure (405 attendu)
     const enabledContactGet = await request(`/cantines/${pageSlug}/contact`);
     console.log(
-      `# GET /cantines/{slug}/contact (formulaire actif) -> ${enabledContactGet.status} (T3 : 405)`,
+      `# GET /cantines/{slug}/contact (formulaire actif) -> ${enabledContactGet.status} (405 attendu)`,
     );
 
     // --- 7. XSS echappe ---------------------------------------------------
@@ -1574,7 +1574,20 @@ async function main(): Promise<void> {
       trailingSlash.status === 404 &&
         header(trailingSlash, "cache-control") === "no-store" &&
         header(trailingSlash, "x-robots-tag") === "noindex",
-      `GET /cantines/${pageSlug}/ -> ${trailingSlash.status} (mesure T1, aucune redirection v1)`,
+      `GET /cantines/${pageSlug}/ -> ${trailingSlash.status} (mesure, aucune redirection)`,
+    );
+
+    const rootSlash = await request("/cantines/");
+    check(
+      failures,
+      "404-slash-racine",
+      rootSlash.status === 404 &&
+        header(rootSlash, "cache-control") === "no-store" &&
+        header(rootSlash, "x-robots-tag") === "noindex" &&
+        rootSlash.text.includes("Page introuvable") &&
+        rootSlash.text.includes('href="/cantines"') &&
+        rootSlash.text.includes("noindex"),
+      `GET /cantines/ -> ${rootSlash.status}, cache="${header(rootSlash, "cache-control")}", x-robots="${header(rootSlash, "x-robots-tag")}", html=${rootSlash.text.includes("Page introuvable")}`,
     );
 
     // --- 11. Cascade suppression equipe -----------------------------------
@@ -1598,7 +1611,7 @@ async function main(): Promise<void> {
       );
     }
 
-    // --- 11b. T3 : formulaire public, stockage, RGPD ------------------------
+    // --- 11b. Formulaire public, stockage, RGPD -----------------------------
     const contactPath = `/cantines/${pageSlug}/contact`;
     const merciPath = `/cantines/${pageSlug}/merci`;
 
@@ -2195,7 +2208,7 @@ async function main(): Promise<void> {
       );
     }
 
-    // --- 11c. T4 : boite de reception, reponse, notification ---------------
+    // --- 11c. Boite de reception, reponse, notification ---------------------
     // Preference opt-in : optIn pose sa preference via son propre jeton
     // (miroir de updateContactNotifications), relue persistee ; le membre
     // sans preference reste a faux.
@@ -2468,8 +2481,8 @@ async function main(): Promise<void> {
       );
     }
 
-    // --- 11d. T5 : evenements publies ---------------------------------------
-    const t5Now = new Date();
+    // --- 11d. Evenements publies -------------------------------------------
+    const publicNow = new Date();
     const parisDayKey = (instant: Date): string => {
       const parts = new Intl.DateTimeFormat("en-GB", {
         timeZone: "Europe/Paris",
@@ -2488,8 +2501,8 @@ async function main(): Promise<void> {
         .slice(0, 10);
     };
     const pbDay = (dayKey: string): string => `${dayKey} 00:00:00.000Z`;
-    const parisToday = parisDayKey(t5Now);
-    const utcToday = t5Now.toISOString().slice(0, 10);
+    const parisToday = parisDayKey(publicNow);
+    const utcToday = publicNow.toISOString().slice(0, 10);
 
     async function createAdminEvent(
       fields: Record<string, unknown>,
@@ -2556,25 +2569,25 @@ async function main(): Promise<void> {
       `champs=${eventFieldNames.join(",")}, updateRule=${eventUpdateRule}`,
     );
 
-    const teamT5A = await createTeam(
-      "Cantine T5 Alpha",
+    const teamPublicA = await createTeam(
+      "Cantine Publique Alpha",
       "Tours",
       [owner.id],
       [owner.id, member.id],
     );
-    const teamT5B = await createTeam(
-      "Cantine T5 Beta",
+    const teamPublicB = await createTeam(
+      "Cantine Publique Beta",
       "Blois",
       [owner.id],
       [owner.id],
     );
-    const teamT5Draft = await createTeam(
-      "Cantine T5 Brouillon",
+    const teamPublicDraft = await createTeam(
+      "Cantine Publique Brouillon",
       "Orléans",
       [owner.id],
       [owner.id],
     );
-    async function publishT5Page(
+    async function publishPublicPage(
       teamId: string,
       label: string,
       extra: Record<string, unknown> = {},
@@ -2589,8 +2602,8 @@ async function main(): Promise<void> {
         },
         owner.token,
       );
-      const page = createdRecord(created, `t5-page-${label}`);
-      if (!page) throw new Error(`page T5 ${label} non creee`);
+      const page = createdRecord(created, `public-page-${label}`);
+      if (!page) throw new Error(`page publique ${label} non creee`);
       const published = await patchPage(
         page.id,
         { published: true },
@@ -2598,65 +2611,65 @@ async function main(): Promise<void> {
       );
       if (published.status !== 200) {
         throw new Error(
-          `publication page T5 ${label} -> ${published.status} ${published.text.slice(0, 200)}`,
+          `publication page publique ${label} -> ${published.status} ${published.text.slice(0, 200)}`,
         );
       }
       return published.json as Record<string, any>;
     }
-    const pageT5A = await publishT5Page(teamT5A.id, "t5a");
-    const pageT5B = await publishT5Page(teamT5B.id, "t5b", {
+    const pagePublicA = await publishPublicPage(teamPublicA.id, "publicA");
+    const pagePublicB = await publishPublicPage(teamPublicB.id, "publicB", {
       contactFormEnabled: false,
     });
     const draftPageRes = await createPageRaw(
       {
-        team: teamT5Draft.id,
+        team: teamPublicDraft.id,
         region: "centre-val-de-loire",
-        contactEmail: "t5draft@example.test",
+        contactEmail: "publicdraft@example.test",
       },
       owner.token,
     );
-    const pageT5Draft = createdRecord(draftPageRes, "t5-page-draft");
-    const slugT5A = String(pageT5A.slug);
-    const slugT5B = String(pageT5B.slug);
-    const slugT5Draft = String(pageT5Draft?.slug ?? "");
+    const pagePublicDraft = createdRecord(draftPageRes, "public-page-draft");
+    const slugPublicA = String(pagePublicA.slug);
+    const slugPublicB = String(pagePublicB.slug);
+    const slugPublicDraft = String(pagePublicDraft?.slug ?? "");
 
-    const t5MainName = "Cantine publique T5 Alpha";
-    const t5MainDescription = "Description publique T5 Alpha";
-    const t5MainLocation = "Lieu public T5 Alpha";
-    const t5InternalDescription = "INTERNE-DESC-T5-SECRET";
-    const t5InternalLocation = "INTERNE-LOCATION-T5-SECRET";
-    const t5InternalDateStart = pbDay(addDays(parisToday, 40));
-    const t5InternalDateEnd = pbDay(addDays(parisToday, 41));
-    const t5MainStart = pbDay(addDays(parisToday, 3));
-    const t5MainEnd = pbDay(addDays(parisToday, 5));
+    const publicMainName = "Evenement Public Alpha";
+    const publicMainDescription = "Description publique Alpha";
+    const publicMainLocation = "Lieu public Alpha";
+    const publicInternalDescription = "INTERNE-DESC-SECRET";
+    const publicInternalLocation = "INTERNE-LOCATION-SECRET";
+    const publicInternalDateStart = pbDay(addDays(parisToday, 40));
+    const publicInternalDateEnd = pbDay(addDays(parisToday, 41));
+    const publicMainStart = pbDay(addDays(parisToday, 3));
+    const publicMainEnd = pbDay(addDays(parisToday, 5));
     const mainCreate = await createAdminEvent({
-      name: t5MainName,
-      description: t5InternalDescription,
-      location: t5InternalLocation,
-      dateStart: t5InternalDateStart,
-      dateEnd: t5InternalDateEnd,
+      name: publicMainName,
+      description: publicInternalDescription,
+      location: publicInternalLocation,
+      dateStart: publicInternalDateStart,
+      dateEnd: publicInternalDateEnd,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       guestUsers: [],
       createdBy: member.id,
       minContrib: 7,
       contributors: [
         {
-          id: "contrib-secret-t5",
-          email: "contrib-secret-t5@example.test",
-          name: "Contrib Secret T5",
+          id: "contrib-secret",
+          email: "contrib-secret@example.test",
+          name: "Contrib Secret",
           status: "accepted",
           invitedAt: "2026-01-01T00:00:00.000Z",
         },
       ],
       meals: [
         {
-          id: "meal-secret-t5",
-          date: t5InternalDateStart,
+          id: "meal-secret",
+          date: publicInternalDateStart,
           guests: 42,
           recipes: [
             {
-              recipeUuid: "RECETTE-SECRET-T5",
+              recipeUuid: "RECETTE-SECRET",
               plates: 5,
               typeR: "plat",
             },
@@ -2664,13 +2677,13 @@ async function main(): Promise<void> {
         },
       ],
       listedPublicly: false,
-      publicDescription: t5MainDescription,
-      publicDateStart: t5MainStart,
-      publicDateEnd: t5MainEnd,
-      publicLocation: t5MainLocation,
+      publicDescription: publicMainDescription,
+      publicDateStart: publicMainStart,
+      publicDateEnd: publicMainEnd,
+      publicLocation: publicMainLocation,
     });
-    const eventMain = createdRecord(mainCreate, "t5-event-main");
-    if (!eventMain) throw new Error("evenement T5 principal non cree");
+    const eventMain = createdRecord(mainCreate, "public-event-main");
+    if (!eventMain) throw new Error("evenement public principal non cree");
 
     const outsiderTry = await patchEvent(
       eventMain.id,
@@ -2691,12 +2704,12 @@ async function main(): Promise<void> {
     const afterGuest = await getEvent(eventMain.id);
     const ownerTry = await patchEvent(
       eventMain.id,
-      { publicLocation: t5MainLocation },
+      { publicLocation: publicMainLocation },
       owner.token,
     );
     const creatorTry = await patchEvent(
       eventMain.id,
-      { publicDescription: t5MainDescription },
+      { publicDescription: publicMainDescription },
       member.token,
     );
     check(
@@ -2713,9 +2726,9 @@ async function main(): Promise<void> {
     );
 
     const noDateCreate = await createAdminEvent({
-      name: "T5 Sans Date Publique",
+      name: "Evenement Sans Date Publique",
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDescription: "Essai sans date",
     });
@@ -2728,12 +2741,12 @@ async function main(): Promise<void> {
     );
 
     const invertedCreate = await createAdminEvent({
-      name: "T5 Dates Inverses",
+      name: "Evenement Dates Inverses",
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
-      publicDateStart: t5MainEnd,
-      publicDateEnd: t5MainStart,
+      publicDateStart: publicMainEnd,
+      publicDateEnd: publicMainStart,
     });
     check(
       failures,
@@ -2744,13 +2757,13 @@ async function main(): Promise<void> {
     );
 
     const longDescCreate = await createAdminEvent({
-      name: "T5 Description Trop Longue",
+      name: "Evenement Description Trop Longue",
       status: "confirmed",
       listedPublicly: false,
       publicDescription: "x".repeat(2001),
     });
     const longLocCreate = await createAdminEvent({
-      name: "T5 Lieu Trop Long",
+      name: "Evenement Lieu Trop Long",
       status: "confirmed",
       listedPublicly: false,
       publicLocation: "x".repeat(201),
@@ -2763,9 +2776,9 @@ async function main(): Promise<void> {
     );
 
     const unlistedCreate = await createAdminEvent({
-      name: "T5 Non Liste Sans Date",
+      name: "Evenement Non Liste Sans Date",
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: false,
       publicDescription: "Brouillon public non liste",
     });
@@ -2778,18 +2791,18 @@ async function main(): Promise<void> {
     );
 
     const validOptinCreate = await createAdminEvent({
-      name: "T5 Optin Valide Direct",
+      name: "Evenement Optin Valide Direct",
       status: "confirmed",
-      teams: [teamT5B.id],
+      teams: [teamPublicB.id],
       listedPublicly: true,
-      publicDateStart: t5MainStart,
-      publicDateEnd: t5MainEnd,
+      publicDateStart: publicMainStart,
+      publicDateEnd: publicMainEnd,
       publicDescription: "Optin direct valide",
       publicLocation: "Lieu direct",
     });
     const eventValidOptin = createdRecord(
       validOptinCreate,
-      "t5-event-valid-optin",
+      "public-event-valid-optin",
     );
     check(
       failures,
@@ -2802,36 +2815,36 @@ async function main(): Promise<void> {
       `http=${validOptinCreate.status} listed=${eventValidOptin?.listedPublicly}`,
     );
 
-    const t5aPageRes = await request(`/cantines/${slugT5A}`);
-    const t5aHtml = t5aPageRes.text;
-    const mainBlock = eventBlock(t5aHtml, t5MainName);
+    const publicAPageRes = await request(`/cantines/${slugPublicA}`);
+    const publicAHtml = publicAPageRes.text;
+    const mainBlock = eventBlock(publicAHtml, publicMainName);
     check(
       failures,
       "page-evenement-publie-visible",
-      t5aPageRes.status === 200 &&
-        t5aHtml.includes(t5MainName) &&
-        t5aHtml.includes(t5MainDescription) &&
-        t5aHtml.includes(t5MainLocation) &&
+      publicAPageRes.status === 200 &&
+        publicAHtml.includes(publicMainName) &&
+        publicAHtml.includes(publicMainDescription) &&
+        publicAHtml.includes(publicMainLocation) &&
         mainBlock.includes('class="event-dates"') &&
-        !t5aHtml.includes("/event/"),
-      `status=${t5aPageRes.status}, nom=${t5aHtml.includes(t5MainName)}, description=${t5aHtml.includes(t5MainDescription)}, lieu=${t5aHtml.includes(t5MainLocation)}, dates=${mainBlock.includes('class="event-dates"')}, lien evenement=${t5aHtml.includes("/event/")}`,
+        !publicAHtml.includes("/event/"),
+      `status=${publicAPageRes.status}, nom=${publicAHtml.includes(publicMainName)}, description=${publicAHtml.includes(publicMainDescription)}, lieu=${publicAHtml.includes(publicMainLocation)}, dates=${mainBlock.includes('class="event-dates"')}, lien evenement=${publicAHtml.includes("/event/")}`,
     );
     check(
       failures,
       "page-evenement-champs-prives-ne-fuitent-pas",
-      !t5aHtml.includes(t5InternalDescription) &&
-        !t5aHtml.includes(t5InternalLocation) &&
-        !t5aHtml.includes("contrib-secret-t5") &&
-        !t5aHtml.includes("Contrib Secret T5") &&
-        !t5aHtml.includes("meal-secret-t5") &&
-        !t5aHtml.includes("RECETTE-SECRET-T5") &&
-        !t5aHtml.includes(member.id) &&
-        !t5aHtml.includes(other.id),
-      `desc interne=${t5aHtml.includes(t5InternalDescription)}, lieu interne=${t5aHtml.includes(t5InternalLocation)}, contrib=${t5aHtml.includes("contrib-secret-t5")}, recette=${t5aHtml.includes("RECETTE-SECRET-T5")}, createur=${t5aHtml.includes(member.id)}, invite=${t5aHtml.includes(other.id)}`,
+      !publicAHtml.includes(publicInternalDescription) &&
+        !publicAHtml.includes(publicInternalLocation) &&
+        !publicAHtml.includes("contrib-secret") &&
+        !publicAHtml.includes("Contrib Secret") &&
+        !publicAHtml.includes("meal-secret") &&
+        !publicAHtml.includes("RECETTE-SECRET") &&
+        !publicAHtml.includes(member.id) &&
+        !publicAHtml.includes(other.id),
+      `desc interne=${publicAHtml.includes(publicInternalDescription)}, lieu interne=${publicAHtml.includes(publicInternalLocation)}, contrib=${publicAHtml.includes("contrib-secret")}, recette=${publicAHtml.includes("RECETTE-SECRET")}, createur=${publicAHtml.includes(member.id)}, invite=${publicAHtml.includes(other.id)}`,
     );
 
-    const internalMarker2 = "INTERNE-DESC-T5-MODIFIE";
-    const internalLoc2 = "INTERNE-LOCATION-T5-MODIFIE";
+    const internalMarker2 = "INTERNE-DESC-MODIFIE";
+    const internalLoc2 = "INTERNE-LOCATION-MODIFIE";
     const internalDate2 = pbDay(addDays(parisToday, 55));
     const patchInternal = await patchEvent(eventMain.id, {
       description: internalMarker2,
@@ -2839,26 +2852,26 @@ async function main(): Promise<void> {
       dateStart: internalDate2,
       dateEnd: pbDay(addDays(parisToday, 56)),
     });
-    const t5aAfterInternal = await request(`/cantines/${slugT5A}`);
+    const publicAAfterInternal = await request(`/cantines/${slugPublicA}`);
     check(
       failures,
       "page-evenement-interne-modifie-rendu-public-inchange",
       patchInternal.status === 200 &&
-        t5aAfterInternal.text.includes(t5MainDescription) &&
-        t5aAfterInternal.text.includes(t5MainLocation) &&
-        !t5aAfterInternal.text.includes(internalMarker2) &&
-        !t5aAfterInternal.text.includes(internalLoc2),
-      `patch interne=${patchInternal.status}, desc publique=${t5aAfterInternal.text.includes(t5MainDescription)}, marqueur interne=${t5aAfterInternal.text.includes(internalMarker2)}`,
+        publicAAfterInternal.text.includes(publicMainDescription) &&
+        publicAAfterInternal.text.includes(publicMainLocation) &&
+        !publicAAfterInternal.text.includes(internalMarker2) &&
+        !publicAAfterInternal.text.includes(internalLoc2),
+      `patch interne=${patchInternal.status}, desc publique=${publicAAfterInternal.text.includes(publicMainDescription)}, marqueur interne=${publicAAfterInternal.text.includes(internalMarker2)}`,
     );
 
-    const publicDescV2 = "Description publique T5 Alpha v2";
+    const publicDescV2 = "Description publique Alpha v2";
     const patchPublic = await patchEvent(
       eventMain.id,
       { publicDescription: publicDescV2 },
       member.token,
     );
     const afterPublicEvent = await getEvent(eventMain.id);
-    const t5aAfterPublic = await request(`/cantines/${slugT5A}`);
+    const publicAAfterPublic = await request(`/cantines/${slugPublicA}`);
     check(
       failures,
       "event-champs-publics-ne-touchent-pas-interne",
@@ -2866,129 +2879,129 @@ async function main(): Promise<void> {
         afterPublicEvent.json?.publicDescription === publicDescV2 &&
         afterPublicEvent.json?.description === internalMarker2 &&
         afterPublicEvent.json?.location === internalLoc2 &&
-        afterPublicEvent.json?.name === t5MainName &&
+        afterPublicEvent.json?.name === publicMainName &&
         String(afterPublicEvent.json?.dateStart) === internalDate2 &&
-        t5aAfterPublic.text.includes(publicDescV2),
-      `patch public=${patchPublic.status}, desc interne=${afterPublicEvent.json?.description}, lieu interne=${afterPublicEvent.json?.location}, date interne=${afterPublicEvent.json?.dateStart}, rendu v2=${t5aAfterPublic.text.includes(publicDescV2)}`,
+        publicAAfterPublic.text.includes(publicDescV2),
+      `patch public=${patchPublic.status}, desc interne=${afterPublicEvent.json?.description}, lieu interne=${afterPublicEvent.json?.location}, date interne=${afterPublicEvent.json?.dateStart}, rendu v2=${publicAAfterPublic.text.includes(publicDescV2)}`,
     );
 
-    const t5EmptyName = "Cantine sans texte public T5";
+    const publicEmptyName = "Cantine sans texte public";
     const emptyEventRes = await createAdminEvent({
-      name: t5EmptyName,
-      description: "INTERNE-VIDE-DESC-T5",
-      location: "INTERNE-VIDE-LIEU-T5",
+      name: publicEmptyName,
+      description: "INTERNE-VIDE-DESC",
+      location: "INTERNE-VIDE-LIEU",
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, 6)),
       publicDescription: "",
       publicLocation: "",
     });
-    const eventEmpty = createdRecord(emptyEventRes, "t5-event-empty");
-    if (!eventEmpty) throw new Error("evenement T5 vide non cree");
-    const t5aAfterEmpty = await request(`/cantines/${slugT5A}`);
-    const emptyBlock = eventBlock(t5aAfterEmpty.text, t5EmptyName);
+    const eventEmpty = createdRecord(emptyEventRes, "public-event-empty");
+    if (!eventEmpty) throw new Error("evenement public vide non cree");
+    const publicAAfterEmpty = await request(`/cantines/${slugPublicA}`);
+    const emptyBlock = eventBlock(publicAAfterEmpty.text, publicEmptyName);
     check(
       failures,
       "page-evenement-champ-public-vide-rien",
       emptyBlock.length > 0 &&
-        emptyBlock.includes(t5EmptyName) &&
+        emptyBlock.includes(publicEmptyName) &&
         emptyBlock.includes('class="event-dates"') &&
         !emptyBlock.includes('class="event-description"') &&
         !emptyBlock.includes('class="event-location"') &&
-        !t5aAfterEmpty.text.includes("INTERNE-VIDE-DESC-T5") &&
-        !t5aAfterEmpty.text.includes("INTERNE-VIDE-LIEU-T5"),
-      `bloc=${emptyBlock.length}, dates=${emptyBlock.includes('class="event-dates"')}, desc=${emptyBlock.includes('class="event-description"')}, lieu=${emptyBlock.includes('class="event-location"')}, interne=${t5aAfterEmpty.text.includes("INTERNE-VIDE-DESC-T5")}`,
+        !publicAAfterEmpty.text.includes("INTERNE-VIDE-DESC") &&
+        !publicAAfterEmpty.text.includes("INTERNE-VIDE-LIEU"),
+      `bloc=${emptyBlock.length}, dates=${emptyBlock.includes('class="event-dates"')}, desc=${emptyBlock.includes('class="event-description"')}, lieu=${emptyBlock.includes('class="event-location"')}, interne=${publicAAfterEmpty.text.includes("INTERNE-VIDE-DESC")}`,
     );
 
-    const xssEventName = `<script>alert("evt-t5")</script> & Cie T5`;
-    const xssDesc = `<img src=x onerror=alert("desc-t5")> Description XSS`;
-    const xssLoc = `<b onmouseover=alert("loc-t5")>Lieu XSS</b>`;
+    const xssEventName = `<script>alert("evt-public")</script> & Cie Public`;
+    const xssDesc = `<img src=x onerror=alert("desc-public")> Description XSS`;
+    const xssLoc = `<b onmouseover=alert("loc-public")>Lieu XSS</b>`;
     const xssEventRes = await createAdminEvent({
       name: xssEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, 4)),
       publicDateEnd: pbDay(addDays(parisToday, 4)),
       publicDescription: xssDesc,
       publicLocation: xssLoc,
     });
-    const eventXss = createdRecord(xssEventRes, "t5-event-xss");
-    if (!eventXss) throw new Error("evenement T5 xss non cree");
-    const t5aXssRes = await request(`/cantines/${slugT5A}`);
-    const t5aXssHtml = t5aXssRes.text;
-    const t5aXssScripts = t5aXssHtml.match(/<script\b/gi) ?? [];
+    const eventXss = createdRecord(xssEventRes, "public-event-xss");
+    if (!eventXss) throw new Error("evenement public xss non cree");
+    const publicAXssRes = await request(`/cantines/${slugPublicA}`);
+    const publicAXssHtml = publicAXssRes.text;
+    const publicAXssScripts = publicAXssHtml.match(/<script\b/gi) ?? [];
     check(
       failures,
       "page-evenement-xss-echappe",
-      t5aXssRes.status === 200 &&
-        !t5aXssHtml.includes('<script>alert("evt-t5")') &&
-        !t5aXssHtml.includes('<img src=x onerror=alert("desc-t5")>') &&
-        !t5aXssHtml.includes('<b onmouseover=alert("loc-t5")>') &&
-        t5aXssHtml.includes("&lt;script&gt;") &&
-        t5aXssHtml.includes("&lt;img") &&
-        t5aXssHtml.includes("&lt;b onmouseover") &&
-        t5aXssScripts.length === 1,
-      `scripts=${t5aXssScripts.length}, script=${t5aXssHtml.includes("&lt;script&gt;")}, img=${t5aXssHtml.includes("&lt;img")}, b=${t5aXssHtml.includes("&lt;b onmouseover")}`,
+      publicAXssRes.status === 200 &&
+        !publicAXssHtml.includes('<script>alert("evt-public")') &&
+        !publicAXssHtml.includes('<img src=x onerror=alert("desc-public")>') &&
+        !publicAXssHtml.includes('<b onmouseover=alert("loc-public")>') &&
+        publicAXssHtml.includes("&lt;script&gt;") &&
+        publicAXssHtml.includes("&lt;img") &&
+        publicAXssHtml.includes("&lt;b onmouseover") &&
+        publicAXssScripts.length === 1,
+      `scripts=${publicAXssScripts.length}, script=${publicAXssHtml.includes("&lt;script&gt;")}, img=${publicAXssHtml.includes("&lt;img")}, b=${publicAXssHtml.includes("&lt;b onmouseover")}`,
     );
 
-    const t5MultiName = "Cantine T5 Multi Equipes";
+    const publicMultiName = "Cantine Publique Multi Equipes";
     const multiRes = await createAdminEvent({
-      name: t5MultiName,
+      name: publicMultiName,
       status: "confirmed",
-      teams: [teamT5A.id, teamT5B.id],
+      teams: [teamPublicA.id, teamPublicB.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, 7)),
-      publicDescription: "Description multi T5",
-      publicLocation: "Lieu multi T5",
+      publicDescription: "Description multi",
+      publicLocation: "Lieu multi",
     });
-    const eventMulti = createdRecord(multiRes, "t5-event-multi");
-    if (!eventMulti) throw new Error("evenement T5 multi non cree");
-    const t5bBeforeUnpublishRes = await request(`/cantines/${slugT5B}`);
-    const t5aMultiRes = await request(`/cantines/${slugT5A}`);
+    const eventMulti = createdRecord(multiRes, "public-event-multi");
+    if (!eventMulti) throw new Error("evenement public multi non cree");
+    const publicBBeforeUnpublishRes = await request(`/cantines/${slugPublicB}`);
+    const publicAMultiRes = await request(`/cantines/${slugPublicA}`);
     check(
       failures,
       "page-evenement-multi-equipes-visible",
-      t5bBeforeUnpublishRes.status === 200 &&
-        t5bBeforeUnpublishRes.text.includes(t5MultiName) &&
-        t5aMultiRes.text.includes(t5MultiName),
-      `page B=${t5bBeforeUnpublishRes.status}/${t5bBeforeUnpublishRes.text.includes(t5MultiName)}, page A=${t5aMultiRes.text.includes(t5MultiName)}`,
+      publicBBeforeUnpublishRes.status === 200 &&
+        publicBBeforeUnpublishRes.text.includes(publicMultiName) &&
+        publicAMultiRes.text.includes(publicMultiName),
+      `page B=${publicBBeforeUnpublishRes.status}/${publicBBeforeUnpublishRes.text.includes(publicMultiName)}, page A=${publicAMultiRes.text.includes(publicMultiName)}`,
     );
 
-    const previewT5Res = await request(
-      `/api/enka/team-page-preview/${slugT5A}`,
+    const previewPublicRes = await request(
+      `/api/enka/team-page-preview/${slugPublicA}`,
       { token: owner.token },
     );
     check(
       failures,
       "preview-evenement-publie-visible",
-      previewT5Res.status === 200 &&
-        previewT5Res.text.includes(t5MainName) &&
-        previewT5Res.text.includes(publicDescV2) &&
-        previewT5Res.text.includes(t5MainLocation) &&
-        !previewT5Res.text.includes(internalMarker2),
-      `status=${previewT5Res.status}, nom=${previewT5Res.text.includes(t5MainName)}, interne=${previewT5Res.text.includes(internalMarker2)}`,
+      previewPublicRes.status === 200 &&
+        previewPublicRes.text.includes(publicMainName) &&
+        previewPublicRes.text.includes(publicDescV2) &&
+        previewPublicRes.text.includes(publicMainLocation) &&
+        !previewPublicRes.text.includes(internalMarker2),
+      `status=${previewPublicRes.status}, nom=${previewPublicRes.text.includes(publicMainName)}, interne=${previewPublicRes.text.includes(internalMarker2)}`,
     );
 
-    const todayEventName = "Cantine T5 Aujourdhui";
-    const yesterdayEventName = "Cantine T5 Veille";
-    const endTodayEventName = "Cantine T5 Fin Jour J";
-    const internalPastEventName = "Cantine T5 Interne Passe";
-    const utcMidnightEventName = "Cantine T5 Minuit UTC";
+    const todayEventName = "Cantine Publique Aujourdhui";
+    const yesterdayEventName = "Cantine Publique Veille";
+    const endTodayEventName = "Cantine Publique Fin Jour J";
+    const internalPastEventName = "Cantine Publique Interne Passe";
+    const utcMidnightEventName = "Cantine Publique Minuit UTC";
     const eventTodayRes = await createAdminEvent({
       name: todayEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(parisToday),
       publicDescription: "Aujourdhui public",
     });
-    const eventToday = createdRecord(eventTodayRes, "t5-event-today");
+    const eventToday = createdRecord(eventTodayRes, "public-event-today");
     const eventYesterdayRes = await createAdminEvent({
       name: yesterdayEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       dateStart: pbDay(addDays(parisToday, 30)),
       dateEnd: pbDay(addDays(parisToday, 31)),
@@ -2997,22 +3010,25 @@ async function main(): Promise<void> {
     });
     const eventYesterday = createdRecord(
       eventYesterdayRes,
-      "t5-event-yesterday",
+      "public-event-yesterday",
     );
     const eventEndTodayRes = await createAdminEvent({
       name: endTodayEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, -3)),
       publicDateEnd: pbDay(parisToday),
       publicDescription: "Fin aujourdhui",
     });
-    const eventEndToday = createdRecord(eventEndTodayRes, "t5-event-end-today");
+    const eventEndToday = createdRecord(
+      eventEndTodayRes,
+      "public-event-end-today",
+    );
     const eventInternalPastRes = await createAdminEvent({
       name: internalPastEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       dateStart: pbDay(addDays(parisToday, -5)),
       dateEnd: pbDay(addDays(parisToday, -4)),
@@ -3021,19 +3037,19 @@ async function main(): Promise<void> {
     });
     const eventInternalPast = createdRecord(
       eventInternalPastRes,
-      "t5-event-internal-past",
+      "public-event-internal-past",
     );
     const eventUtcMidnightRes = await createAdminEvent({
       name: utcMidnightEventName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(utcToday),
       publicDescription: "Minuit UTC",
     });
     const eventUtcMidnight = createdRecord(
       eventUtcMidnightRes,
-      "t5-event-utc-midnight",
+      "public-event-utc-midnight",
     );
     if (
       !eventToday ||
@@ -3042,44 +3058,44 @@ async function main(): Promise<void> {
       !eventInternalPast ||
       !eventUtcMidnight
     ) {
-      throw new Error("evenements T5 de bornes non crees");
+      throw new Error("evenements publics de bornes non crees");
     }
-    const t5aBoundaryRes = await request(`/cantines/${slugT5A}`);
-    const t5aBoundaryHtml = t5aBoundaryRes.text;
+    const publicABoundaryRes = await request(`/cantines/${slugPublicA}`);
+    const publicABoundaryHtml = publicABoundaryRes.text;
     check(
       failures,
       "page-evenement-date-publique-jour-meme-visible",
-      t5aBoundaryHtml.includes(todayEventName),
-      `present=${t5aBoundaryHtml.includes(todayEventName)}`,
+      publicABoundaryHtml.includes(todayEventName),
+      `present=${publicABoundaryHtml.includes(todayEventName)}`,
     );
     check(
       failures,
       "page-evenement-date-publique-veille-absente",
-      !t5aBoundaryHtml.includes(yesterdayEventName),
-      `present=${t5aBoundaryHtml.includes(yesterdayEventName)} (interne futur, publique veille)`,
+      !publicABoundaryHtml.includes(yesterdayEventName),
+      `present=${publicABoundaryHtml.includes(yesterdayEventName)} (interne futur, publique veille)`,
     );
     check(
       failures,
       "page-evenement-date-fin-publique-jour-meme-visible",
-      t5aBoundaryHtml.includes(endTodayEventName),
-      `present=${t5aBoundaryHtml.includes(endTodayEventName)}`,
+      publicABoundaryHtml.includes(endTodayEventName),
+      `present=${publicABoundaryHtml.includes(endTodayEventName)}`,
     );
     check(
       failures,
       "page-evenement-interne-passe-publique-future-visible",
-      t5aBoundaryHtml.includes(internalPastEventName),
-      `present=${t5aBoundaryHtml.includes(internalPastEventName)}`,
+      publicABoundaryHtml.includes(internalPastEventName),
+      `present=${publicABoundaryHtml.includes(internalPastEventName)}`,
     );
     const utcVisibleExpected = utcToday >= parisToday;
     check(
       failures,
       "page-evenement-borne-minuit-paris-utc",
-      t5aBoundaryHtml.includes(utcMidnightEventName) === utcVisibleExpected,
-      `parisToday=${parisToday}, utcToday=${utcToday}, attendu=${utcVisibleExpected}, present=${t5aBoundaryHtml.includes(utcMidnightEventName)}`,
+      publicABoundaryHtml.includes(utcMidnightEventName) === utcVisibleExpected,
+      `parisToday=${parisToday}, utcToday=${utcToday}, attendu=${utcVisibleExpected}, present=${publicABoundaryHtml.includes(utcMidnightEventName)}`,
     );
 
     // --- 11d-bis. Sitemap : lastmod = max des evenements publies visibles ---
-    const visibleT5AIds = [
+    const visiblePublicAIds = [
       eventMain.id,
       eventEmpty.id,
       eventXss.id,
@@ -3089,17 +3105,17 @@ async function main(): Promise<void> {
       eventInternalPast.id,
       ...(utcVisibleExpected ? [eventUtcMidnight.id] : []),
     ];
-    async function expectedT5ALastmod(eventIds: string[]): Promise<{
+    async function expectedPublicALastmod(eventIds: string[]): Promise<{
       expectedIso: string;
       baseMax: number;
       eventsMax: number;
     }> {
       const pageRec = await request(
-        `/api/collections/team_pages/records/${pageT5A.id}`,
+        `/api/collections/team_pages/records/${pagePublicA.id}`,
         { token: adminToken },
       );
       const teamRec = await request(
-        `/api/collections/teams/records/${teamT5A.id}`,
+        `/api/collections/teams/records/${teamPublicA.id}`,
         { token: adminToken },
       );
       const baseMax = Math.max(
@@ -3122,20 +3138,22 @@ async function main(): Promise<void> {
         eventsMax,
       };
     }
-    const sitemapT5Res = await request("/sitemap.xml");
-    const sitemapT5Map = parseSitemapLastmods(sitemapT5Res.text);
-    const expectedT5A = await expectedT5ALastmod(visibleT5AIds);
-    const entryT5A = sitemapT5Map.get(`${baseUrlEnv}/cantines/${slugT5A}`);
+    const sitemapPublicRes = await request("/sitemap.xml");
+    const sitemapPublicMap = parseSitemapLastmods(sitemapPublicRes.text);
+    const expectedPublicA = await expectedPublicALastmod(visiblePublicAIds);
+    const entryPublicA = sitemapPublicMap.get(
+      `${baseUrlEnv}/cantines/${slugPublicA}`,
+    );
     check(
       failures,
       "sitemap-lastmod-inclut-evenements-publies",
-      sitemapT5Res.status === 200 &&
-        entryT5A === expectedT5A.expectedIso &&
-        expectedT5A.eventsMax > expectedT5A.baseMax,
-      `sitemap=${entryT5A}, attendu=${expectedT5A.expectedIso}, eventsMax>base=${expectedT5A.eventsMax > expectedT5A.baseMax}, base=${expectedT5A.baseMax}, events=${expectedT5A.eventsMax}`,
+      sitemapPublicRes.status === 200 &&
+        entryPublicA === expectedPublicA.expectedIso &&
+        expectedPublicA.eventsMax > expectedPublicA.baseMax,
+      `sitemap=${entryPublicA}, attendu=${expectedPublicA.expectedIso}, eventsMax>base=${expectedPublicA.eventsMax > expectedPublicA.baseMax}, base=${expectedPublicA.baseMax}, events=${expectedPublicA.eventsMax}`,
     );
 
-    const publicDescV3 = "Description publique T5 Alpha v3";
+    const publicDescV3 = "Description publique Alpha v3";
     const patchV3 = await patchEvent(
       eventMain.id,
       { publicDescription: publicDescV3 },
@@ -3147,14 +3165,14 @@ async function main(): Promise<void> {
     ).toISOString();
     const sitemapAfterV3 = await request("/sitemap.xml");
     const entryAfterV3 = parseSitemapLastmods(sitemapAfterV3.text).get(
-      `${baseUrlEnv}/cantines/${slugT5A}`,
+      `${baseUrlEnv}/cantines/${slugPublicA}`,
     );
     check(
       failures,
       "sitemap-lastmod-suit-evenement-publie",
       patchV3.status === 200 &&
         entryAfterV3 === v3UpdatedIso &&
-        entryAfterV3 !== entryT5A,
+        entryAfterV3 !== entryPublicA,
       `patch=${patchV3.status}, sitemap=${entryAfterV3}, evenement=${v3UpdatedIso}`,
     );
 
@@ -3169,10 +3187,10 @@ async function main(): Promise<void> {
     ).toISOString();
     const sitemapAfterUnlist = await request("/sitemap.xml");
     const entryAfterUnlist = parseSitemapLastmods(sitemapAfterUnlist.text).get(
-      `${baseUrlEnv}/cantines/${slugT5A}`,
+      `${baseUrlEnv}/cantines/${slugPublicA}`,
     );
-    const expectedAfterUnlist = await expectedT5ALastmod(
-      visibleT5AIds.filter((id) => id !== eventMain.id),
+    const expectedAfterUnlist = await expectedPublicALastmod(
+      visiblePublicAIds.filter((id) => id !== eventMain.id),
     );
     check(
       failures,
@@ -3184,25 +3202,25 @@ async function main(): Promise<void> {
     );
 
     // --- 11d-ter. Retraits : statut, decoche, equipe non publiee, multi ----
-    const stateName = "Cantine T5 Etat";
+    const stateName = "Cantine Publique Etat";
     const stateRes = await createAdminEvent({
       name: stateName,
       status: "confirmed",
-      teams: [teamT5A.id],
+      teams: [teamPublicA.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, 8)),
       publicDateEnd: pbDay(addDays(parisToday, 9)),
-      publicDescription: "Description etat T5",
-      publicLocation: "Lieu etat T5",
+      publicDescription: "Description etat",
+      publicLocation: "Lieu etat",
     });
-    const eventState = createdRecord(stateRes, "t5-event-state");
-    if (!eventState) throw new Error("evenement T5 etat non cree");
+    const eventState = createdRecord(stateRes, "public-event-state");
+    if (!eventState) throw new Error("evenement public etat non cree");
     const stateVisibleBefore = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     const cancelRes = await patchEvent(eventState.id, { status: "canceled" });
     const stateAfterCancel = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     check(
       failures,
@@ -3212,7 +3230,7 @@ async function main(): Promise<void> {
     );
     const propRes = await patchEvent(eventState.id, { status: "proposition" });
     const stateAfterProp = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     check(
       failures,
@@ -3222,7 +3240,7 @@ async function main(): Promise<void> {
     );
     const archRes = await patchEvent(eventState.id, { status: "archive" });
     const stateAfterArch = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     check(
       failures,
@@ -3234,13 +3252,13 @@ async function main(): Promise<void> {
       status: "confirmed",
     });
     const stateAfterReconfirm = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     const unlistStateRes = await patchEvent(eventState.id, {
       listedPublicly: false,
     });
     const stateAfterUnlist = (
-      await request(`/cantines/${slugT5A}`)
+      await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     const afterUnlistEvent = await getEvent(eventState.id);
     check(
@@ -3253,59 +3271,63 @@ async function main(): Promise<void> {
       failures,
       "event-decoche-conserve-champs-publics",
       afterUnlistEvent.json?.listedPublicly === false &&
-        afterUnlistEvent.json?.publicDescription === "Description etat T5" &&
-        afterUnlistEvent.json?.publicLocation === "Lieu etat T5" &&
+        afterUnlistEvent.json?.publicDescription === "Description etat" &&
+        afterUnlistEvent.json?.publicLocation === "Lieu etat" &&
         String(afterUnlistEvent.json?.publicDateStart || "").startsWith(
           addDays(parisToday, 8),
         ),
       `listed=${afterUnlistEvent.json?.listedPublicly}, desc=${afterUnlistEvent.json?.publicDescription}, lieu=${afterUnlistEvent.json?.publicLocation}, date=${afterUnlistEvent.json?.publicDateStart}`,
     );
 
-    const draftEventName = "Cantine T5 Equipe Brouillon";
+    const draftEventName = "Cantine Publique Equipe Brouillon";
     const draftEventRes = await createAdminEvent({
       name: draftEventName,
       status: "confirmed",
-      teams: [teamT5Draft.id],
+      teams: [teamPublicDraft.id],
       listedPublicly: true,
       publicDateStart: pbDay(addDays(parisToday, 10)),
     });
-    const eventDraftTeam = createdRecord(draftEventRes, "t5-event-draft-team");
+    const eventDraftTeam = createdRecord(
+      draftEventRes,
+      "public-event-draft-team",
+    );
     if (!eventDraftTeam)
-      throw new Error("evenement T5 equipe brouillon non cree");
-    const draftPublicRes = await request(`/cantines/${slugT5Draft}`);
-    const t5aAfterDraftEvent = (await request(`/cantines/${slugT5A}`)).text;
+      throw new Error("evenement public equipe brouillon non cree");
+    const draftPublicRes = await request(`/cantines/${slugPublicDraft}`);
+    const publicAAfterDraftEvent = (await request(`/cantines/${slugPublicA}`))
+      .text;
     check(
       failures,
       "page-evenement-equipe-non-publiee-absent",
       draftPublicRes.status === 404 &&
         !draftPublicRes.text.includes(draftEventName) &&
-        !t5aAfterDraftEvent.includes(draftEventName),
-      `page brouillon=${draftPublicRes.status}, present page A=${t5aAfterDraftEvent.includes(draftEventName)}`,
+        !publicAAfterDraftEvent.includes(draftEventName),
+      `page brouillon=${draftPublicRes.status}, present page A=${publicAAfterDraftEvent.includes(draftEventName)}`,
     );
 
-    const t5bBeforeUnpublish = t5bBeforeUnpublishRes.text;
+    const publicBBeforeUnpublish = publicBBeforeUnpublishRes.text;
     const unpublishB = await patchPage(
-      pageT5B.id,
+      pagePublicB.id,
       { published: false },
       owner.token,
     );
-    const t5bAfterUnpublish = await request(`/cantines/${slugT5B}`);
-    const t5aAfterUnpublishB = await request(`/cantines/${slugT5A}`);
+    const publicBAfterUnpublish = await request(`/cantines/${slugPublicB}`);
+    const publicAAfterUnpublishB = await request(`/cantines/${slugPublicA}`);
     check(
       failures,
       "page-evenement-multi-reste-sur-page-publiee",
       unpublishB.status === 200 &&
-        t5bBeforeUnpublish.includes(t5MultiName) &&
-        t5bAfterUnpublish.status === 404 &&
-        t5aAfterUnpublishB.text.includes(t5MultiName),
-      `unpublish B=${unpublishB.status}, page B=${t5bAfterUnpublish.status}, reste page A=${t5aAfterUnpublishB.text.includes(t5MultiName)}`,
+        publicBBeforeUnpublish.includes(publicMultiName) &&
+        publicBAfterUnpublish.status === 404 &&
+        publicAAfterUnpublishB.text.includes(publicMultiName),
+      `unpublish B=${unpublishB.status}, page B=${publicBAfterUnpublish.status}, reste page A=${publicAAfterUnpublishB.text.includes(publicMultiName)}`,
     );
     const unpublishA = await patchPage(
-      pageT5A.id,
+      pagePublicA.id,
       { published: false },
       owner.token,
     );
-    const t5aAfterUnpublish = await request(`/cantines/${slugT5A}`);
+    const publicAAfterUnpublish = await request(`/cantines/${slugPublicA}`);
     const unrelatedPageRes = pageOther
       ? await request(`/cantines/${pageOther.slug}`)
       : null;
@@ -3313,11 +3335,11 @@ async function main(): Promise<void> {
       failures,
       "page-evenement-sans-page-publiee-nulle-part",
       unpublishA.status === 200 &&
-        t5aAfterUnpublish.status === 404 &&
+        publicAAfterUnpublish.status === 404 &&
         !!unrelatedPageRes &&
         unrelatedPageRes.status === 200 &&
-        !unrelatedPageRes.text.includes(t5MultiName),
-      `unpublish A=${unpublishA.status}, page A=${t5aAfterUnpublish.status}, autre page=${unrelatedPageRes?.status}, present ailleurs=${unrelatedPageRes?.text.includes(t5MultiName)}`,
+        !unrelatedPageRes.text.includes(publicMultiName),
+      `unpublish A=${unpublishA.status}, page A=${publicAAfterUnpublish.status}, autre page=${unrelatedPageRes?.status}, present ailleurs=${unrelatedPageRes?.text.includes(publicMultiName)}`,
     );
 
     // --- 12. Etat vide annuaire (apres depublication de toutes les pages) --
@@ -3605,7 +3627,7 @@ async function main(): Promise<void> {
       `sitemap -> ${sitemapAfterLimit.status}`,
     );
 
-    // --- 14. T4 : sonde transactionnelle et Reply-To SMTP reel --------------
+    // --- 14. Sonde transactionnelle et Reply-To SMTP reel -------------------
     const updateSettings = (mutator: (settings: any) => void) => {
       const db = new Database(join(dirs.dataDir, "data.db"));
       try {

@@ -158,7 +158,7 @@ describe("Guards — visiteur redirigé vers la connexion, cache intact", () => 
   });
 
   it("authGuard, visiteur : modale de connexion + redirect /, cible mémorisée", async () => {
-    await expectVisitorRedirect(authGuard, "/dashboard/teams");
+    await expectVisitorRedirect(authGuard, "/dashboard");
   });
 
   it("eventGuard, visiteur : modale + redirect / sans toucher au cache", async () => {
@@ -170,7 +170,7 @@ describe("Guards — visiteur redirigé vers la connexion, cache intact", () => 
   });
 
   it("ouvrir la modale depuis la home efface l'intention périmée", async () => {
-    await expectVisitorRedirect(authGuard, "/dashboard/teams");
+    await expectVisitorRedirect(authGuard, "/dashboard");
 
     globalState.openAuthModal();
 

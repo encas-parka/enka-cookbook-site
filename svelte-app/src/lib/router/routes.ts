@@ -71,7 +71,6 @@ export const routes: Routes = {
     hooks: authGuard,
     "/": () => import("$lib/routes/DashboardPage.svelte"),
     "/user": () => import("$lib/routes/UserPage.svelte"),
-    "/teams": () => import("$lib/routes/TeamsManagement.svelte"),
     // Boîte de réception des demandes de contact (membres de l'équipe).
     "/teams/:teamId/contact": () =>
       import("$lib/routes/ContactRequestsRoute.svelte"),

@@ -214,9 +214,10 @@
       }
     }
 
-    // Vérifier que l'équipe existe
+    // Équipe inconnue : retour au tableau de bord, qui porte les cartes de
+    // toutes les équipes de l'utilisateur.
     if (!team) {
-      navigate("/dashboard/teams");
+      navigate("/dashboard");
     }
   });
 </script>

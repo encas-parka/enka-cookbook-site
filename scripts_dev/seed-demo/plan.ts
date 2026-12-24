@@ -9,14 +9,17 @@
 import {
   EVENT_PREFIX,
   RESPONSIBLE_KEYS,
+  type ContactRequestFixture,
   type DocumentFixture,
   type EventMaterielFixture,
   type EventScenario,
   type LoanScenario,
   type MaterialSpec,
   type ProductFixture,
+  type PublicEventFixture,
   type RecipeTypeR,
   type ResponsibleKey,
+  type TeamPageFixture,
   type TodoFixture,
 } from "./config.ts";
 
@@ -611,6 +614,117 @@ export function buildProjectionSourcedPayload(
     fromTeamName: teamName,
     loanId,
   };
+}
+
+// =============================================================================
+// PAGE PUBLIQUE D'ÉQUIPE, DEMANDES DE CONTACT ET ÉVÉNEMENT PUBLIÉ
+// =============================================================================
+
+/**
+ * Création de la page publique : toujours en brouillon (`published: false`) ;
+ * le hook de création force de toute façon `published = false` et génère le
+ * slug côté serveur. La publication est un update séparé.
+ */
+export function buildTeamPageCreatePayload(
+  fixture: TeamPageFixture,
+  teamId: string,
+): Record<string, unknown> {
+  return {
+    team: teamId,
+    summary: fixture.summary,
+    body: fixture.body,
+    contactEmail: fixture.contactEmail,
+    contactFormEnabled: fixture.contactFormEnabled,
+    region: fixture.region,
+    published: false,
+  };
+}
+
+export function buildTeamPagePublishPayload(): Record<string, unknown> {
+  return { published: true };
+}
+
+/**
+ * Demandes de contact de démonstration : `replies` est posé explicitement
+ * (tableau JSON) et daté relativement à J pour la demande répondue.
+ */
+export function buildContactRequestPayloads(
+  fixtures: ContactRequestFixture[],
+  teamId: string,
+  users: UsersByKey,
+  today: Date,
+): Array<{ fixture: ContactRequestFixture; payload: Record<string, unknown> }> {
+  return fixtures.map((fixture) => ({
+    fixture,
+    payload: {
+      team: teamId,
+      senderName: fixture.senderName,
+      senderEmail: fixture.senderEmail,
+      message: fixture.message,
+      status: fixture.status,
+      replies: fixture.reply
+        ? [
+            {
+              at: isoAt(
+                dayFrom(today, fixture.reply.offset),
+                fixture.reply.hour,
+              ),
+              byName: users[fixture.reply.byName].name,
+              body: fixture.reply.body,
+              emailOk: true,
+            },
+          ]
+        : [],
+    },
+  }));
+}
+
+/**
+ * Opt-in public de l'événement : `listedPublicly` et les quatre champs
+ * publics, dont les dates relatives à J (fin optionnelle → `null`).
+ */
+export function buildEventPublicPatch(
+  fixture: PublicEventFixture,
+  today: Date,
+): Record<string, unknown> {
+  return {
+    listedPublicly: true,
+    publicDescription: fixture.publicDescription,
+    publicDateStart: isoAt(dayFrom(today, fixture.publicStartOffset)),
+    publicDateEnd:
+      fixture.publicEndOffset !== undefined
+        ? isoAt(dayFrom(today, fixture.publicEndOffset))
+        : null,
+    publicLocation: fixture.publicLocation,
+  };
+}
+
+/** Retire un événement démo partagé du public sans supprimer le record. */
+export function buildEventUnpublishPatch(): Record<string, unknown> {
+  return {
+    listedPublicly: false,
+    publicDescription: "",
+    publicDateStart: null,
+    publicDateEnd: null,
+    publicLocation: "",
+  };
+}
+
+/** Vrai si l'événement porte une trace publique à retirer au nettoyage. */
+export function hasPublicEventData(event: {
+  listedPublicly?: boolean | null;
+  publicDescription?: string | null;
+  publicDateStart?: string | null;
+  publicDateEnd?: string | null;
+  publicLocation?: string | null;
+}): boolean {
+  return Boolean(
+    event.listedPublicly ||
+    event.publicDescription ||
+    event.publicDateStart ||
+    event.publicDateEnd ||
+    event.publicLocation,
+  );
 }
 
 // =============================================================================

@@ -83,6 +83,17 @@ export class PbClient {
     });
   }
 
+  async update<T = { id: string }>(
+    collection: string,
+    id: string,
+    body: Record<string, unknown>,
+  ): Promise<T> {
+    return this.request<T>(`/api/collections/${collection}/records/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    });
+  }
+
   async remove(collection: string, id: string): Promise<void> {
     try {
       await this.request<null>(`/api/collections/${collection}/records/${id}`, {

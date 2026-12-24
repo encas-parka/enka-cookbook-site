@@ -16,6 +16,7 @@
 
 import { join } from "path";
 import {
+  CONTACT_REQUEST_FIXTURES,
   DEV_EMAIL_ENV,
   DOCUMENT_FIXTURES,
   EVENT_MATERIEL_FIXTURES,
@@ -23,18 +24,23 @@ import {
   EVENT_SCENARIOS,
   LOAN_SCENARIOS,
   PRODUCT_FIXTURES,
+  PUBLIC_EVENT_FIXTURE,
   RESPONSIBLE_KEYS,
   TEAM_DESCRIPTION,
   TEAM_MARKER,
   TEAM_NAME,
+  TEAM_PAGE_FIXTURE,
   TODO_FIXTURES,
   buildMaterialSpecs,
   type ResponsibleKey,
 } from "./config.ts";
 import {
+  buildContactRequestPayloads,
   buildEventMaterielAllocationPayload,
   buildEventMaterielHeaderPayload,
   buildEventPayloads,
+  buildEventPublicPatch,
+  buildEventUnpublishPatch,
   buildLoanPayloads,
   buildMaterialPayloads,
   buildProductPayloads,
@@ -42,7 +48,10 @@ import {
   buildProjectionSourcedPayload,
   buildPurchasePayloads,
   buildTeamdocPayloads,
+  buildTeamPageCreatePayload,
+  buildTeamPagePublishPayload,
   buildTodoPayloads,
+  hasPublicEventData,
   isDemoEvent,
   localDay,
   selectRecipesForEvents,
@@ -69,6 +78,17 @@ interface EventRecord {
   id: string;
   name: string;
   teams?: string[];
+  listedPublicly?: boolean;
+  publicDescription?: string;
+  publicDateStart?: string;
+  publicDateEnd?: string;
+  publicLocation?: string;
+}
+
+interface TeamPageRecord {
+  id: string;
+  slug?: string;
+  published?: boolean;
 }
 
 interface LoanRecord {
@@ -92,9 +112,12 @@ interface RawMaterialRecord {
 interface CleanupPlan {
   team: TeamRecord | null;
   events: EventRecord[];
+  eventsToUnpublish: EventRecord[];
   loans: LoanRecord[];
   materials: MaterialRecordLike[];
   teamdocs: Array<{ id: string }>;
+  teamPages: TeamPageRecord[];
+  contactRequests: Array<{ id: string }>;
 }
 
 interface SeedResult {
@@ -109,6 +132,9 @@ interface SeedResult {
   eventMaterielCount: number;
   todoCount: number;
   documentCount: number;
+  teamPageSlug: string;
+  contactRequestCount: number;
+  publishedEventCount: number;
   selectedTitles: string[];
   missingTypes: string[];
 }
@@ -173,9 +199,16 @@ function printCleanupPlan(plan: CleanupPlan): void {
     }
   }
   console.log(`   Événements : ${plan.events.length}`);
+  if (plan.eventsToUnpublish.length > 0) {
+    console.log(
+      `   Événements à retirer du public : ${plan.eventsToUnpublish.length}`,
+    );
+  }
   console.log(`   Prêts      : ${plan.loans.length}`);
   console.log(`   Matériels  : ${plan.materials.length}`);
   console.log(`   Teamdocs   : ${plan.teamdocs.length}`);
+  console.log(`   Pages publ.: ${plan.teamPages.length}`);
+  console.log(`   Demandes   : ${plan.contactRequests.length}`);
 }
 
 function printRecipeSelection(selection: RecipeSelection): void {
@@ -209,6 +242,9 @@ function printSummary(
   console.log(`   Matériel ev : ${result.eventMaterielCount}`);
   console.log(`   Tâches      : ${result.todoCount}`);
   console.log(`   Documents   : ${result.documentCount}`);
+  console.log(`   Page publ.  : /cantines/${result.teamPageSlug} (publiée)`);
+  console.log(`   Demandes    : ${result.contactRequestCount}`);
+  console.log(`   Évén. publ. : ${result.publishedEventCount}`);
   console.log(`   Recettes    : ${result.selectedTitles.length}`);
   if (result.missingTypes.length > 0) {
     console.log(`   Types absents (repli) : ${result.missingTypes.join(", ")}`);
@@ -264,12 +300,31 @@ async function findCleanupPlan(pb: PbClient): Promise<CleanupPlan> {
       "materiel_loan",
       `ownerName = "${TEAM_NAME}"`,
     );
-    return { team: null, events: [], loans, materials: [], teamdocs: [] };
+    return {
+      team: null,
+      events: [],
+      eventsToUnpublish: [],
+      loans,
+      materials: [],
+      teamdocs: [],
+      teamPages: [],
+      contactRequests: [],
+    };
   }
 
-  const events = (
-    await pb.listAll<EventRecord>("events", `teams ~ "${team.id}"`)
-  ).filter((event) => isDemoEvent(event, team.id, EVENT_PREFIX));
+  const teamEvents = await pb.listAll<EventRecord>(
+    "events",
+    `teams ~ "${team.id}"`,
+  );
+  const events = teamEvents.filter((event) =>
+    isDemoEvent(event, team.id, EVENT_PREFIX),
+  );
+  // Un événement démo partagé avec une autre équipe n'est jamais supprimé :
+  // on lui retire ses champs publics pour ne plus l'exposer publiquement.
+  const eventsToUnpublish = teamEvents.filter(
+    (event) =>
+      !isDemoEvent(event, team.id, EVENT_PREFIX) && hasPublicEventData(event),
+  );
 
   const loans = await pb.listAll<LoanRecord>(
     "materiel_loan",
@@ -291,8 +346,25 @@ async function findCleanupPlan(pb: PbClient): Promise<CleanupPlan> {
     "teamdocs",
     `teamId = "${team.id}"`,
   );
+  const teamPages = await pb.listAll<TeamPageRecord>(
+    "team_pages",
+    `team = "${team.id}"`,
+  );
+  const contactRequests = await pb.listAll<{ id: string }>(
+    "team_contact_requests",
+    `team = "${team.id}"`,
+  );
 
-  return { team, events, loans, materials, teamdocs };
+  return {
+    team,
+    events,
+    eventsToUnpublish,
+    loans,
+    materials,
+    teamdocs,
+    teamPages,
+    contactRequests,
+  };
 }
 
 // =============================================================================
@@ -305,6 +377,15 @@ async function applyCleanup(pb: PbClient, plan: CleanupPlan): Promise<void> {
     await pb.remove("events", event.id);
   }
   console.log(`   Événements supprimés : ${plan.events.length}`);
+
+  for (const event of plan.eventsToUnpublish) {
+    await pb.update("events", event.id, buildEventUnpublishPatch());
+  }
+  if (plan.eventsToUnpublish.length > 0) {
+    console.log(
+      `   Événements retirés du public : ${plan.eventsToUnpublish.length}`,
+    );
+  }
 
   for (const loan of plan.loans) {
     await pb.remove("materiel_loan", loan.id);
@@ -322,6 +403,16 @@ async function applyCleanup(pb: PbClient, plan: CleanupPlan): Promise<void> {
     await pb.remove("teamdocs", teamdoc.id);
   }
   console.log(`   Teamdocs supprimés   : ${plan.teamdocs.length}`);
+
+  for (const request of plan.contactRequests) {
+    await pb.remove("team_contact_requests", request.id);
+  }
+  console.log(`   Demandes supprimées  : ${plan.contactRequests.length}`);
+
+  for (const page of plan.teamPages) {
+    await pb.remove("team_pages", page.id);
+  }
+  console.log(`   Pages publ. supprimées: ${plan.teamPages.length}`);
 
   if (plan.team) {
     await pb.remove("teams", plan.team.id);
@@ -360,6 +451,38 @@ async function createSeed(
     isPublic: false,
   });
   console.log(`   Équipe : ${team.name} (${team.id})`);
+
+  // --- Page publique : créer en brouillon (le hook force published=false et
+  // génère le slug), puis publier. --------------------------------------------
+  const draftPage = await pb.create<TeamPageRecord>(
+    "team_pages",
+    buildTeamPageCreatePayload(TEAM_PAGE_FIXTURE, team.id),
+  );
+  const publishedPage = await pb.update<TeamPageRecord>(
+    "team_pages",
+    draftPage.id,
+    buildTeamPagePublishPayload(),
+  );
+  if (publishedPage.published !== true || !publishedPage.slug) {
+    throw new Error(
+      `Page publique non publiée ou sans slug (published=${publishedPage.published}, slug=${publishedPage.slug}).`,
+    );
+  }
+  console.log(
+    `   Page publique : ${publishedPage.slug} (brouillon ${draftPage.id} → publiée)`,
+  );
+
+  // --- Demandes de contact de démonstration ---------------------------------
+  const contactPlans = buildContactRequestPayloads(
+    CONTACT_REQUEST_FIXTURES,
+    team.id,
+    users,
+    today,
+  );
+  for (const { payload } of contactPlans) {
+    await pb.create("team_contact_requests", payload);
+  }
+  console.log(`   Demandes de contact : ${contactPlans.length}`);
 
   // --- Matériel (catalogue de l'app) ---
   const materialPlans = buildMaterialPayloads(
@@ -400,6 +523,21 @@ async function createSeed(
       `   Événement ${scenario.key} : ${record.name ?? scenario.name} (${record.id})`,
     );
   }
+
+  // --- Événement publié : l'événement confirmé à venir est coché
+  // `listedPublicly` avec ses quatre champs publics distincts. --------------
+  const publicEvent = eventsByKey.get(PUBLIC_EVENT_FIXTURE.eventKey);
+  if (!publicEvent) {
+    throw new Error(
+      `Événement à publier introuvable : ${PUBLIC_EVENT_FIXTURE.eventKey}.`,
+    );
+  }
+  await pb.update(
+    "events",
+    publicEvent.id,
+    buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, today),
+  );
+  console.log(`   Événement publié : ${publicEvent.name}`);
 
   // --- Produits et achats (événements passé et en cours seulement) ---
   let productCount = 0;
@@ -556,6 +694,9 @@ async function createSeed(
     eventMaterielCount,
     todoCount,
     documentCount: documentPlans.length,
+    teamPageSlug: publishedPage.slug,
+    contactRequestCount: contactPlans.length,
+    publishedEventCount: 1,
     selectedTitles: selection.selectedTitles,
     missingTypes: selection.missingTypes,
   };

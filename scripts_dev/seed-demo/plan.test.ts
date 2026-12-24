@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CONTACT_REQUEST_FIXTURES,
   DOCUMENT_FIXTURES,
   EVENT_MATERIEL_FIXTURES,
   EVENT_PREFIX,
@@ -7,13 +8,18 @@ import {
   LOAN_SCENARIOS,
   PREDEFINED_TODO_TASKS,
   PRODUCT_FIXTURES,
+  PUBLIC_EVENT_FIXTURE,
+  TEAM_PAGE_FIXTURE,
   TODO_FIXTURES,
   buildMaterialSpecs,
 } from "./config.ts";
 import {
+  buildContactRequestPayloads,
   buildEventMaterielAllocationPayload,
   buildEventMaterielHeaderPayload,
   buildEventPayloads,
+  buildEventPublicPatch,
+  buildEventUnpublishPatch,
   buildLoanPayloads,
   buildMaterialPayloads,
   buildProductPayloads,
@@ -21,8 +27,11 @@ import {
   buildProjectionSourcedPayload,
   buildPurchasePayloads,
   buildTeamdocPayloads,
+  buildTeamPageCreatePayload,
+  buildTeamPagePublishPayload,
   buildTodoPayloads,
   dayFrom,
+  hasPublicEventData,
   isDemoEvent,
   isoAt,
   selectRecipesForEvents,
@@ -530,6 +539,97 @@ describe("tâches", () => {
       TODO_FIXTURES.current.map((todo) => todo.status ?? "todo"),
     );
     expect(statuses.size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("page publique, demandes de contact et événement publié", () => {
+  test("la page publique naît en brouillon puis se publie séparément", () => {
+    const create = buildTeamPageCreatePayload(TEAM_PAGE_FIXTURE, "team-1");
+    expect(create.team).toBe("team-1");
+    expect(create.published).toBe(false);
+    expect(create.contactFormEnabled).toBe(true);
+    expect(create.region).toBe(TEAM_PAGE_FIXTURE.region);
+    expect(create.contactEmail).toBe(TEAM_PAGE_FIXTURE.contactEmail);
+    expect(String(create.summary).length).toBeLessThanOrEqual(350);
+    expect(String(create.body).length).toBeLessThanOrEqual(2000);
+    expect(buildTeamPagePublishPayload()).toEqual({ published: true });
+  });
+
+  test("la fixture de page porte une région connue et un email valide", () => {
+    expect(TEAM_PAGE_FIXTURE.contactFormEnabled).toBe(true);
+    expect(
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(TEAM_PAGE_FIXTURE.contactEmail),
+    ).toBe(true);
+    expect(TEAM_PAGE_FIXTURE.summary.length).toBeGreaterThan(0);
+    expect(TEAM_PAGE_FIXTURE.body.length).toBeGreaterThan(0);
+  });
+
+  test("deux demandes aux statuts distincts, la répondue porte sa réponse datée", () => {
+    expect(CONTACT_REQUEST_FIXTURES).toHaveLength(2);
+    expect(new Set(CONTACT_REQUEST_FIXTURES.map((f) => f.status))).toEqual(
+      new Set(["new", "answered"]),
+    );
+
+    const plans = buildContactRequestPayloads(
+      CONTACT_REQUEST_FIXTURES,
+      "team-1",
+      USERS,
+      TODAY,
+    );
+    expect(plans).toHaveLength(2);
+
+    const fresh = plans.find(({ fixture }) => fixture.key === "new")!;
+    expect(fresh.payload.status).toBe("new");
+    expect(fresh.payload.replies).toEqual([]);
+
+    const answered = plans.find(({ fixture }) => fixture.key === "answered")!;
+    expect(answered.payload.status).toBe("answered");
+    const replies = answered.payload.replies as Array<Record<string, unknown>>;
+    expect(replies).toHaveLength(1);
+    expect(replies[0].byName).toBe(USERS.ghalb.name);
+    expect(replies[0].emailOk).toBe(true);
+    expect(replies[0].at).toBe(isoAt(dayFrom(TODAY, -1), 9));
+  });
+
+  test("l'événement publié porte les 4 champs publics, dates publiques relatives à J", () => {
+    const patch = buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, TODAY);
+    expect(patch.listedPublicly).toBe(true);
+    expect(patch.publicDescription).toBe(
+      PUBLIC_EVENT_FIXTURE.publicDescription,
+    );
+    expect(patch.publicLocation).toBe(PUBLIC_EVENT_FIXTURE.publicLocation);
+    expect(patch.publicDateStart).toBe(
+      isoAt(dayFrom(TODAY, PUBLIC_EVENT_FIXTURE.publicStartOffset)),
+    );
+    expect(patch.publicDateEnd).toBe(
+      isoAt(dayFrom(TODAY, PUBLIC_EVENT_FIXTURE.publicEndOffset!)),
+    );
+    const withoutEnd = buildEventPublicPatch(
+      { ...PUBLIC_EVENT_FIXTURE, publicEndOffset: undefined },
+      TODAY,
+    );
+    expect(withoutEnd.publicDateEnd).toBeNull();
+  });
+
+  test("le retrait public efface les champs publics sans supprimer l'événement", () => {
+    const unpublish = buildEventUnpublishPatch();
+    expect(unpublish).toEqual({
+      listedPublicly: false,
+      publicDescription: "",
+      publicDateStart: null,
+      publicDateEnd: null,
+      publicLocation: "",
+    });
+  });
+
+  test("hasPublicEventData détecte toute trace publique", () => {
+    expect(hasPublicEventData({})).toBe(false);
+    expect(hasPublicEventData({ listedPublicly: false })).toBe(false);
+    expect(hasPublicEventData({ listedPublicly: true })).toBe(true);
+    expect(hasPublicEventData({ publicDescription: "x" })).toBe(true);
+    expect(hasPublicEventData({ publicDateStart: "2026-01-01" })).toBe(true);
+    expect(hasPublicEventData({ publicDateEnd: "2026-01-02" })).toBe(true);
+    expect(hasPublicEventData({ publicLocation: "Lieu" })).toBe(true);
   });
 });
 

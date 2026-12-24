@@ -1029,3 +1029,102 @@ export const TODO_FIXTURES: Record<"current" | "upcoming", TodoFixture[]> = {
   ],
   upcoming: buildUpcomingTodos(),
 };
+
+// =============================================================================
+// PAGE PUBLIQUE D'ÉQUIPE, DEMANDES DE CONTACT ET ÉVÉNEMENT PUBLIÉ
+// =============================================================================
+
+/**
+ * Page publique de l'équipe démo : publiée en deux temps (création brouillon —
+ * le hook force `published = false` — puis `update { published: true }`).
+ * `contactEmail` de dev en `.test` : aucune adresse réelle.
+ */
+export interface TeamPageFixture {
+  summary: string;
+  body: string;
+  region: string;
+  contactEmail: string;
+  contactFormEnabled: boolean;
+}
+
+export const TEAM_PAGE_FIXTURE: TeamPageFixture = {
+  summary:
+    "Cantine solidaire de démonstration : repas partagés, matériel prêté et événements ouverts aux bénévoles.",
+  body: [
+    "Nous cuisinons ensemble pour les événements du quartier, avec du matériel mutualisé et des menus de saison.",
+    "",
+    "Vous voulez cuisiner avec nous ou organiser un repas ? Écrivez-nous via le formulaire de contact de cette page.",
+  ].join("\n"),
+  region: "hauts-de-france",
+  contactEmail: "equipe-demo@example.test",
+  contactFormEnabled: true,
+};
+
+/**
+ * Deux demandes de contact de démonstration aux statuts distincts : une
+ * nouvelle (`new`) et une déjà traitée avec une réponse (`answered`).
+ */
+export interface ContactRequestReplyFixture {
+  /** Offset en jours par rapport à J. */
+  offset: number;
+  /** Heure UTC de la réponse. */
+  hour: number;
+  byName: ResponsibleKey;
+  body: string;
+}
+
+export interface ContactRequestFixture {
+  key: "new" | "answered";
+  senderName: string;
+  senderEmail: string;
+  message: string;
+  status: "new" | "answered";
+  reply?: ContactRequestReplyFixture;
+}
+
+export const CONTACT_REQUEST_FIXTURES: ContactRequestFixture[] = [
+  {
+    key: "new",
+    senderName: "Camille Durand",
+    senderEmail: "camille.durand@example.test",
+    message:
+      "Bonjour, nous organisons une fête de quartier samedi prochain et cherchons une équipe pour préparer un repas pour une centaine de personnes. Seriez-vous disponibles ?",
+    status: "new",
+  },
+  {
+    key: "answered",
+    senderName: "Léa Martin",
+    senderEmail: "lea.martin@example.test",
+    message:
+      "Bonjour, notre association organise un brunch le mois prochain. Proposez-vous ce type de prestation ?",
+    status: "answered",
+    reply: {
+      offset: -1,
+      hour: 9,
+      byName: "ghalb",
+      body: "Bonjour Léa, merci pour votre message. Oui, nous pouvons préparer un brunch pour votre association : dites-nous la date et le nombre de convives.",
+    },
+  },
+];
+
+/**
+ * Événement démo publié : l'événement confirmé à venir (`upcoming`) est coché
+ * `listedPublicly` avec des champs publics distincts de ses champs internes
+ * (dates publiques plus courtes, lieu du service distinct du lieu de cuisine).
+ */
+export interface PublicEventFixture {
+  eventKey: "upcoming";
+  publicDescription: string;
+  publicStartOffset: number;
+  publicEndOffset?: number;
+  publicLocation: string;
+}
+
+export const PUBLIC_EVENT_FIXTURE: PublicEventFixture = {
+  eventKey: "upcoming",
+  publicDescription:
+    "Nous cuisinerons pour la cantine solidaire du quartier : plats maison servis sur place le midi et le soir.",
+  publicStartOffset: 10,
+  publicEndOffset: 12,
+  publicLocation: "Place de la mairie",
+};

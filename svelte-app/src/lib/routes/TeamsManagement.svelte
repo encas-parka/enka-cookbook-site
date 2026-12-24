@@ -5,6 +5,7 @@
   import TeamCard from "$lib/components/teams/TeamCard.svelte";
   import CreateTeamModal from "$lib/components/teams/CreateTeamModal.svelte";
   import TeamDetailModal from "$lib/components/teams/TeamDetailModal.svelte";
+  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
@@ -54,40 +55,42 @@
   </button>
 {/snippet}
 
-<div class="mx-auto max-w-7xl px-4 py-8" transition:fade>
-  <!-- Contenu -->
-  {#if !globalState.isAuthenticated}
-    <div class="alert alert-warning">
-      <span>Vous devez être connecté pour voir vos équipes</span>
-    </div>
-  {:else if teamsStore.count === 0}
-    <!-- Empty state -->
-    <div
-      class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
-    >
-      <div class="bg-base-200 mb-4 inline-block rounded-full p-4">
-        <Users class="h-8 w-8 opacity-50" />
+<div transition:fade>
+  <PageContent width="work">
+    <!-- Contenu -->
+    {#if !globalState.isAuthenticated}
+      <div class="alert alert-warning">
+        <span>Vous devez être connecté pour voir vos équipes</span>
       </div>
-      <h3 class="mb-2 text-lg font-bold">Aucune équipe</h3>
-      <p class="text-base-content/60 mb-6">
-        Vous n'avez pas encore créé ou rejoint d'équipe.
-      </p>
-      <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
-        Créer ma première équipe
-      </button>
-    </div>
-  {:else}
-    <!-- Liste des équipes -->
-    <div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-      {#each teamsStore.teams as team (team.id)}
-        <TeamCard
-          {team}
-          teamId={team.id}
-          onClick={(teamId) => openTeamDetails(teamId)}
-        />
-      {/each}
-    </div>
-  {/if}
+    {:else if teamsStore.count === 0}
+      <!-- Empty state -->
+      <div
+        class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-20 text-center"
+      >
+        <div class="bg-base-200 mb-4 inline-block rounded-full p-4">
+          <Users class="h-8 w-8 opacity-50" />
+        </div>
+        <h3 class="mb-2 text-lg font-bold">Aucune équipe</h3>
+        <p class="text-base-content/60 mb-6">
+          Vous n'avez pas encore créé ou rejoint d'équipe.
+        </p>
+        <button class="btn btn-primary btn-sm" onclick={openCreateModal}>
+          Créer ma première équipe
+        </button>
+      </div>
+    {:else}
+      <!-- Liste des équipes -->
+      <div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {#each teamsStore.teams as team (team.id)}
+          <TeamCard
+            {team}
+            teamId={team.id}
+            onClick={(teamId) => openTeamDetails(teamId)}
+          />
+        {/each}
+      </div>
+    {/if}
+  </PageContent>
 </div>
 
 <!-- Modals -->

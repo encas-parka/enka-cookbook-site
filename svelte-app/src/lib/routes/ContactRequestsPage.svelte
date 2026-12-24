@@ -186,19 +186,19 @@
   </span>
 {/snippet}
 
-<PageBack label="Retour au tableau de bord" go={goBack} />
-
-<PageHeader title="Demandes de contact">
-  {#snippet meta()}
-    {#if team}
-      <p class="text-base-content/70 text-sm" data-role="contact-team-name">
-        {team.name}
-      </p>
-    {/if}
-  {/snippet}
-</PageHeader>
-
 <PageContent width="work">
+  <PageBack label="Retour au tableau de bord" go={goBack} />
+
+  <PageHeader title="Demandes de contact">
+    {#snippet meta()}
+      {#if team}
+        <p class="text-base-content/70 text-sm" data-role="contact-team-name">
+          {team.name}
+        </p>
+      {/if}
+    {/snippet}
+  </PageHeader>
+
   {#if !teamId}
     <div class="alert alert-warning" role="alert">
       <span>Équipe introuvable.</span>

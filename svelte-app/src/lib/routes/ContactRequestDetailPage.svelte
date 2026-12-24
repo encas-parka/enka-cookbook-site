@@ -172,18 +172,18 @@
   }
 </script>
 
-<PageBack
-  label="Retour aux demandes de contact"
-  go={goBackToList}
-  disabled={sendingReply || archiving || deleting}
-/>
+<PageContent width="reading">
+  <PageBack
+    label="Retour aux demandes de contact"
+    go={goBackToList}
+    disabled={sendingReply || archiving || deleting}
+  />
 
-{#if !teamId || !requestId}
-  <div class="alert alert-warning" role="alert">
-    <span>Demande de contact introuvable.</span>
-  </div>
-{:else if !loaded && !readError}
-  <PageContent width="reading">
+  {#if !teamId || !requestId}
+    <div class="alert alert-warning" role="alert">
+      <span>Demande de contact introuvable.</span>
+    </div>
+  {:else if !loaded && !readError}
     <div class="flex justify-center py-12" data-role="contact-loading">
       <div class="text-center">
         <div class="loading loading-lg loading-spinner text-primary"></div>
@@ -192,9 +192,7 @@
         </p>
       </div>
     </div>
-  </PageContent>
-{:else if readError && !request}
-  <PageContent width="reading">
+  {:else if readError && !request}
     <RetryNotice
       message="Impossible de charger la demande de contact."
       retrying={loading}
@@ -202,9 +200,7 @@
         void contactRequestsStore.load(teamId, { force: true });
       }}
     />
-  </PageContent>
-{:else if !request}
-  <PageContent width="reading">
+  {:else if !request}
     <div
       class="rounded-box border-base-200 bg-base-200 border-2 border-dashed py-16 text-center"
       data-role="contact-not-found"
@@ -213,9 +209,7 @@
         Cette demande de contact est introuvable ou vous n'y avez pas accès.
       </p>
     </div>
-  </PageContent>
-{:else}
-  <PageContent width="reading">
+  {:else}
     <PageHeader title={request.senderName}>
       {#snippet badge()}
         <span
@@ -370,8 +364,8 @@
         </div>
       </form>
     </section>
-  </PageContent>
-{/if}
+  {/if}
+</PageContent>
 
 {#if pendingDelete}
   <ConfirmModal

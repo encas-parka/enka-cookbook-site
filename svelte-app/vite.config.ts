@@ -53,7 +53,14 @@ const pwaConfig: Partial<VitePWAOptions> = {
     ],
   },
   workbox: {
-    globPatterns: ["assets/**/*.{js,css,woff2}", "fonts/**/*.{css,woff2}"],
+    // index.html explicite : le fallback de navigation l'appelle
+    // (createHandlerBoundToURL), workbox-precaching exige qu'il soit precaché ;
+    // pas de *.html pour ne pas embarquer public/confidentialite.html.
+    globPatterns: [
+      "index.html",
+      "assets/**/*.{js,css,woff2}",
+      "fonts/**/*.{css,woff2}",
+    ],
     // Les pages publiques servies par PocketBase ne doivent jamais recevoir
     // la coque SPA depuis le service worker (navigation directe vers PB).
     navigateFallbackDenylist: [

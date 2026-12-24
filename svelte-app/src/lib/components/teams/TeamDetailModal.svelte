@@ -1,14 +1,34 @@
 <script lang="ts">
-  import { X, Users, Mail, Settings, Trash2 } from "@lucide/svelte";
+  import {
+    X,
+    Users,
+    Mail,
+    Settings,
+    Trash2,
+    Globe,
+    Copy,
+    ExternalLink,
+    Eye,
+  } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { teamPageStore } from "$lib/stores/TeamPageStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
+  import {
+    isTeamPageRegion,
+    isValidTeamPageContactEmail,
+    type TeamPage,
+    type TeamPageInput,
+  } from "$lib/services/pb-team-pages";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { copyLink } from "$lib/utils/share-utils";
   import TeamMembersList from "./TeamMembersList.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
+  import TeamPublicPageFields from "./TeamPublicPageFields.svelte";
+  import TeamPagePreviewModal from "./TeamPagePreviewModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -29,6 +49,7 @@
   let currentTab = $state<string>(initialTab);
   let confirmDeleteTeam = $state(false);
   let confirmDiscardChanges = $state(false);
+  let confirmPublishToggle = $state(false);
   let loading = $state(false);
 
   // État pour le formulaire d'invitation
@@ -48,9 +69,12 @@
   });
 
   const isOwner = $derived(userRole === "owner");
-  // Un non-owner ne peut pas atteindre l'onglet Invitations (masqué) ni l'éditer.
+  // Un non-owner ne peut pas atteindre les onglets owner-only (masqués) ni les
+  // éditer, même quand `initialTab` les vise.
   const activeTab = $derived(
-    !isOwner && currentTab === "invitations" ? "members" : currentTab,
+    !isOwner && (currentTab === "invitations" || currentTab === "public-page")
+      ? "members"
+      : currentTab,
   );
 
   // État du formulaire de paramètres
@@ -63,9 +87,85 @@
   let baseline = $state("");
   let initializedFor = $state<string | null>(null);
 
-  const hasChanges = $derived(
+  const settingsDirty = $derived(
     baseline !== "" && currentSignature() !== baseline,
   );
+
+  // --- Onglet « Page publique » (owners seuls) -----------------------------
+  let pageSummary = $state("");
+  let pageBody = $state("");
+  let pageRegion = $state<string>("");
+  let pageContactFormEnabled = $state(true);
+  let pageContactEmail = $state("");
+  let pageBaseline = $state("");
+  let pageInitializedFor = $state<string | null>(null);
+  let pageSaving = $state(false);
+  let publishBusy = $state(false);
+  let previewOpen = $state(false);
+  let previewSlug = $state<string | null>(null);
+
+  const publicPage = $derived(teamId ? teamPageStore.page(teamId) : null);
+  const publicPageLoaded = $derived(
+    teamId ? teamPageStore.isLoaded(teamId) : false,
+  );
+  const publicPageReadError = $derived(teamPageStore.readError);
+  const publicPageLoading = $derived(teamPageStore.loading);
+
+  const pageDirty = $derived(
+    pageInitializedFor !== null && pageSignature() !== pageBaseline,
+  );
+  const hasChanges = $derived(settingsDirty || pageDirty);
+
+  const pageRegionValid = $derived(isTeamPageRegion(pageRegion));
+  const pageContactEmailValid = $derived(
+    !pageContactFormEnabled || isValidTeamPageContactEmail(pageContactEmail),
+  );
+  const pageValid = $derived(pageRegionValid && pageContactEmailValid);
+  const publishBlockReason = $derived.by(() => {
+    if (pageDirty) return "Enregistrez vos modifications avant de publier";
+    if (!pageRegionValid) return "Choisissez une région pour publier la page.";
+    if (!pageContactEmailValid)
+      return "Renseignez une adresse email valide pour publier avec le formulaire de contact.";
+    return "";
+  });
+  const publishBlocked = $derived(
+    pageDirty || !pageValid || pageSaving || publishBusy,
+  );
+  const publicPageUrl = $derived(
+    publicPage ? `${window.location.origin}/cantines/${publicPage.slug}` : "",
+  );
+
+  // L'identité est notifiée au store (patron RecipeReviewsSection) : le store
+  // ne lit ni globalState ni pb.authStore. Un changement vide son cache.
+  $effect(() => {
+    const userId = globalState.userId;
+    untrack(() => teamPageStore.setIdentity(userId ?? null));
+  });
+
+  // Charge la page à l'activation de l'onglet owner (TTL géré par le store).
+  $effect(() => {
+    const id = teamId;
+    const tab = activeTab;
+    if (!id || !isOwner || tab !== "public-page") return;
+    untrack(() => {
+      void teamPageStore.load(id);
+    });
+  });
+
+  // Remplit le formulaire une fois par équipe quand la lecture est résolue
+  // (page présente ou absente). Une mutation ultérieure du store (publication)
+  // ne réécrit pas la saisie en cours.
+  $effect(() => {
+    const id = teamId;
+    const loaded = publicPageLoaded;
+    const page = publicPage;
+    if (!id || !loaded || pageInitializedFor === id) return;
+    untrack(() => {
+      pageInitializedFor = id;
+      fillPageFormFrom(page);
+      pageBaseline = pageSignature();
+    });
+  });
 
   // Remplissage une fois par ouverture (teamId). Une mise à jour de la team
   // en cours d'édition (SSE, fetchTeam) ne doit pas écraser la saisie.
@@ -73,6 +173,8 @@
     if (teamId === null) {
       initializedFor = null;
       baseline = "";
+      pageInitializedFor = null;
+      pageBaseline = "";
       return;
     }
     if (!team || initializedFor === teamId) return;
@@ -85,10 +187,38 @@
     return JSON.stringify([editName, editDescription, editCity]);
   }
 
+  function pageSignature(): string {
+    return JSON.stringify([
+      pageSummary,
+      pageBody,
+      pageRegion,
+      pageContactFormEnabled,
+      pageContactEmail,
+    ]);
+  }
+
   function fillFormFrom(source: EnrichedTeam): void {
     editName = source.name;
     editDescription = source.description || "";
     editCity = source.city || "";
+  }
+
+  function fillPageFormFrom(page: TeamPage | null): void {
+    pageSummary = page?.summary ?? "";
+    pageBody = page?.body ?? "";
+    pageRegion = page?.region ?? "";
+    pageContactFormEnabled = page?.contactFormEnabled ?? true;
+    pageContactEmail = page?.contactEmail ?? "";
+  }
+
+  function currentPageInput(): TeamPageInput {
+    return {
+      summary: pageSummary.trim(),
+      body: pageBody.trim(),
+      region: isTeamPageRegion(pageRegion) ? pageRegion : "",
+      contactEmail: pageContactEmail.trim(),
+      contactFormEnabled: pageContactFormEnabled,
+    };
   }
 
   /**
@@ -112,7 +242,7 @@
   // Sauvegarder les modifications
   async function saveSettings() {
     if (!allowWrite()) return;
-    if (!team || !hasChanges) return;
+    if (!team || !settingsDirty) return;
 
     // Baseline = valeurs d'ouverture. N'envoyer que les champs modifiés :
     // un champ intact ne doit pas réécrire une mise à jour distante arrivée
@@ -143,6 +273,69 @@
     } finally {
       loading = false;
     }
+  }
+
+  // Enregistrer la page publique (crée le brouillon au premier save)
+  async function savePublicPage() {
+    if (!allowWrite()) return;
+    if (!teamId || !pageDirty || !pageValid) return;
+
+    pageSaving = true;
+    try {
+      const input = currentPageInput();
+      const saved = publicPage
+        ? await teamPageStore.update(teamId, publicPage.id, input)
+        : await teamPageStore.create(teamId, input);
+      // Relit l'état persisté (le serveur a généré le slug et forcé le
+      // brouillon) : la baseline recapturée rend Enregistrer inactif.
+      fillPageFormFrom(saved);
+      pageBaseline = pageSignature();
+      pageInitializedFor = teamId;
+    } catch (err) {
+      reportActionError(err, { context: "TeamDetailModal.savePublicPage" });
+    } finally {
+      pageSaving = false;
+    }
+  }
+
+  // Bascule Publier/Masquer : n'agit que sur l'état enregistré
+  function requestPublishToggle() {
+    if (!publicPage || pageDirty || !pageValid) return;
+    confirmPublishToggle = true;
+  }
+
+  async function togglePublished() {
+    if (!allowWrite()) return;
+    if (!teamId || !publicPage || pageDirty || !pageValid) return;
+
+    publishBusy = true;
+    try {
+      await teamPageStore.setPublished(
+        teamId,
+        publicPage.id,
+        !publicPage.published,
+      );
+      confirmPublishToggle = false;
+    } catch (err) {
+      reportActionError(err, { context: "TeamDetailModal.togglePublished" });
+    } finally {
+      publishBusy = false;
+    }
+  }
+
+  function openPreview() {
+    if (!publicPage) return;
+    previewSlug = publicPage.slug;
+    previewOpen = true;
+  }
+
+  function closePreview() {
+    previewOpen = false;
+  }
+
+  function retryPublicPageLoad() {
+    if (!teamId) return;
+    void teamPageStore.load(teamId, { force: true });
   }
 
   // Supprimer l'équipe
@@ -247,6 +440,19 @@
             <Mail class="mr-1 h-5 w-5 shrink-0" />
             Invitations
           </button>
+
+          <button
+            role="tab"
+            class="tab {activeTab === 'public-page' ? 'tab-active' : ''}"
+            onclick={() => (currentTab = "public-page")}
+            data-tab="public-page"
+          >
+            <Globe class="mr-1 h-5 w-5 shrink-0" />
+            Page publique
+            {#if pageDirty}
+              <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
+            {/if}
+          </button>
         {/if}
 
         <button
@@ -256,7 +462,7 @@
         >
           <Settings class="mr-1 h-5 w-5 shrink-0" />
           Paramètres
-          {#if hasChanges}
+          {#if settingsDirty}
             <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
           {/if}
         </button>
@@ -280,6 +486,128 @@
               loading={inviteLoading}
             />
           </div>
+        {:else if activeTab === "public-page" && isOwner}
+          <!-- Page publique -->
+          <div class="space-y-4">
+            {#if !publicPageLoaded}
+              <div
+                class="flex items-center justify-center gap-2 p-6 text-sm opacity-70"
+                role="status"
+              >
+                <span class="loading loading-sm loading-spinner"></span>
+                Chargement de la page publique...
+              </div>
+            {:else if publicPageReadError && !publicPage}
+              <div class="alert alert-soft alert-error" role="alert">
+                <span>{publicPageReadError}</span>
+                <button
+                  class="btn btn-ghost btn-sm"
+                  onclick={retryPublicPageLoad}
+                  disabled={publicPageLoading}
+                >
+                  Réessayer
+                </button>
+              </div>
+            {:else}
+              {#if !publicPage}
+                <h4 class="text-sm font-medium opacity-70">
+                  Pas encore de page publique
+                </h4>
+              {/if}
+
+              <TeamPublicPageFields
+                bind:summary={pageSummary}
+                bind:body={pageBody}
+                bind:region={pageRegion}
+                bind:contactFormEnabled={pageContactFormEnabled}
+                bind:contactEmail={pageContactEmail}
+                slug={publicPage?.slug ?? ""}
+                disabled={pageSaving || publishBusy}
+              />
+
+              {#if publicPage}
+                <div class="border-line space-y-3 border-t pt-4">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      class="btn btn-sm {publicPage.published
+                        ? 'btn-warning'
+                        : 'btn-primary'}"
+                      data-action="toggle-publish"
+                      onclick={requestPublishToggle}
+                      disabled={publishBlocked}
+                      aria-busy={publishBusy}
+                    >
+                      {#if publishBusy}
+                        <span class="loading loading-xs loading-spinner"></span>
+                      {/if}
+                      {publicPage.published
+                        ? "Masquer la page"
+                        : "Publier la page"}
+                    </button>
+                    <span
+                      class="badge badge-soft {publicPage.published
+                        ? 'badge-success'
+                        : ''}"
+                    >
+                      {publicPage.published ? "Publiée" : "Brouillon"}
+                    </span>
+                  </div>
+                  {#if pageDirty || !pageValid}
+                    <p
+                      class="text-xs opacity-70"
+                      data-role="publish-block-reason"
+                    >
+                      {publishBlockReason}
+                    </p>
+                  {/if}
+                </div>
+
+                <div
+                  class="border-line space-y-3 border-t pt-4"
+                  data-section="public-page-link"
+                >
+                  <h4 class="text-sm font-medium opacity-70">Lien public</h4>
+                  <code
+                    class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
+                    data-role="public-page-url">{publicPageUrl}</code
+                  >
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline"
+                      data-action="copy-public-link"
+                      onclick={() => void copyLink(publicPageUrl)}
+                    >
+                      <Copy class="h-4 w-4" />
+                      Copier le lien public
+                    </button>
+                    {#if publicPage.published}
+                      <a
+                        class="btn btn-sm btn-outline"
+                        href={publicPageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-action="open-public-page"
+                      >
+                        <ExternalLink class="h-4 w-4" />
+                        Ouvrir la page
+                      </a>
+                    {/if}
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline"
+                      data-action="public-page-preview"
+                      onclick={openPreview}
+                    >
+                      <Eye class="h-4 w-4" />
+                      Aperçu
+                    </button>
+                  </div>
+                </div>
+              {/if}
+            {/if}
+          </div>
         {:else if activeTab === "settings"}
           <!-- Paramètres -->
           <TeamFormFields
@@ -298,9 +626,23 @@
         <button
           class="btn btn-primary"
           onclick={saveSettings}
-          disabled={loading || !hasChanges}
+          disabled={loading || !settingsDirty}
         >
           {#if loading}
+            <span class="loading loading-sm loading-spinner"></span>
+          {:else}
+            Enregistrer
+          {/if}
+        </button>
+      {:else if activeTab === "public-page" && isOwner}
+        <button class="btn btn-ghost" onclick={requestClose}>Annuler</button>
+        <button
+          class="btn btn-primary"
+          data-action="public-page-save"
+          onclick={savePublicPage}
+          disabled={!pageValid || !pageDirty || pageSaving || !publicPageLoaded}
+        >
+          {#if pageSaving}
             <span class="loading loading-sm loading-spinner"></span>
           {:else}
             Enregistrer
@@ -340,7 +682,7 @@
   onCancel={() => (confirmDeleteTeam = false)}
 />
 
-<!-- Garde de fermeture : saisie des paramètres non enregistrée -->
+<!-- Garde de fermeture : saisie des paramètres ou de la page publique non enregistrée -->
 <ConfirmModal
   isOpen={confirmDiscardChanges}
   title="Modifications non enregistrées"
@@ -349,4 +691,27 @@
   cancelLabel="Continuer l'édition"
   onConfirm={discardAndClose}
   onCancel={() => (confirmDiscardChanges = false)}
+/>
+
+<!-- Bascule Publier / Masquer la page publique -->
+<ConfirmModal
+  isOpen={confirmPublishToggle}
+  title={publicPage?.published
+    ? "Masquer la page publique"
+    : "Publier la page publique"}
+  message={publicPage?.published
+    ? "La page publique ne sera plus accessible (404) tant qu'elle n'est pas republiée."
+    : "La page publique sera accessible publiquement à tous à l'adresse du lien public."}
+  variant="warning"
+  confirmLabel={publicPage?.published ? "Masquer" : "Publier"}
+  cancelLabel="Annuler"
+  onConfirm={togglePublished}
+  onCancel={() => (confirmPublishToggle = false)}
+/>
+
+<!-- Aperçu de la page publique (HTML serveur en iframe srcdoc sandboxée) -->
+<TeamPagePreviewModal
+  isOpen={previewOpen}
+  slug={previewSlug}
+  onClose={closePreview}
 />

@@ -1,40 +1,23 @@
 <script lang="ts">
-  import {
-    X,
-    Users,
-    Mail,
-    Settings,
-    Trash2,
-    Globe,
-    Copy,
-    ExternalLink,
-    Eye,
-  } from "@lucide/svelte";
   import { untrack } from "svelte";
+  import { Users, Mail, Settings, Globe } from "@lucide/svelte";
+  import { navigate } from "$lib/router";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
-  import { teamPageStore } from "$lib/stores/TeamPageStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
-  import {
-    isTeamPageRegion,
-    isValidTeamPageContactEmail,
-    type TeamPage,
-    type TeamPageInput,
-  } from "$lib/services/pb-team-pages";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { copyLink } from "$lib/utils/share-utils";
   import TeamMembersList from "./TeamMembersList.svelte";
   import TeamFormFields from "./TeamFormFields.svelte";
-  import TeamPublicPageFields from "./TeamPublicPageFields.svelte";
-  import TeamPagePreviewModal from "./TeamPagePreviewModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import InviteMembersForm from "./InviteMembersForm.svelte";
+
+  type TeamModalTab = "members" | "invitations" | "settings";
 
   interface Props {
     teamId: string | null;
@@ -44,12 +27,15 @@
 
   let { teamId, onClose, initialTab = "members" }: Props = $props();
 
+  function normalizeTab(tab: string): TeamModalTab {
+    return tab === "invitations" || tab === "settings" ? tab : "members";
+  }
+
   // État du modal
   // svelte-ignore state_referenced_locally
-  let currentTab = $state<string>(initialTab);
+  let currentTab = $state<TeamModalTab>(normalizeTab(initialTab));
   let confirmDeleteTeam = $state(false);
   let confirmDiscardChanges = $state(false);
-  let confirmPublishToggle = $state(false);
   let loading = $state(false);
 
   // État pour le formulaire d'invitation
@@ -69,12 +55,10 @@
   });
 
   const isOwner = $derived(userRole === "owner");
-  // Un non-owner ne peut pas atteindre les onglets owner-only (masqués) ni les
-  // éditer, même quand `initialTab` les vise.
+  // Un non-owner ne peut pas atteindre l'onglet owner-only (masqué) ni
+  // l'éditer, même quand `initialTab` le vise.
   const activeTab = $derived(
-    !isOwner && (currentTab === "invitations" || currentTab === "public-page")
-      ? "members"
-      : currentTab,
+    !isOwner && currentTab === "invitations" ? "members" : currentTab,
   );
 
   // État du formulaire de paramètres
@@ -89,86 +73,7 @@
   const settingsDirty = $derived(
     baseline !== "" && currentSignature() !== baseline,
   );
-
-  // --- Onglet « Page publique » (owners seuls) -----------------------------
-  let pageSummary = $state("");
-  let pageBody = $state("");
-  let pageRegion = $state<string>("");
-  let pageContactFormEnabled = $state(true);
-  let pageContactEmail = $state("");
-  let pageBaseline = $state("");
-  let pageInitializedFor = $state<string | null>(null);
-  let pageSaving = $state(false);
-  let publishBusy = $state(false);
-  let previewOpen = $state(false);
-  let previewSlug = $state<string | null>(null);
-
-  const publicPage = $derived(teamId ? teamPageStore.page(teamId) : null);
-  const publicPageLoaded = $derived(
-    teamId ? teamPageStore.isLoaded(teamId) : false,
-  );
-  const publicPageReadError = $derived(
-    teamId ? teamPageStore.readError(teamId) : null,
-  );
-  const publicPageLoading = $derived(
-    teamId ? teamPageStore.isLoading(teamId) : false,
-  );
-
-  const pageDirty = $derived(
-    pageInitializedFor !== null && pageSignature() !== pageBaseline,
-  );
-  const hasChanges = $derived(settingsDirty || pageDirty);
-
-  const pageRegionValid = $derived(isTeamPageRegion(pageRegion));
-  const pageContactEmailValid = $derived(
-    !pageContactFormEnabled || isValidTeamPageContactEmail(pageContactEmail),
-  );
-  const pageValid = $derived(pageRegionValid && pageContactEmailValid);
-  const publishBlockReason = $derived.by(() => {
-    if (pageDirty) return "Enregistrez vos modifications avant de publier";
-    if (!pageRegionValid) return "Choisissez une région pour publier la page.";
-    if (!pageContactEmailValid)
-      return "Renseignez une adresse email valide pour publier avec le formulaire de contact.";
-    return "";
-  });
-  const publishBlocked = $derived(
-    pageDirty || !pageValid || pageSaving || publishBusy,
-  );
-  const publicPageUrl = $derived(
-    publicPage ? `${window.location.origin}/cantines/${publicPage.slug}` : "",
-  );
-
-  // L'identité est notifiée au store (patron RecipeReviewsSection) : le store
-  // ne lit ni globalState ni pb.authStore. Un changement vide son cache.
-  $effect(() => {
-    const userId = globalState.userId;
-    untrack(() => teamPageStore.setIdentity(userId ?? null));
-  });
-
-  // Charge la page à l'activation de l'onglet owner (TTL géré par le store).
-  $effect(() => {
-    const id = teamId;
-    const tab = activeTab;
-    if (!id || !isOwner || tab !== "public-page") return;
-    untrack(() => {
-      void teamPageStore.load(id);
-    });
-  });
-
-  // Remplit le formulaire une fois par équipe quand la lecture est résolue
-  // (page présente ou absente). Une mutation ultérieure du store (publication)
-  // ne réécrit pas la saisie en cours.
-  $effect(() => {
-    const id = teamId;
-    const loaded = publicPageLoaded;
-    const page = publicPage;
-    if (!id || !loaded || pageInitializedFor === id) return;
-    untrack(() => {
-      pageInitializedFor = id;
-      fillPageFormFrom(page);
-      pageBaseline = pageSignature();
-    });
-  });
+  const hasChanges = $derived(settingsDirty);
 
   // Remplissage une fois par ouverture (teamId). Une mise à jour de la team
   // en cours d'édition (SSE, fetchTeam) ne doit pas écraser la saisie.
@@ -176,8 +81,6 @@
     if (teamId === null) {
       initializedFor = null;
       baseline = "";
-      pageInitializedFor = null;
-      pageBaseline = "";
       return;
     }
     if (!team || initializedFor === teamId) return;
@@ -190,37 +93,9 @@
     return JSON.stringify([editName, editDescription]);
   }
 
-  function pageSignature(): string {
-    return JSON.stringify([
-      pageSummary,
-      pageBody,
-      pageRegion,
-      pageContactFormEnabled,
-      pageContactEmail,
-    ]);
-  }
-
   function fillFormFrom(source: EnrichedTeam): void {
     editName = source.name;
     editDescription = source.description || "";
-  }
-
-  function fillPageFormFrom(page: TeamPage | null): void {
-    pageSummary = page?.summary ?? "";
-    pageBody = page?.body ?? "";
-    pageRegion = page?.region ?? "";
-    pageContactFormEnabled = page?.contactFormEnabled ?? true;
-    pageContactEmail = page?.contactEmail ?? "";
-  }
-
-  function currentPageInput(): TeamPageInput {
-    return {
-      summary: pageSummary.trim(),
-      body: pageBody.trim(),
-      region: isTeamPageRegion(pageRegion) ? pageRegion : "",
-      contactEmail: pageContactEmail.trim(),
-      contactFormEnabled: pageContactFormEnabled,
-    };
   }
 
   /**
@@ -239,6 +114,12 @@
   function discardAndClose() {
     confirmDiscardChanges = false;
     onClose();
+  }
+
+  function goToPublicPage() {
+    if (!team || settingsDirty) return;
+    onClose();
+    navigate(`/dashboard/teams/${team.id}/page-publique`);
   }
 
   // Sauvegarder les modifications
@@ -273,69 +154,6 @@
     } finally {
       loading = false;
     }
-  }
-
-  // Enregistrer la page publique (crée le brouillon au premier save)
-  async function savePublicPage() {
-    if (!allowWrite()) return;
-    if (!teamId || !pageDirty || !pageValid) return;
-
-    pageSaving = true;
-    try {
-      const input = currentPageInput();
-      const saved = publicPage
-        ? await teamPageStore.update(teamId, publicPage.id, input)
-        : await teamPageStore.create(teamId, input);
-      // Relit l'état persisté (le serveur a généré le slug et forcé le
-      // brouillon) : la baseline recapturée rend Enregistrer inactif.
-      fillPageFormFrom(saved);
-      pageBaseline = pageSignature();
-      pageInitializedFor = teamId;
-    } catch (err) {
-      reportActionError(err, { context: "TeamDetailModal.savePublicPage" });
-    } finally {
-      pageSaving = false;
-    }
-  }
-
-  // Bascule Publier/Masquer : n'agit que sur l'état enregistré
-  function requestPublishToggle() {
-    if (!publicPage || pageDirty || !pageValid) return;
-    confirmPublishToggle = true;
-  }
-
-  async function togglePublished() {
-    if (!allowWrite()) return;
-    if (!teamId || !publicPage || pageDirty || !pageValid) return;
-
-    publishBusy = true;
-    try {
-      await teamPageStore.setPublished(
-        teamId,
-        publicPage.id,
-        !publicPage.published,
-      );
-      confirmPublishToggle = false;
-    } catch (err) {
-      reportActionError(err, { context: "TeamDetailModal.togglePublished" });
-    } finally {
-      publishBusy = false;
-    }
-  }
-
-  function openPreview() {
-    if (!publicPage) return;
-    previewSlug = publicPage.slug;
-    previewOpen = true;
-  }
-
-  function closePreview() {
-    previewOpen = false;
-  }
-
-  function retryPublicPageLoad() {
-    if (!teamId) return;
-    void teamPageStore.load(teamId, { force: true });
   }
 
   // Supprimer l'équipe
@@ -403,18 +221,7 @@
       title={team.name}
       subtitle={team.description}
       onClose={requestClose}
-    >
-      <!-- {#if isOwner}
-        <button
-          class="btn btn-error btn-sm"
-          onclick={() => (confirmDeleteTeam = true)}
-          disabled={loading}
-          title="Supprimer l'équipe"
-        >
-          <Trash2 class="h-4 w-4" />
-        </button>
-      {/if} -->
-    </ModalHeader>
+    />
 
     <ModalContent>
       <!-- Onglets -->
@@ -441,20 +248,6 @@
           >
             <Mail class="mr-1 h-5 w-5 shrink-0" />
             Invitations
-          </button>
-
-          <button
-            role="tab"
-            aria-selected={activeTab === "public-page"}
-            class="tab {activeTab === 'public-page' ? 'tab-active' : ''}"
-            onclick={() => (currentTab = "public-page")}
-            data-tab="public-page"
-          >
-            <Globe size={20} class="mr-1 shrink-0" />
-            Page publique
-            {#if pageDirty}
-              <div class="bg-warning ml-1 h-2 w-2 rounded-full"></div>
-            {/if}
           </button>
         {/if}
 
@@ -490,135 +283,39 @@
               loading={inviteLoading}
             />
           </div>
-        {:else if activeTab === "public-page" && isOwner}
-          <!-- Page publique -->
-          <div class="space-y-4">
-            {#if !publicPageLoaded}
-              <div
-                class="flex items-center justify-center gap-2 p-6 text-sm opacity-70"
-                role="status"
-              >
-                <span class="loading loading-sm loading-spinner"></span>
-                Chargement de la page publique...
-              </div>
-            {:else if publicPageReadError && !publicPage}
-              <div class="alert alert-soft alert-error" role="alert">
-                <span>{publicPageReadError}</span>
-                <button
-                  class="btn btn-ghost btn-sm"
-                  onclick={retryPublicPageLoad}
-                  disabled={publicPageLoading}
-                >
-                  Réessayer
-                </button>
-              </div>
-            {:else}
-              {#if !publicPage}
-                <h4 class="text-sm font-medium opacity-70">
-                  Pas encore de page publique
-                </h4>
-              {/if}
-
-              <TeamPublicPageFields
-                bind:summary={pageSummary}
-                bind:body={pageBody}
-                bind:region={pageRegion}
-                bind:contactFormEnabled={pageContactFormEnabled}
-                bind:contactEmail={pageContactEmail}
-                slug={publicPage?.slug ?? ""}
-                disabled={pageSaving || publishBusy}
-              />
-
-              {#if publicPage}
-                <div class="border-line space-y-3 border-t pt-4">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      class="btn btn-sm {publicPage.published
-                        ? 'btn-warning'
-                        : 'btn-primary'}"
-                      data-action="toggle-publish"
-                      onclick={requestPublishToggle}
-                      disabled={publishBlocked}
-                      aria-busy={publishBusy}
-                    >
-                      {#if publishBusy}
-                        <span class="loading loading-xs loading-spinner"></span>
-                      {/if}
-                      {publicPage.published
-                        ? "Masquer la page"
-                        : "Publier la page"}
-                    </button>
-                    <span
-                      class="badge badge-soft {publicPage.published
-                        ? 'badge-success'
-                        : ''}"
-                    >
-                      {publicPage.published ? "Publiée" : "Brouillon"}
-                    </span>
-                  </div>
-                  {#if pageDirty || !pageValid}
-                    <p
-                      class="text-xs opacity-70"
-                      data-role="publish-block-reason"
-                    >
-                      {publishBlockReason}
-                    </p>
-                  {/if}
-                </div>
-
-                <div
-                  class="border-line space-y-3 border-t pt-4"
-                  data-section="public-page-link"
-                >
-                  <h4 class="text-sm font-medium opacity-70">Lien public</h4>
-                  <code
-                    class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
-                    data-role="public-page-url">{publicPageUrl}</code
-                  >
-                  <div class="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-outline"
-                      data-action="copy-public-link"
-                      onclick={() => void copyLink(publicPageUrl)}
-                    >
-                      <Copy size={16} />
-                      Copier le lien public
-                    </button>
-                    {#if publicPage.published}
-                      <a
-                        class="btn btn-sm btn-outline"
-                        href={publicPageUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-action="open-public-page"
-                      >
-                        <ExternalLink size={16} />
-                        Ouvrir la page
-                      </a>
-                    {/if}
-                    <button
-                      type="button"
-                      class="btn btn-sm btn-outline"
-                      data-action="public-page-preview"
-                      onclick={openPreview}
-                    >
-                      <Eye size={16} />
-                      Aperçu
-                    </button>
-                  </div>
-                </div>
-              {/if}
-            {/if}
-          </div>
         {:else if activeTab === "settings"}
-          <!-- Paramètres -->
+          <!-- Paramètres (nom + description internes) -->
           <TeamFormFields
             bind:name={editName}
             bind:description={editDescription}
+            nameLegend="Nom (interne)"
+            descriptionLegend="Description (interne)"
+            descriptionHelp="Visible uniquement par les membres de l'équipe — jamais publiée."
             disabled={loading || !isOwner}
           />
+          {#if isOwner}
+            <div class="border-line mt-4 space-y-1 border-t pt-4">
+              <button
+                type="button"
+                class="btn btn-link text-accent btn-sm h-auto px-0"
+                data-action="configure-public-page"
+                onclick={goToPublicPage}
+                disabled={settingsDirty}
+              >
+                <Globe size={16} class="shrink-0" />
+                Configurer la page publique
+              </button>
+              {#if settingsDirty}
+                <p
+                  class="text-base-content/70 text-xs"
+                  data-role="configure-public-page-hint"
+                >
+                  Enregistrez ou annulez vos modifications avant de configurer
+                  la page publique.
+                </p>
+              {/if}
+            </div>
+          {/if}
         {/if}
       {/key}
     </ModalContent>
@@ -632,20 +329,6 @@
           disabled={loading || !settingsDirty}
         >
           {#if loading}
-            <span class="loading loading-sm loading-spinner"></span>
-          {:else}
-            Enregistrer
-          {/if}
-        </button>
-      {:else if activeTab === "public-page" && isOwner}
-        <button class="btn btn-ghost" onclick={requestClose}>Annuler</button>
-        <button
-          class="btn btn-primary"
-          data-action="public-page-save"
-          onclick={savePublicPage}
-          disabled={!pageValid || !pageDirty || pageSaving || !publicPageLoaded}
-        >
-          {#if pageSaving}
             <span class="loading loading-sm loading-spinner"></span>
           {:else}
             Enregistrer
@@ -685,7 +368,7 @@
   onCancel={() => (confirmDeleteTeam = false)}
 />
 
-<!-- Garde de fermeture : saisie des paramètres ou de la page publique non enregistrée -->
+<!-- Garde de fermeture : saisie des paramètres non enregistrée -->
 <ConfirmModal
   isOpen={confirmDiscardChanges}
   title="Modifications non enregistrées"
@@ -694,27 +377,4 @@
   cancelLabel="Continuer l'édition"
   onConfirm={discardAndClose}
   onCancel={() => (confirmDiscardChanges = false)}
-/>
-
-<!-- Bascule Publier / Masquer la page publique -->
-<ConfirmModal
-  isOpen={confirmPublishToggle}
-  title={publicPage?.published
-    ? "Masquer la page publique"
-    : "Publier la page publique"}
-  message={publicPage?.published
-    ? "La page publique ne sera plus accessible (404) tant qu'elle n'est pas republiée."
-    : "La page publique sera accessible publiquement à tous à l'adresse du lien public."}
-  variant="warning"
-  confirmLabel={publicPage?.published ? "Masquer" : "Publier"}
-  cancelLabel="Annuler"
-  onConfirm={togglePublished}
-  onCancel={() => (confirmPublishToggle = false)}
-/>
-
-<!-- Aperçu de la page publique (HTML serveur en iframe srcdoc sandboxée) -->
-<TeamPagePreviewModal
-  isOpen={previewOpen}
-  slug={previewSlug}
-  onClose={closePreview}
 />

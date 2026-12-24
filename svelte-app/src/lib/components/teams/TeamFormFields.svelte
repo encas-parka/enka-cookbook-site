@@ -7,6 +7,9 @@
     disabled?: boolean;
     nameMaxLength?: number;
     descriptionMaxLength?: number;
+    nameLegend?: string;
+    descriptionLegend?: string;
+    descriptionHelp?: string;
     onNameKeydown?: (e: KeyboardEvent) => void;
   }
 
@@ -16,6 +19,9 @@
     disabled = false,
     nameMaxLength = 50,
     descriptionMaxLength = 350,
+    nameLegend = "Nom de l'équipe",
+    descriptionLegend = "Description",
+    descriptionHelp = "",
     onNameKeydown,
   }: Props = $props();
 
@@ -31,7 +37,7 @@
   {/if}
   <!-- Pile de champs indépendants : sections + filets (hybride D1). -->
   <fieldset class="fieldset">
-    <legend class="required fieldset-legend">Nom de l'équipe</legend>
+    <legend class="required fieldset-legend">{nameLegend}</legend>
     <label class="input">
       <input
         type="text"
@@ -51,13 +57,16 @@
 
   <div class="border-line border-t pt-4">
     <fieldset class="fieldset">
-      <legend class="fieldset-legend">Description</legend>
+      <legend class="fieldset-legend">{descriptionLegend}</legend>
       <textarea
         class="textarea w-full"
         bind:value={description}
         rows="3"
         maxlength={descriptionMaxLength}
         {disabled}></textarea>
+      {#if descriptionHelp}
+        <span class="fieldset-label text-xs">{descriptionHelp}</span>
+      {/if}
       <span class="fieldset-label text-xs"
         >{description.length}/{descriptionMaxLength} caractères</span
       >

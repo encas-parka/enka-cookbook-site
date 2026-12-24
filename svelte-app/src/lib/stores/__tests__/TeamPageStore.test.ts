@@ -55,6 +55,10 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
 }
 
 const INPUT: TeamPageInput = {
+  name: "Cantine du Port",
+  city: "Brest",
+  department: "Finistère",
+  annonces: "",
   summary: "Nouveau résumé",
   body: "Texte",
   region: "bretagne",

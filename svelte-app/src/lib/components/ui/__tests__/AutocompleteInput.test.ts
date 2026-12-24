@@ -121,4 +121,19 @@ describe("AutocompleteInput — complétion floue", () => {
     expect(results(target)).toHaveLength(0);
     expect(target.textContent).not.toContain("Aucun résultat trouvé");
   });
+
+  it("clearOnSelect false : la sélection garde la saisie en cours", async () => {
+    const { target, onSelect, input } = mountAutocomplete({
+      clearOnSelect: false,
+    });
+    input.focus();
+    flushSync();
+    setInputValue(input, "pom");
+
+    getByText(target, "button", "Pomme").click();
+    flushSync();
+
+    expect(onSelect).toHaveBeenCalledWith("Pomme");
+    expect(input.value).toBe("pom");
+  });
 });

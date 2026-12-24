@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import {
     Users,
-    Settings,
+    Globe,
     Plus,
     ArrowRight,
     Calendar,
@@ -20,7 +20,6 @@
   import DocQuickAccess from "$lib/components/documents/DocQuickAccess.svelte";
   import SectionCard from "$lib/components/ui/SectionCard.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
-  import { tooltip } from "$lib/attachments/tooltip.svelte";
   import {
     contactRequestStatusLabel,
     formatContactRequestDate,
@@ -42,7 +41,6 @@
 
   // État local
   let showTeamModal = $state(false);
-  let teamModalTab = $state("");
   let showAllUpcoming = $state(false);
 
   // Dérivés - Informations équipe
@@ -100,13 +98,6 @@
 
   // Handlers
   function openTeamModal() {
-    teamModalTab = "members";
-
-    showTeamModal = true;
-  }
-
-  function inviteMember() {
-    teamModalTab = "invitations";
     showTeamModal = true;
   }
 </script>
@@ -121,17 +112,14 @@
           <h2 class="min-w-0 truncate">{team.name}</h2>
         </div>
 
-        <button
-          class="btn btn-circle btn-ghost"
-          aria-label="Paramètres de l'équipe"
-          {@attach tooltip({
-            text: "Paramètres de l'équipe",
-            placement: "left",
-          })}
-          onclick={openTeamModal}
+        <a
+          class="btn btn-link text-accent btn-sm"
+          href={p(`/dashboard/teams/${team.id}/page-publique`)}
+          data-action="public-page"
         >
-          <Settings />
-        </button>
+          <Globe size={16} class="shrink-0" />
+          Page publique
+        </a>
       </div>
 
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
@@ -148,9 +136,12 @@
             {memberNamesPreview}
           </span>
         {/if}
-        <button class="btn btn-accent btn-sm ms-auto" onclick={inviteMember}>
-          <Plus class="size-4 shrink-0" />
-          Inviter
+        <button
+          class="btn btn-link text-accent btn-sm"
+          data-action="manage-team"
+          onclick={openTeamModal}
+        >
+          Gérer
         </button>
       </div>
 
@@ -302,9 +293,5 @@
 
 <!-- Modal de détails de l'équipe -->
 {#if showTeamModal}
-  <TeamDetailModal
-    teamId={team.id}
-    onClose={() => (showTeamModal = false)}
-    initialTab={teamModalTab}
-  />
+  <TeamDetailModal teamId={team.id} onClose={() => (showTeamModal = false)} />
 {/if}

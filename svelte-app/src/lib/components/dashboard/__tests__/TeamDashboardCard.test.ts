@@ -79,6 +79,7 @@ vi.mock("$lib/stores/ContactRequestsStore.svelte", () => ({
 
 import TeamDashboardCard from "../TeamDashboardCard.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { modalDialog } from "$lib/test/__tests__/modal-harness";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
 
 function makeTeam(memberCount = 12): EnrichedNativeTeam {
@@ -323,5 +324,33 @@ describe("TeamDashboardCard", () => {
     expect(hrefs).toContain(`/dashboard/eventCreate/${TEAM}`);
     expect(hrefs).toContain(`/dashboard/materiel/${TEAM}`);
     expect(hrefs).toContain(`/documents/${TEAM}`);
+  });
+
+  it("Page publique mène à la page de configuration, Gérer ouvre le modal sur Membres", () => {
+    const team = makeTeam();
+    teamsStoreMock.getTeamById.mockReturnValue(team);
+    const target = mountCard({ team });
+
+    const pageLink = target.querySelector<HTMLAnchorElement>(
+      '[data-action="public-page"]',
+    );
+    expect(pageLink?.textContent).toContain("Page publique");
+    expect(pageLink?.getAttribute("href")).toBe(
+      `/dashboard/teams/${TEAM}/page-publique`,
+    );
+    expect(target.textContent).not.toContain("Inviter");
+
+    const manage = target.querySelector<HTMLButtonElement>(
+      '[data-action="manage-team"]',
+    );
+    expect(manage?.textContent?.trim()).toBe("Gérer");
+    manage!.click();
+    flushSync();
+
+    expect(modalDialog(target)).not.toBeNull();
+    const active = target.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    expect(active?.textContent).toContain("Membres");
   });
 });

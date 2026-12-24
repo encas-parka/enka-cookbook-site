@@ -43,6 +43,13 @@ const globalStateMock = vi.hoisted(() => ({
   isMobile: false,
 }));
 
+const navigateMock = vi.hoisted(() => vi.fn());
+
+vi.mock("$lib/router", () => ({
+  navigate: navigateMock,
+  p: (path: string) => path,
+}));
+
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
   teamsStore: teamsStoreMock,
 }));
@@ -129,6 +136,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   toastStub.reset();
   globalStateMock.isTeamOwner.mockReturnValue(true);
+  navigateMock.mockReset();
   teamsById.clear();
   for (const fn of Object.values(teamsStoreMock)) fn.mockReset();
   teamsStoreMock.getTeamById.mockImplementation((id: string) =>
@@ -148,6 +156,7 @@ describe("TeamDetailModal — gating owner", () => {
 
     expect(tabLabels(target).join(" ")).toContain("Invitations");
     expect(tabLabels(target).join(" ")).toContain("Paramètres");
+    expect(tabLabels(target).join(" ")).not.toContain("Page publique");
     expect(
       target.querySelectorAll('button[aria-label="Gérer ce membre"]'),
     ).toHaveLength(1);
@@ -179,6 +188,9 @@ describe("TeamDetailModal — gating owner", () => {
     expect(name.disabled).toBe(true);
     expect(description.disabled).toBe(true);
     expect(target.querySelector('input[placeholder="Ex: Paris"]')).toBeNull();
+    expect(
+      target.querySelector('[data-action="configure-public-page"]'),
+    ).toBeNull();
   });
 
   it("non-owner ouvert sur l'onglet Invitations : ramené à Membres", () => {
@@ -187,6 +199,16 @@ describe("TeamDetailModal — gating owner", () => {
     expect(target.textContent).not.toContain("Inviter de nouveaux membres");
     const active = target.querySelector<HTMLElement>('[role="tab"].tab-active');
     expect(active?.textContent).toContain("Membres");
+  });
+
+  it("initialTab public-page n'existe plus : repli sur Membres", () => {
+    const { target } = mountModal(OWNER_TEAM, "public-page");
+
+    const active = target.querySelector<HTMLElement>('[role="tab"].tab-active');
+    expect(active?.textContent).toContain("Membres");
+    expect(
+      target.querySelector('[data-role="public-page-summary"]'),
+    ).toBeNull();
   });
 });
 
@@ -363,6 +385,45 @@ describe("TeamDetailModal — paramètres", () => {
         { description: "" },
       );
     });
+  });
+
+  it("Configurer la page publique ferme le modal puis navigue", () => {
+    const { target, onClose } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    getByText(target, "button", "Configurer la page publique").click();
+    flushSync();
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(navigateMock).toHaveBeenCalledWith(
+      `/dashboard/teams/${TEST_TEAM_ID}/page-publique`,
+    );
+  });
+
+  it("Configurer la page publique est désactivé si les paramètres sont sales", () => {
+    const { target, onClose } = mountModal(OWNER_TEAM);
+
+    getByText(target, "button", "Paramètres").click();
+    flushSync();
+
+    const description = target.querySelector<HTMLTextAreaElement>("textarea");
+    if (!description) throw new Error("Zone description introuvable");
+    setInputValue(description, "Saisie non enregistrée");
+
+    const button = target.querySelector<HTMLButtonElement>(
+      '[data-action="configure-public-page"]',
+    );
+    if (!button)
+      throw new Error("Bouton Configurer la page publique introuvable");
+    expect(button.disabled).toBe(true);
+
+    button.click();
+    flushSync();
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });
 

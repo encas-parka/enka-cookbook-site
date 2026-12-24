@@ -31,6 +31,10 @@ import type {
 /** Une page publique telle que l'API la renvoie (champs système PB natifs). */
 export type TeamPage = TeamPagesRecord;
 
+export const TEAM_PAGE_NAME_MAX = 50;
+export const TEAM_PAGE_CITY_MAX = 50;
+export const TEAM_PAGE_DEPARTMENT_MAX = 60;
+export const TEAM_PAGE_ANNONCES_MAX = 1200;
 export const TEAM_PAGE_SUMMARY_MAX = 350;
 export const TEAM_PAGE_BODY_MAX = 2000;
 
@@ -60,6 +64,10 @@ export const TEAM_PAGE_REGIONS: ReadonlyArray<{
 ];
 
 export interface TeamPageInput {
+  name: string;
+  city: string;
+  department: string;
+  annonces: string;
   summary: string;
   body: string;
   region: TeamPagesRegionOptions | "";
@@ -133,6 +141,10 @@ function requireUserId(): string {
 /** Champs éditables par l'UI — jamais `slug`, `team` ni `published`. */
 function editableFields(input: TeamPageInput): Record<string, unknown> {
   return {
+    name: input.name,
+    city: input.city,
+    department: input.department,
+    annonces: input.annonces,
     summary: input.summary,
     body: input.body,
     region: input.region,

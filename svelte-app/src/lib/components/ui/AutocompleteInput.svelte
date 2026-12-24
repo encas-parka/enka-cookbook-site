@@ -17,6 +17,9 @@
     id?: string;
     showAllOnFocus?: boolean;
     inputSize?: string;
+    ariaLabel?: string;
+    /** Vide le champ après sélection (sélecteur de recherche) ; faux pour un champ texte libre. */
+    clearOnSelect?: boolean;
   }
 
   let {
@@ -33,6 +36,8 @@
     id,
     showAllOnFocus = true,
     inputSize = "",
+    ariaLabel,
+    clearOnSelect = true,
   }: Props<T> = $props();
 
   let selectedIndex = $state(-1);
@@ -71,7 +76,7 @@
 
   function handleSelectItem(item: T) {
     onSelect?.(item);
-    value = "";
+    if (clearOnSelect) value = "";
     selectedIndex = -1;
     inputElement?.focus();
   }
@@ -128,6 +133,7 @@
       type="text"
       {id}
       {placeholder}
+      aria-label={ariaLabel}
       class="grow"
       bind:value
       onkeydown={handleKeydown}

@@ -55,6 +55,10 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
     team: TEAM_ID,
     slug: "cantine-du-port",
     published: false,
+    name: "Cantine du Port",
+    city: "Brest",
+    department: "Finistère",
+    annonces: "Ouvert du mardi au samedi.",
     summary: "",
     body: "",
     region: "bretagne",
@@ -65,6 +69,10 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
 }
 
 const INPUT: TeamPageInput = {
+  name: "Cuisine solidaire",
+  city: "Brest",
+  department: "Finistère",
+  annonces: "Ouvert du mardi au samedi.",
   summary: "Cuisine solidaire",
   body: "Nous cuisinons ensemble.",
   region: "bretagne",
@@ -192,6 +200,10 @@ describe("pb-team-pages — CRUD", () => {
       op: "create",
       data: {
         team: TEAM_ID,
+        name: "Cuisine solidaire",
+        city: "Brest",
+        department: "Finistère",
+        annonces: "Ouvert du mardi au samedi.",
         summary: "Cuisine solidaire",
         body: "Nous cuisinons ensemble.",
         region: "bretagne",
@@ -209,6 +221,10 @@ describe("pb-team-pages — CRUD", () => {
 
     const saved = await updateTeamPage("t12page00000001", {
       ...INPUT,
+      name: "Cantine rénovée",
+      city: "Lorient",
+      department: "Morbihan",
+      annonces: "Fermé en août.",
       contactFormEnabled: false,
       region: "corse",
     });
@@ -218,6 +234,10 @@ describe("pb-team-pages — CRUD", () => {
         op: "update",
         id: "t12page00000001",
         data: {
+          name: "Cantine rénovée",
+          city: "Lorient",
+          department: "Morbihan",
+          annonces: "Fermé en août.",
           summary: "Cuisine solidaire",
           body: "Nous cuisinons ensemble.",
           region: "corse",
@@ -229,6 +249,10 @@ describe("pb-team-pages — CRUD", () => {
     expect(saved).toMatchObject({
       slug: "cantine-du-port",
       team: TEAM_ID,
+      name: "Cantine rénovée",
+      city: "Lorient",
+      department: "Morbihan",
+      annonces: "Fermé en août.",
       contactFormEnabled: false,
     });
   });

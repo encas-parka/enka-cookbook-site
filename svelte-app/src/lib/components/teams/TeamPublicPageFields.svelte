@@ -1,12 +1,22 @@
 <script lang="ts">
   import { MapPin } from "@lucide/svelte";
   import {
+    TEAM_PAGE_ANNONCES_MAX,
     TEAM_PAGE_BODY_MAX,
+    TEAM_PAGE_CITY_MAX,
+    TEAM_PAGE_DEPARTMENT_MAX,
+    TEAM_PAGE_NAME_MAX,
     TEAM_PAGE_REGIONS,
     TEAM_PAGE_SUMMARY_MAX,
   } from "$lib/services/pb-team-pages";
+  import { DEPARTEMENTS, type Departement } from "$lib/data/departements";
+  import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
 
   interface Props {
+    name: string;
+    city: string;
+    department: string;
+    annonces: string;
     summary: string;
     body: string;
     region: string;
@@ -17,6 +27,10 @@
   }
 
   let {
+    name = $bindable(),
+    city = $bindable(),
+    department = $bindable(),
+    annonces = $bindable(),
     summary = $bindable(),
     body = $bindable(),
     region = $bindable(""),
@@ -25,40 +39,81 @@
     slug = "",
     disabled = false,
   }: Props = $props();
+
+  function departmentLabel(item: Departement): string {
+    return `${item.label} (${item.code})`;
+  }
 </script>
 
-<div class="@container space-y-4">
-  <fieldset class="fieldset">
-    <legend class="fieldset-legend">Résumé</legend>
-    <textarea
-      class="textarea w-full"
-      rows="2"
-      bind:value={summary}
-      maxlength={TEAM_PAGE_SUMMARY_MAX}
-      {disabled}
-      data-role="public-page-summary"></textarea>
-    <span class="fieldset-label text-xs"
-      >{summary.length}/{TEAM_PAGE_SUMMARY_MAX} caractères</span
-    >
-  </fieldset>
-
-  <div class="border-line border-t pt-4">
+<div class="@container space-y-6">
+  <section class="space-y-4" data-section="public-identity">
+    <h3 class="text-sm font-semibold">Identité publique</h3>
     <fieldset class="fieldset">
-      <legend class="fieldset-legend">Présentation</legend>
-      <textarea
-        class="textarea w-full"
-        rows="6"
-        bind:value={body}
-        maxlength={TEAM_PAGE_BODY_MAX}
+      <legend class="fieldset-legend">Nom public</legend>
+      <input
+        type="text"
+        class="input w-full"
+        bind:value={name}
+        maxlength={TEAM_PAGE_NAME_MAX}
         {disabled}
-        data-role="public-page-body"></textarea>
+        required
+        aria-required="true"
+        aria-label="Nom public"
+        data-role="public-page-name"
+      />
       <span class="fieldset-label text-xs"
-        >{body.length}/{TEAM_PAGE_BODY_MAX} caractères</span
+        >Nom affiché sur la page et dans l'annuaire. Requis pour publier la
+        page.</span
       >
     </fieldset>
-  </div>
+  </section>
 
-  <div class="border-line border-t pt-4">
+  <section
+    class="border-line space-y-4 border-t pt-4"
+    data-section="public-location"
+  >
+    <h3 class="text-sm font-semibold">Localisation</h3>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Ville</legend>
+        <input
+          type="text"
+          class="input w-full"
+          bind:value={city}
+          maxlength={TEAM_PAGE_CITY_MAX}
+          {disabled}
+          aria-label="Ville"
+          data-role="public-page-city"
+        />
+        <span class="fieldset-label text-xs"
+          >Affichée sur la page et dans l'annuaire.</span
+        >
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Département</legend>
+        <div data-role="public-page-department">
+          <AutocompleteInput
+            bind:value={department}
+            items={DEPARTEMENTS}
+            itemToString={departmentLabel}
+            onSelect={(item) => {
+              department = item.label;
+            }}
+            placeholder="Ex : Gironde"
+            ariaLabel="Département"
+            {disabled}
+            clearOnSelect={false}
+            maxResults={20}
+          />
+        </div>
+        <span class="fieldset-label text-xs"
+          >Texte libre ; l'auto-complétion propose les départements français (le
+          libellé est enregistré, le code n'est qu'un repère).</span
+        >
+      </fieldset>
+    </div>
+
     <fieldset class="fieldset">
       <legend class="fieldset-legend flex items-center gap-1">
         <MapPin size={16} />
@@ -80,11 +135,67 @@
       </select>
       <span class="fieldset-label text-xs">Requis pour publier la page.</span>
     </fieldset>
-  </div>
+  </section>
 
-  <div class="border-line space-y-3 border-t pt-4">
+  <section
+    class="border-line space-y-4 border-t pt-4"
+    data-section="public-presentation"
+  >
+    <h3 class="text-sm font-semibold">Présentation</h3>
+
     <fieldset class="fieldset">
-      <legend class="fieldset-legend">Contact</legend>
+      <legend class="fieldset-legend">Résumé</legend>
+      <textarea
+        class="textarea w-full"
+        rows="2"
+        bind:value={summary}
+        maxlength={TEAM_PAGE_SUMMARY_MAX}
+        {disabled}
+        aria-label="Résumé"
+        data-role="public-page-summary"></textarea>
+      <span class="fieldset-label text-xs"
+        >{summary.length}/{TEAM_PAGE_SUMMARY_MAX} caractères</span
+      >
+    </fieldset>
+
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Présentation</legend>
+      <textarea
+        class="textarea w-full"
+        rows="6"
+        bind:value={body}
+        maxlength={TEAM_PAGE_BODY_MAX}
+        {disabled}
+        aria-label="Présentation"
+        data-role="public-page-body"></textarea>
+      <span class="fieldset-label text-xs"
+        >{body.length}/{TEAM_PAGE_BODY_MAX} caractères</span
+      >
+    </fieldset>
+
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Annonces</legend>
+      <textarea
+        class="textarea w-full"
+        rows="4"
+        bind:value={annonces}
+        maxlength={TEAM_PAGE_ANNONCES_MAX}
+        {disabled}
+        aria-label="Annonces"
+        data-role="public-page-annonces"></textarea>
+      <span class="fieldset-label text-xs"
+        >{annonces.length}/{TEAM_PAGE_ANNONCES_MAX} caractères</span
+      >
+    </fieldset>
+  </section>
+
+  <section
+    class="border-line space-y-3 border-t pt-4"
+    data-section="public-contact"
+  >
+    <h3 class="text-sm font-semibold">Contact</h3>
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Formulaire de contact</legend>
       <label class="flex cursor-pointer items-center gap-3">
         <input
           type="checkbox"
@@ -116,13 +227,17 @@
       <span class="fieldset-label text-xs"
         >Adresse de réponse utilisée quand vous répondez à une demande ; jamais
         affichée sur la page, mais visible par le visiteur à qui vous répondez —
-        préférez une adresse d'équipe.</span
+        préférez une adresse d'équipe. Requise pour publier si le formulaire est
+        activé.</span
       >
     </fieldset>
-  </div>
+  </section>
 
   {#if slug}
-    <div class="border-line border-t pt-4">
+    <section
+      class="border-line space-y-4 border-t pt-4"
+      data-section="public-slug"
+    >
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Adresse de la page</legend>
         <input
@@ -137,6 +252,6 @@
           >Générée automatiquement à l'enregistrement, elle ne change plus.</span
         >
       </fieldset>
-    </div>
+    </section>
   {/if}
 </div>

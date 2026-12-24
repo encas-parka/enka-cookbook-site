@@ -76,6 +76,9 @@ export const routes: Routes = {
       import("$lib/routes/ContactRequestsRoute.svelte"),
     "/teams/:teamId/contact/:requestId": () =>
       import("$lib/routes/ContactRequestDetailRoute.svelte"),
+    // Configuration de la page publique d'équipe (responsables seuls).
+    "/teams/:teamId/page-publique": () =>
+      import("$lib/routes/TeamPublicPageEditRoute.svelte"),
     "/eventCreate": () => import("$lib/routes/EventCreatePage.svelte"),
     "/eventCreate/:teamId": () => import("$lib/routes/EventCreatePage.svelte"),
     "/materiel": () => import("$lib/routes/MaterielPage.svelte"),

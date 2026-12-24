@@ -92,8 +92,12 @@
   const loaded = $derived(
     teamId ? contactRequestsStore.isLoaded(teamId) : false,
   );
-  const loading = $derived(contactRequestsStore.loading);
-  const readError = $derived(contactRequestsStore.readError);
+  const loading = $derived(
+    teamId ? contactRequestsStore.isLoading(teamId) : false,
+  );
+  const readError = $derived(
+    teamId ? contactRequestsStore.readError(teamId) : null,
+  );
 
   function timestamp(value: string | null | undefined): number {
     if (!value) return 0;

@@ -108,8 +108,12 @@
   const publicPageLoaded = $derived(
     teamId ? teamPageStore.isLoaded(teamId) : false,
   );
-  const publicPageReadError = $derived(teamPageStore.readError);
-  const publicPageLoading = $derived(teamPageStore.loading);
+  const publicPageReadError = $derived(
+    teamId ? teamPageStore.readError(teamId) : null,
+  );
+  const publicPageLoading = $derived(
+    teamId ? teamPageStore.isLoading(teamId) : false,
+  );
 
   const pageDirty = $derived(
     pageInitializedFor !== null && pageSignature() !== pageBaseline,

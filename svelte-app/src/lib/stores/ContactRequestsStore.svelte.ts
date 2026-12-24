@@ -35,22 +35,29 @@ interface ContactRequestsEntry {
 class ContactRequestsStore {
   #entries = new SvelteMap<string, ContactRequestsEntry>();
   #identityUserId: string | null = null;
-  #loading = $state(false);
-  /** Échec de lecture — seul `load` l'écrit. */
-  #readError = $state<string | null>(null);
+  /**
+   * Échec de lecture **par équipe** — seul `load` l'écrit. Une carte en échec
+   * ne doit ni afficher son erreur sur les autres équipes, ni disparaître à
+   * la relance d'une autre.
+   */
+  #readErrors = new SvelteMap<string, string>();
+  /** Lectures en vol par équipe (compteur : deux `load` d'une même équipe). */
+  #pendingLoads = new SvelteMap<string, number>();
   /** Échec d'écriture — seules les mutations l'écrivent. */
   #writeError = $state<string | null>(null);
 
-  get loading(): boolean {
-    return this.#loading;
-  }
-
-  get readError(): string | null {
-    return this.#readError;
-  }
-
   get writeError(): string | null {
     return this.#writeError;
+  }
+
+  /** Erreur de la dernière lecture de l'équipe, `null` sinon. */
+  readError(teamId: string): string | null {
+    return this.#readErrors.get(teamId) ?? null;
+  }
+
+  /** Une lecture de l'équipe est-elle en vol ? */
+  isLoading(teamId: string): boolean {
+    return (this.#pendingLoads.get(teamId) ?? 0) > 0;
   }
 
   /** L'équipe a-t-elle déjà été lue (liste présente ou confirmée vide) ? */
@@ -84,8 +91,8 @@ class ContactRequestsStore {
   /**
    * Charge les demandes de l'équipe. Un cache frais de moins de
    * `CONTACT_REQUESTS_CACHE_TTL_MS` évite le fetch (`force` le contourne).
-   * Échec de lecture : état `readError`, cache précédent conservé, pas
-   * d'exception.
+   * Échec de lecture : erreur de l'équipe (`readError(teamId)`), cache
+   * précédent conservé pour les autres, pas d'exception.
    */
   async load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
     const entry = this.#entries.get(teamId);
@@ -95,8 +102,8 @@ class ContactRequestsStore {
     if (fresh && !options.force) return;
 
     const identityUserId = this.#identityUserId;
-    this.#loading = true;
-    this.#readError = null;
+    this.#pendingLoads.set(teamId, (this.#pendingLoads.get(teamId) ?? 0) + 1);
+    this.#readErrors.delete(teamId);
     try {
       const items = sortContactRequests(await listTeamContactRequests(teamId));
       // Une identité changée pendant le fetch rend le résultat caduc.
@@ -104,13 +111,19 @@ class ContactRequestsStore {
         this.#entries.set(teamId, { items, fetchedAt: Date.now() });
       }
     } catch (err) {
-      this.#readError = describeSyncError(err);
+      // Même règle : une erreur tardive d'une identité quittée ne s'affiche
+      // pas sous la nouvelle session.
+      if (this.#identityUserId === identityUserId) {
+        this.#readErrors.set(teamId, describeSyncError(err));
+      }
       console.error(
         "[ContactRequestsStore] Chargement des demandes échoué:",
         err,
       );
     } finally {
-      this.#loading = false;
+      const pending = (this.#pendingLoads.get(teamId) ?? 1) - 1;
+      if (pending > 0) this.#pendingLoads.set(teamId, pending);
+      else this.#pendingLoads.delete(teamId);
     }
   }
 
@@ -200,7 +213,6 @@ class ContactRequestsStore {
     onSuccess?: (result: T) => void,
   ): Promise<T> {
     const identityUserId = this.#identityUserId;
-    this.#loading = true;
     this.#writeError = null;
     try {
       const result = await run();
@@ -214,8 +226,6 @@ class ContactRequestsStore {
           ? err.message
           : "Erreur d'enregistrement de la demande de contact";
       throw err;
-    } finally {
-      this.#loading = false;
     }
   }
 
@@ -228,7 +238,8 @@ class ContactRequestsStore {
     if (userId === this.#identityUserId) return;
     this.#identityUserId = userId;
     this.#entries.clear();
-    this.#readError = null;
+    this.#readErrors.clear();
+    this.#pendingLoads.clear();
     this.#writeError = null;
   }
 
@@ -241,8 +252,8 @@ class ContactRequestsStore {
   softReset(): void {
     this.#entries.clear();
     this.#identityUserId = null;
-    this.#loading = false;
-    this.#readError = null;
+    this.#readErrors.clear();
+    this.#pendingLoads.clear();
     this.#writeError = null;
   }
 }

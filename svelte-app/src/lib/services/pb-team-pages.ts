@@ -145,10 +145,17 @@ function editableFields(input: TeamPageInput): Record<string, unknown> {
 //  LECTURE
 // ===========================================================================
 
-/** Page publique de l'équipe, ou `null` si elle n'existe pas encore. */
+/**
+ * Page publique de l'équipe, ou `null` si elle n'existe pas encore.
+ *
+ * `requestKey: null` : la clé d'auto-annulation du SDK est `METHODE + chemin`
+ * (la query n'y entre pas) ; deux lectures de cette collection pour deux
+ * équipes se concurrenceraient (même clé) — patron `pb-locks.ts`.
+ */
 export async function getTeamPage(teamId: string): Promise<TeamPage | null> {
   const records = await pb.collection(COLLECTION).getFullList<TeamPage>({
     filter: pb.filter("team = {:team}", { team: teamId }),
+    requestKey: null,
   });
   return records[0] ?? null;
 }

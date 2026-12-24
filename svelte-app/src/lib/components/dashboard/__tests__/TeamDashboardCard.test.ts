@@ -40,8 +40,8 @@ const contactRequestsStoreMock = vi.hoisted(() => ({
   items: vi.fn(() => [] as unknown[]),
   newCount: vi.fn(() => 0),
   isLoaded: vi.fn(() => true),
-  loading: false,
-  readError: null as string | null,
+  isLoading: vi.fn(() => false),
+  readError: vi.fn(() => null as string | null),
   load: vi.fn(() => Promise.resolve()),
   setIdentity: vi.fn(),
 }));
@@ -145,8 +145,10 @@ beforeEach(() => {
   contactRequestsStoreMock.newCount.mockReturnValue(0);
   contactRequestsStoreMock.isLoaded.mockReset();
   contactRequestsStoreMock.isLoaded.mockReturnValue(true);
-  contactRequestsStoreMock.loading = false;
-  contactRequestsStoreMock.readError = null;
+  contactRequestsStoreMock.isLoading.mockReset();
+  contactRequestsStoreMock.isLoading.mockReturnValue(false);
+  contactRequestsStoreMock.readError.mockReset();
+  contactRequestsStoreMock.readError.mockReturnValue(null);
   contactRequestsStoreMock.load.mockReset();
   contactRequestsStoreMock.load.mockResolvedValue(undefined);
   contactRequestsStoreMock.setIdentity.mockReset();
@@ -274,7 +276,7 @@ describe("TeamDashboardCard", () => {
 
   it("demandes de contact : états chargement, vide et erreur avec relance", () => {
     contactRequestsStoreMock.isLoaded.mockReturnValue(false);
-    contactRequestsStoreMock.loading = true;
+    contactRequestsStoreMock.isLoading.mockReturnValue(true);
     const loadingTarget = mountCard();
 
     expect(
@@ -285,7 +287,7 @@ describe("TeamDashboardCard", () => {
     ).toBeNull();
     cleanupSvelte();
 
-    contactRequestsStoreMock.loading = false;
+    contactRequestsStoreMock.isLoading.mockReturnValue(false);
     contactRequestsStoreMock.isLoaded.mockReturnValue(true);
     const emptyTarget = mountCard();
     expect(
@@ -294,7 +296,7 @@ describe("TeamDashboardCard", () => {
     cleanupSvelte();
 
     contactRequestsStoreMock.isLoaded.mockReturnValue(false);
-    contactRequestsStoreMock.readError = "réseau indisponible";
+    contactRequestsStoreMock.readError.mockReturnValue("réseau indisponible");
     const errorTarget = mountCard();
     const section = errorTarget.querySelector(
       '[data-section="contact-requests"]',

@@ -110,7 +110,7 @@ describe("ContactRequestsStore — lecture et TTL", () => {
     expect(
       contactRequestsStore.findRequest(TEAM_ID, "req-other-team"),
     ).toBeNull();
-    expect(contactRequestsStore.readError).toBeNull();
+    expect(contactRequestsStore.readError(TEAM_ID)).toBeNull();
   });
 
   it("dans le TTL, ne refetch pas ; après le TTL, refetch ; `force` contourne", async () => {
@@ -154,11 +154,62 @@ describe("ContactRequestsStore — lecture et TTL", () => {
 
     await expect(contactRequestsStore.load(TEAM_ID)).resolves.toBeUndefined();
 
-    expect(contactRequestsStore.readError).toBe(
+    expect(contactRequestsStore.readError(TEAM_ID)).toBe(
       "Serveur injoignable — données du cache",
     );
     expect(contactRequestsStore.writeError).toBeNull();
     expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
+  });
+
+  it("l'erreur de lecture est portée par l'équipe : aucune fuite entre équipes", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord({ team: OTHER_TEAM_ID }),
+    ]);
+    fake.failNextFetch("team_contact_requests", new TypeError("réseau"));
+
+    await contactRequestsStore.load(TEAM_ID);
+
+    expect(contactRequestsStore.readError(TEAM_ID)).toBe(
+      "Serveur injoignable — données du cache",
+    );
+    expect(contactRequestsStore.readError(OTHER_TEAM_ID)).toBeNull();
+
+    await contactRequestsStore.load(OTHER_TEAM_ID);
+
+    expect(contactRequestsStore.isLoaded(OTHER_TEAM_ID)).toBe(true);
+    expect(contactRequestsStore.readError(OTHER_TEAM_ID)).toBeNull();
+    // Relancer une autre équipe n'efface pas l'erreur de la première.
+    expect(contactRequestsStore.readError(TEAM_ID)).toBe(
+      "Serveur injoignable — données du cache",
+    );
+    expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
+  });
+
+  it("deux lectures concurrentes de deux équipes restent saines", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord(),
+      requestRecord({ id: "req-other", team: OTHER_TEAM_ID }),
+    ]);
+    const gate = fake.deferFetch("team_contact_requests");
+
+    expect(contactRequestsStore.isLoading(TEAM_ID)).toBe(false);
+    const first = contactRequestsStore.load(TEAM_ID);
+    const second = contactRequestsStore.load(OTHER_TEAM_ID);
+
+    expect(contactRequestsStore.isLoading(TEAM_ID)).toBe(true);
+    expect(contactRequestsStore.isLoading(OTHER_TEAM_ID)).toBe(true);
+
+    gate.release();
+    await Promise.all([first, second]);
+
+    expect(contactRequestsStore.isLoading(TEAM_ID)).toBe(false);
+    expect(contactRequestsStore.isLoading(OTHER_TEAM_ID)).toBe(false);
+    expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(true);
+    expect(contactRequestsStore.isLoaded(OTHER_TEAM_ID)).toBe(true);
+    expect(contactRequestsStore.readError(TEAM_ID)).toBeNull();
+    expect(contactRequestsStore.readError(OTHER_TEAM_ID)).toBeNull();
   });
 });
 
@@ -221,7 +272,7 @@ describe("ContactRequestsStore — écriture et cache", () => {
     ).rejects.toThrow("réseau indisponible");
 
     expect(contactRequestsStore.writeError).toContain("réseau indisponible");
-    expect(contactRequestsStore.readError).toBeNull();
+    expect(contactRequestsStore.readError(TEAM_ID)).toBeNull();
     expect(contactRequestsStore.findRequest(TEAM_ID, REQUEST_ID)?.status).toBe(
       "new",
     );
@@ -331,6 +382,35 @@ describe("ContactRequestsStore — identité et absence de Dexie", () => {
 
     expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
     expect(contactRequestsStore.items(TEAM_ID)).toEqual([]);
+  });
+
+  it("une erreur de lecture en vol d'une identité quittée ne s'affiche pas", async () => {
+    const fake = currentFakePb();
+    const original = fake.collection.bind(fake);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_contact_requests") return api;
+      return {
+        ...api,
+        async getFullList() {
+          await gate;
+          throw new TypeError("réseau indisponible");
+        },
+      };
+    });
+
+    const pending = contactRequestsStore.load(TEAM_ID);
+    contactRequestsStore.setIdentity(OTHER_USER_ID);
+    release();
+    await pending;
+
+    expect(contactRequestsStore.readError(TEAM_ID)).toBeNull();
+    expect(contactRequestsStore.isLoading(TEAM_ID)).toBe(false);
+    expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
   });
 
   it("aucune table Dexie créée", async () => {

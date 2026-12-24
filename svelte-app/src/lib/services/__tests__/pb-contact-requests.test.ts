@@ -139,6 +139,38 @@ describe("pb-contact-requests — lecture", () => {
 
     await expect(getContactRequest("req-inconnue")).rejects.toThrow();
   });
+
+  it("lectures : requestKey null, l'auto-annulation du SDK n'aborde pas deux équipes", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [requestRecord()]);
+    const original = fake.collection.bind(fake);
+    const keys: Array<string | null | undefined> = [];
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_contact_requests") return api;
+      return {
+        ...api,
+        getFullList: (options?: {
+          filter?: string;
+          sort?: string;
+          requestKey?: string | null;
+        }) => {
+          keys.push(options?.requestKey);
+          return api.getFullList(options);
+        },
+        getOne: (id: string, options?: { requestKey?: string | null }) => {
+          keys.push(options?.requestKey);
+          return api.getOne(id);
+        },
+      };
+    });
+
+    await listTeamContactRequests(TEAM_ID);
+    await listTeamContactRequests(OTHER_TEAM_ID);
+    await getContactRequest(REQUEST_ID);
+
+    expect(keys).toEqual([null, null, null]);
+  });
 });
 
 describe("pb-contact-requests — écriture", () => {

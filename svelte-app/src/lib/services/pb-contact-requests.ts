@@ -135,7 +135,14 @@ export function sortContactRequests(items: ContactRequest[]): ContactRequest[] {
 //  LECTURE
 // ===========================================================================
 
-/** Demandes d'une équipe, de la dernière activité à la plus ancienne. */
+/**
+ * Demandes d'une équipe, de la dernière activité à la plus ancienne.
+ *
+ * `requestKey: null` : la clé d'auto-annulation du SDK est `METHODE + chemin`
+ * (la query n'y entre pas). Deux lectures concurrentes de cette collection
+ * pour deux équipes différentes partagent donc la même clé et la seconde
+ * annule la première (`ClientResponseError` isAbort) — patron `pb-locks.ts`.
+ */
 export async function listTeamContactRequests(
   teamId: string,
 ): Promise<ContactRequest[]> {
@@ -144,13 +151,16 @@ export async function listTeamContactRequests(
     .getFullList<ContactRequest>({
       filter: pb.filter("team = {:team}", { team: teamId }),
       sort: "-updated",
+      requestKey: null,
     });
   return sortContactRequests(records);
 }
 
 /** Demande fraîche par identifiant (page détail, relecture après réponse). */
 export async function getContactRequest(id: string): Promise<ContactRequest> {
-  return pb.collection(CONTACT_REQUEST_COLLECTION).getOne<ContactRequest>(id);
+  return pb
+    .collection(CONTACT_REQUEST_COLLECTION)
+    .getOne<ContactRequest>(id, { requestKey: null });
 }
 
 // ===========================================================================

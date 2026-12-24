@@ -145,6 +145,33 @@ describe("pb-team-pages — CRUD", () => {
     expect(await getTeamPage("t123team0000999")).toBeNull();
   });
 
+  it("getTeamPage : requestKey null, l'auto-annulation du SDK n'aborde pas deux équipes", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const original = fake.collection.bind(fake);
+    const keys: Array<string | null | undefined> = [];
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        getFullList: (options?: {
+          filter?: string;
+          sort?: string;
+          requestKey?: string | null;
+        }) => {
+          keys.push(options?.requestKey);
+          return api.getFullList(options);
+        },
+      };
+    });
+
+    await getTeamPage(TEAM_ID);
+    await getTeamPage(OTHER_TEAM_ID);
+
+    expect(keys).toEqual([null, null]);
+  });
+
   it("createTeamPage : sans session, erreur typée et aucune écriture", async () => {
     signOut();
 

@@ -95,7 +95,8 @@ describe("TeamPageStore — lecture et TTL", () => {
     await teamPageStore.load("t123team0000002");
     expect(teamPageStore.isLoaded("t123team0000002")).toBe(true);
     expect(teamPageStore.page("t123team0000002")).toBeNull();
-    expect(teamPageStore.readError).toBeNull();
+    expect(teamPageStore.readError(TEAM_ID)).toBeNull();
+    expect(teamPageStore.readError("t123team0000002")).toBeNull();
   });
 
   it("dans le TTL, ne refetch pas ; après le TTL, refetch", async () => {
@@ -135,11 +136,34 @@ describe("TeamPageStore — lecture et TTL", () => {
 
     await expect(teamPageStore.load(TEAM_ID)).resolves.toBeUndefined();
 
-    expect(teamPageStore.readError).toBe(
+    expect(teamPageStore.readError(TEAM_ID)).toBe(
       "Serveur injoignable — données du cache",
     );
     expect(teamPageStore.writeError).toBeNull();
     expect(teamPageStore.isLoaded(TEAM_ID)).toBe(false);
+  });
+
+  it("l'erreur de lecture est portée par l'équipe : aucune fuite entre équipes", async () => {
+    const fake = currentFakePb();
+    const OTHER_TEAM = "t123team0000002";
+    fake.seed("team_pages", [pageRecord({ team: OTHER_TEAM })]);
+    fake.failNextFetch("team_pages", new TypeError("réseau"));
+
+    await teamPageStore.load(TEAM_ID);
+
+    expect(teamPageStore.readError(TEAM_ID)).toBe(
+      "Serveur injoignable — données du cache",
+    );
+    expect(teamPageStore.readError(OTHER_TEAM)).toBeNull();
+    expect(teamPageStore.isLoading(TEAM_ID)).toBe(false);
+
+    await teamPageStore.load(OTHER_TEAM);
+
+    expect(teamPageStore.isLoaded(OTHER_TEAM)).toBe(true);
+    expect(teamPageStore.readError(OTHER_TEAM)).toBeNull();
+    expect(teamPageStore.readError(TEAM_ID)).toBe(
+      "Serveur injoignable — données du cache",
+    );
   });
 });
 
@@ -259,7 +283,7 @@ describe("TeamPageStore — identité et invalidation", () => {
     );
 
     expect(teamPageStore.writeError).toContain("réseau indisponible");
-    expect(teamPageStore.readError).toBeNull();
+    expect(teamPageStore.readError(TEAM_ID)).toBeNull();
   });
 });
 

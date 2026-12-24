@@ -97,8 +97,8 @@
   const contactItems = $derived(contactRequestsStore.items(team.id));
   const contactNewCount = $derived(contactRequestsStore.newCount(team.id));
   const contactLoaded = $derived(contactRequestsStore.isLoaded(team.id));
-  const contactLoading = $derived(contactRequestsStore.loading);
-  const contactReadError = $derived(contactRequestsStore.readError);
+  const contactLoading = $derived(contactRequestsStore.isLoading(team.id));
+  const contactReadError = $derived(contactRequestsStore.readError(team.id));
   const contactPreview = $derived(contactItems.slice(0, 3));
 
   // Handlers

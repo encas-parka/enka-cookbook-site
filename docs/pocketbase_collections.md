@@ -6,7 +6,8 @@
 > 11-12-2026 ; règles de traversée
 > multi-racine corrigées le 10-12-2026 (migration `1796897051`) ; besoins
 > génériques matériel et matériel de recette le 20-12-2026 ; pages
-> publiques d'équipes le 24-12-2026 ; emprunteurs d'équipe le 25-12-2026.
+> publiques d'équipes le 24-12-2026 ; emprunteurs d'équipe et conversation de
+> contact par lien le 25-12-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -61,7 +62,7 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                                                                              |
 | `mailings`         | console superuser (hors sync)  | 5 règles `null` — lecture/écriture superuser uniquement ; envoi par hook sur transition de statut                                                                                |
 | `team_pages`       | service `pb-team-pages` (hors sync) | lecture/écriture owners seuls (`team.owners ~`) ; `delete: null` ; aucune règle anonyme — lecture publique par routes HTML serveur                                          |
-| `team_contact_requests` | service `pb-contact-requests` (hors sync) | lecture/statut membres (`team.members ~`) ; `create: null` (route POST publique) ; `replies` et champs visiteur figés ; `delete` owners                             |
+| `team_contact_requests` | service `pb-contact-requests` (hors sync) | lecture/statut membres (`team.members ~`) ; `create: null` (route POST publique) ; `messages` et champs visiteur figés ; `replyToken` caché unique ; `delete` owners |
 | `team_borrowers`   | services `pb-borrowers-owner` / `pb-borrowers-space` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (routes et hooks serveur) ; unique `(team, user)`                                                      |
 | `team_borrower_settings` | service `pb-borrowers-owner` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (route serveur) ; unique `team`, unique `token`                                                 |
 
@@ -514,7 +515,8 @@ Une ligne au plus par équipe (index unique `idx_team_pages_team`), un slug
 public unique et immuable (index unique `idx_team_pages_slug`, pattern
 `^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migrations `1797800000_team_pages.js`,
 `1797800400_team_pages_public_identity.js` et
-`1797800600_team_pages_summary_events_toggle.js`. **Hors moteur de sync**
+`1797800600_team_pages_summary_events_toggle.js` et
+`1797800900_team_contact_conversation.js` (`replyViaContactEmail`). **Hors moteur de sync**
 (ADR 0027) : ni registre, ni tombstone, ni table
 Dexie ; service direct `svelte-app/src/lib/services/pb-team-pages.ts` + store
 mémoire TTL 60 s (`TeamPageStore.svelte.ts`, vidé au changement d'identité).
@@ -541,6 +543,7 @@ sitemap et aux données internes (owners de l'aperçu, emails de contact).
 | `contactEmail`      | email               | adresse de réponse de l'équipe ; requis pour publier **si le formulaire est actif** ; jamais rendu sur la page publique       |
 | `contactFormEnabled`| bool                | défaut effectif vrai (posé par le hook de création sauf `false` explicite) ; faux = page publiée sans section de contact et routes `/contact` et `/merci` en 404 |
 | `publicEventsEnabled`| bool               | défaut effectif vrai (posé par le hook de création sauf `false` explicite ; backfill vrai) ; faux = bloc « Nos prochaines cantines » absent de la page publique et événements exclus du `<lastmod>` |
+| `replyViaContactEmail`| bool               | facultatif, défaut effectif faux ; vrai = opt-out de la conversation par lien : réponse de l'équipe avec `Reply-To = contactEmail`, sans bouton vers la page de conversation (la conversation quitte l'application) |
 | `region`            | select mono         | 18 régions françaises (slugs ci-dessous) ; facultative, y compris à la publication ; utilisée par le filtre par région de l'annuaire |
 | `created`/`updated` | autodate            | —                                                                                                                              |
 
@@ -585,46 +588,54 @@ Hooks (`pocketbase/pb_hooks/team-pages.pb.js`, tag `team_pages`) :
 
 ## Collection `team_contact_requests` — hors sync, demandes de contact
 
-Une ligne par demande de contact envoyée depuis une page publique. Index
-`idx_team_contact_requests_team_updated (team, updated)`. Migrations
-`1797800100_team_contact_requests.js` et
-`1797800500_team_contact_request_type.js` (type de demande et champs
-d'événement, aucune règle API modifiée). **Hors moteur de sync** (ADR 0027) :
-service direct `svelte-app/src/lib/services/pb-contact-requests.ts` + store
-mémoire TTL 60 s (`ContactRequestsStore.svelte.ts`, vidé au changement
-d'identité) ; aucun email de visiteur dans Dexie ; aucune tombstone
-(suppression réelle). La suppression d'une équipe purge ses demandes
-(`cascade-delete-teams.pb.js`).
+Une ligne par demande de contact envoyée depuis une page publique — **la ligne
+est la conversation** : message initial du visiteur (`message`) puis fil
+`messages` à deux voix (`author: "team" | "visitor"`). Index
+`idx_team_contact_requests_team_updated (team, updated)` et index unique
+`idx_team_contact_requests_reply_token (replyToken)`. Migrations
+`1797800100_team_contact_requests.js`,
+`1797800500_team_contact_request_type.js` et
+`1797800900_team_contact_conversation.js` (`replies` → `messages` par copie de
+données explicite, `subject`, `replyToken` caché backfillé sur l'existant, index
+unique ; arbitrage [ADR 0031](adr/0031-conversation-contact-lien-jeton.md)).
+**Hors moteur de sync** (ADR 0027) : service direct
+`svelte-app/src/lib/services/pb-contact-requests.ts` + store mémoire TTL 60 s
+(`ContactRequestsStore.svelte.ts`, vidé au changement d'identité) ; aucun email
+de visiteur dans Dexie ; aucune tombstone (suppression réelle). La suppression
+d'une équipe purge ses demandes (`cascade-delete-teams.pb.js`).
 
 | Champ           | Type          | Rôle / contrainte                                                                                     |
 | --------------- | ------------- | ------------------------------------------------------------------------------------------------------- |
 | `team`          | relation mono `teams` | requis (équipe destinataire)                                                                   |
 | `senderName`    | text          | requis, max 100                                                                                        |
 | `senderEmail`   | email         | requis ; borne 254 portée par la validation de route (`lib/team-contact.js::isValidEmail`)             |
-| `message`       | text          | requis, max 4000                                                                                       |
+| `subject`       | text          | facultatif, max 150 ; objet du message du visiteur, une ligne (formulaire public, required côté route) |
+| `message`       | text          | requis, max 4000 (message initial du visiteur)                                                          |
 | `requestType`   | select mono   | `event`, `other` ; facultatif — défaut effectif `other` si vide/absent (enregistrements antérieurs)    |
 | `eventDate`     | date          | date de l'événement proposé ; requise pour `requestType = "event"`, jetée sinon                        |
 | `eventCovers`   | number        | entier 0..10000 ; `0` ou absent = non renseigné ; optionnel                                            |
 | `eventLocation` | text          | lieu de l'événement proposé ; optionnel, max 200                                                       |
 | `status`        | select mono   | `new`, `read`, `answered`, `archived` ; requis, `new` à la réception                                   |
-| `replies`       | json          | append-only `{ at, byName, body, emailOk }` ; pas de défaut en schéma : posé `[]` explicitement à l'écriture |
-| `created`/`updated` | autodate  | `updated` est rafraîchi à toute sauvegarde (réponse, changement de statut) — base de la rétention    |
+| `messages`      | json          | fil append-only `{ at, author, byName, body, emailOk }` ; `author` absent/inconnu = `team`, `emailOk` ne vaut que pour `team` ; pas de défaut en schéma : posé `[]` explicitement à l'écriture |
+| `replyToken`    | text          | facultatif, `hidden` ; jeton du lien de conversation (32 alphanumériques, `$security.randomStringWithAlphabet` côté serveur, unique) ; jamais exposé par l'API |
+| `created`/`updated` | autodate  | `updated` est rafraîchi à toute sauvegarde (réponse, réponse visiteur, changement de statut) — base de la rétention |
 
 Règles API :
 
 - `list` / `view` : `@request.auth.id != "" && team.members ~ @request.auth.id`.
 - `create` : `null` — seule la route POST publique écrit via `$app.save`.
 - `update` : membres + champs figés (`@request.body.team:changed = false`,
-  `senderName`, `senderEmail`, `message`, `replies` :changed = false) +
+  `senderName`, `senderEmail`, `message`, `messages` :changed = false) +
   transitions de `status` : inchangé, `new → read` (`@request.body.status =
   "read" && status = "new"`), `→ archived` depuis tout état non archivé.
   `answered` n'est posé que par la route de réponse (qui contourne les règles),
   aucun retour depuis `archived`. L'update partiel `{ status: "read" }` fonctionne ;
-  un record complet dont `replies` est périmé est refusé. Les quatre champs
-  `requestType`/`eventDate`/`eventCovers`/`eventLocation` ne figurent pas
-  dans la clause `:changed` de l'`updateRule` (règle inchangée à
-  l'ajout) : ils sont écrits par la route publique, et un update API par un
-  membre peut les modifier.
+  un record complet dont `messages` est périmé est refusé. Les champs
+  `requestType`/`eventDate`/`eventCovers`/`eventLocation`/`subject`/`replyToken`
+  ne figurent pas dans la clause `:changed` de l'`updateRule` (règle inchangée
+  hors renommage `messages`) : ils sont écrits par les routes publiques, et un
+  update API par un membre peut modifier `requestType`/`subject` (les champs
+  événement restent sans erreur).
 - `delete` : `@request.auth.id != "" && team.owners ~ @request.auth.id`
   (owners seuls ; effacement réel).
 
@@ -964,7 +975,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only **atomique** (transaction du hook, fusion par `entryId` sur le stocké frais, acteur + action dérivés côté serveur) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
 | `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné et header partiel conservé — voir § Route event-loan-reduce ci-dessous                                                |
 | `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire et prochaines cantines par défaut), validation de publication (nom public, email si formulaire actif ; région facultative), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
-| `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation dont type/date d'événement, stockage `new`, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, réponse par email transactionnelle (`Reply-To`), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
+| `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, GET/POST `/cantines/{slug}/conversation/{token}`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation dont objet et type/date d'événement, stockage `new` avec `messages: []`, `subject` et `replyToken` serveur, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, conversation par lien à jeton (page minimale date/canal, réponse visiteur appendue, notification équipe, 303 `?envoye=1`), réponse par email transactionnelle (sujet construit, bouton/lien ou opt-out `Reply-To` contactEmail), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
 | `events-public-fields.pb.js`               | events, `onRecordValidate`                      | `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` ; bornes `publicDescription`/`publicLocation` (400 + message)                                                                                                      |
 | `borrower-loan-create.pb.js`               | materiel_loan, `onRecordCreateRequest`          | Autorité de la création d'une Demande d'emprunt par un non-membre : emprunteur actif exigé (403), champs forcés, validation (dates, items, stock exploitable, notes ≤ 500, plafond 5 `asked`), `eventId` refusé, transaction — § Collection `materiel_loan` |
 | `team-borrowers-invariant.pb.js`           | `team_borrowers` create/update, `teams` update   | Invariant membre ≠ emprunteur à ligne : refuse une ligne de membre ; supprime les lignes des membres nouvellement ajoutés à `teams.members` (comparaison `original()`) — § Collections `team_borrowers` et `team_borrower_settings` |
@@ -1042,7 +1053,7 @@ rejouables : `scripts_dev/probe-team-pages.ts` (150 VERDICT) et
 `scripts_dev/smoke-public-pages.sh`.
 
 **Gabarits `$template` et rendu.** Les gabarits Go
-(`pocketbase/pb_hooks/views/team-pages/{layout,team,directory,not-found,thanks}.html`)
+(`pocketbase/pb_hooks/views/team-pages/{layout,team,directory,not-found,thanks,conversation}.html`)
 sont chargés par `$template.loadFiles(...).render(model)` ; la logique
 (numéros, canonical, Open Graph/Twitter, JSON-LD `Organization`, titres des
 vues, cartes, filtre région, erreurs) vit dans la lib pure
@@ -1055,9 +1066,9 @@ en Vitest : vérifié par la sonde (contenu, title/canonical/OG, JSON-LD,
 
 **Routes publiques** (`team-pages.pb.js`, `team-contact.pb.js`). Les fichiers de
 hooks se chargent en ordre alphabétique : `team-contact.pb.js` avant
-`team-pages.pb.js` ; ses routes `/contact` et `/merci` priment sur
-l'attrape-tout `GET /cantines/{path...}`, enregistré en dernier dans
-`team-pages.pb.js`. Paramètres lus par `e.request.pathValue("slug")` /
+`team-pages.pb.js` ; ses routes `/contact`, `/merci` et
+`/conversation/{token}` priment sur l'attrape-tout `GET /cantines/{path...}`,
+enregistré en dernier dans `team-pages.pb.js`. Paramètres lus par `e.request.pathValue("slug")` /
 `pathValue("path")` (`{path...}` attrape-tout). `e.html(code, html)` et
 `e.string(code, body)` conservent les en-têtes posés par
 `e.response.header().set` (Content-Type, Cache-Control, CSP, sécurité) ; aucun
@@ -1069,20 +1080,25 @@ HTML, aucune redirection en v1.
 | `GET /cantines` | 200 HTML annuaire des pages publiées (nom, ville, département, région, résumé ; tri nom) ; `?region=<slug>` connu filtre (`noindex, follow` + canonical auto-référent, titre dédié) ; région absente/inconnue = liste complète indexable ; états vides explicites ; `Cache-Control: public, max-age=60, s-maxage=300` |
 | `GET /cantines/{slug}` | 200 HTML page publiée (title, meta — ville · département · région, canonical absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et `addressRegion`, sections À propos / Annonces / Nos prochaines cantines (conditionnelle à `publicEventsEnabled`) / Nous contacter, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
 | `GET /sitemap.xml` | 200 `application/xml; charset=utf-8` ; URLs absolues échappées ; `<lastmod>` = max réel (`team_pages.updated`, `teams.updated`, `events.updated` des événements publiés visibles de la page seulement si `publicEventsEnabled` est vrai ; `/cantines` = max des pages publiées, omis sans donnée) |
-| `POST /cantines/{slug}/contact` | middlewares `$apis.bodyLimit(16 * 1024)` (413 JSON au-delà, avant handler) ; page publiée avec formulaire sinon 404 HTML ; corps urlencodé lu par `e.request.postFormValue(nom)` ; honeypot `website` non vide → 303 `/merci` sans écriture ; validation (`lib/team-contact.js`) : `requestType` `event` exige `eventDate` calendaire (`YYYY-MM-DD`), `eventCovers` entier 1..10000 optionnel (0/vide = non renseigné), `eventLocation` ≤ 200 optionnel ; `other` (ou type inconnu/vide) jette les champs événement (valeurs vidées, aucune écriture) ; erreurs : 200 HTML `no-store` + `noindex` (résumé `role="alert"`, messages `aria-describedby`, valeurs conservées, champ date marqué `aria-required="true"` sans `required` HTML, n'exige pas `ENKA_BASE_URL` mais exige `ENKA_PUBLIC_CONTACT_EMAIL`) ; valide : `$app.save` du record `status: "new"`, `replies: []`, `requestType` puis, pour `event` seulement, `eventDate`, `eventCovers` si > 0 et `eventLocation` si non vide, notification best-effort (dry-run `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run]`), `e.redirect(303, "/cantines/{slug}/merci")` (`Location` relatif, `no-store`, `noindex`) — base URL absente : demande enregistrée, notification sautée avec log |
+| `POST /cantines/{slug}/contact` | middlewares `$apis.bodyLimit(16 * 1024)` (413 JSON au-delà, avant handler) ; page publiée avec formulaire sinon 404 HTML ; corps urlencodé lu par `e.request.postFormValue(nom)` ; honeypot `website` non vide → 303 `/merci` sans écriture ; validation (`lib/team-contact.js`) : `subject` requis ≤ 150 une ligne, `requestType` `event` exige `eventDate` calendaire (`YYYY-MM-DD`), `eventCovers` entier 1..10000 optionnel (0/vide = non renseigné), `eventLocation` ≤ 200 optionnel ; `other` (ou type inconnu/vide) jette les champs événement (valeurs vidées, aucune écriture) ; erreurs : 200 HTML `no-store` + `noindex` (résumé `role="alert"`, messages `aria-describedby`, valeurs conservées, champ date marqué `aria-required="true"` sans `required` HTML, n'exige pas `ENKA_BASE_URL` mais exige `ENKA_PUBLIC_CONTACT_EMAIL`) ; valide : `$app.save` du record `status: "new"`, `subject`, `messages: []`, `replyToken` (`$security.randomStringWithAlphabet` 32 alphanumériques), `requestType` puis, pour `event` seulement, `eventDate`, `eventCovers` si > 0 et `eventLocation` si non vide, notification best-effort (dry-run `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run]`), `e.redirect(303, "/cantines/{slug}/merci")` (`Location` relatif, `no-store`, `noindex`) — base URL absente : demande enregistrée, notification sautée avec log |
+| `GET /cantines/{slug}/conversation/{token}` | 200 HTML `conversation.html` (`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, CSP) si `replyToken` connu et `team_pages.slug`/`team` concordants — page **non publiée acceptée** (capacité établie) ; 404 HTML identique pour jeton inconnu/vide, page absente ou slug discordant ; exige `ENKA_PUBLIC_CONTACT_EMAIL` (500 fermé) ; chronologie minimale `{ dateText, authorText }` : première entrée `created` (« Votre message »), puis `messages[].at` par auteur (« Réponse de l'équipe (envoyée par email) », « Votre message (envoyé depuis cette page) »), dates en journée Europe/Paris, **aucun corps/nom/email** ; formulaire `body` 1..2000 ; `?envoye=1` → bannière `role="status"` |
+| `POST /cantines/{slug}/conversation/{token}` | `$apis.bodyLimit(16 * 1024)` ; même résolution/404 que GET ; `body` 1..2000 (LF + trim, `lib/team-conversation.js::validateVisitorReply`) ; invalide → 200 HTML `no-store`/`noindex`/`no-referrer` re-rendu avec résumé `role="alert"`, valeur conservée, `aria-invalid`/`aria-describedby` ; valide → entrée `{ at, author: "visitor", byName: "", body, emailOk: false }` appendue à `messages`, `status = "new"` (rouvre `archived`), notification best-effort `notifyContactVisitorReply`, 303 relatif vers `/cantines/{slug}/conversation/{token}?envoye=1` ; pas de honeypot ni de rate-limit dédié (préfixe `/cantines/` hérité) |
 | `GET /cantines/{slug}/contact` | 405 `text/plain` `no-store` + `noindex` + `Allow: POST` si page publiée avec formulaire ; 404 HTML sinon |
 | `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (titre sur le nom public `team_pages.name`, `no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
 | `GET /cantines/{path...}` | attrape-tout → 404 HTML autonome « Page introuvable » (`no-store`, `noindex`) |
 | `GET /api/enka/team-page-preview/{slug}` | auth requise (401) + owner (403) ; 404 si pas de record/équipe ; 200 HTML aperçu (`no-store`, `noindex`, formulaire sans `action`, `<meta http-equiv="Content-Security-Policy">` dans le document, URLs d'assets absolues via la base publique) ; échec fermé 500 sur `ENKA_BASE_URL`/`ENKA_PUBLIC_CONTACT_EMAIL` absentes |
-| `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis ≤ 2000) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, email au visiteur (`From` = expéditeur applicatif `getSenderAddress()`, `Reply-To` = `team_pages.contactEmail`, sujet « Re : votre demande à {team.name} », corps échappé), ajout `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
+| `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis 1..2000 LF + trim via `lib/team-contact.js`) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, génère `replyToken` s'il manque (enregistrements antérieurs), email au visiteur (`From` = `getSenderAddress()`, sujet `Re : ` + `buildContactSubject` avec repli « Re : votre demande à {team.name} », corps échappé) ; défaut : `Reply-To` = `mailer.getSenderAddress()` (no-reply) + bouton « Répondre à l'équipe » vers `/cantines/{slug}/conversation/{token}` (`ENKA_BASE_URL` requis, échec fermé 500) ; opt-out `team_pages.replyViaContactEmail = true` : `Reply-To` = `contactEmail`, pas de bouton, phrase de réponse directe (`replyByEmail`) ; ajout `{ at, author: "team", byName, body, emailOk: true }` à `messages`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
 
 **En-têtes.** Pages publiques 200 : `Content-Type: text/html; charset=utf-8`,
 `Content-Security-Policy: default-src 'none'; style-src 'self'; font-src
 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none';
 frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: strict-origin-when-cross-origin`, `Cache-Control: public,
-max-age=60, s-maxage=300`. 404, erreurs, 303, 405 et aperçu : `Cache-Control:
-no-store` ; `X-Robots-Tag: noindex` sur 404, merci, aperçu et 405.
+max-age=60, s-maxage=300`. Route de conversation à jeton :
+`Referrer-Policy: no-referrer` (le jeton ne fuit pas par le `Referer`),
+`no-store` et `noindex` sur toutes ses réponses. 404, erreurs, 303, 405 et
+aperçu : `Cache-Control: no-store` ; `X-Robots-Tag: noindex` sur 404, merci,
+aperçu, 405 et conversation.
 
 **Échec fermé (`ENKA_BASE_URL`, `ENKA_PUBLIC_CONTACT_EMAIL`).**
 `ENKA_BASE_URL` absente/invalide → 500 JSON/HTML + log sur `/cantines`,
@@ -1091,7 +1107,10 @@ absente/invalide → 500 + log sur les pages HTML publiques (annuaire, page,
 404 attrape-tout) et l'aperçu ; `/sitemap.xml` ne rend pas le pied de page et
 n'en dépend pas. Le `POST /contact` valide stocke et redirige en relatif même
 sans les deux (notification sautée avec log) ; son re-rendu d'erreurs 200
-exige `ENKA_PUBLIC_CONTACT_EMAIL` (mention CNIL et canal de droits).
+exige `ENKA_PUBLIC_CONTACT_EMAIL` (mention CNIL et canal de droits). La
+conversation par lien exige `ENKA_PUBLIC_CONTACT_EMAIL` ; `ENKA_BASE_URL` est
+exigée pour le lien de réponse par email (défaut), pas en opt-out
+`replyViaContactEmail` ni pour consulter la page de conversation.
 
 **Rate-limit (`_params.settings.rateLimits.rules`).** Deux règles `audience:
 "@guest"` : `{ label: "/cantines", duration: 10, maxRequests: 20 }` et
@@ -1101,25 +1120,33 @@ indépendants par label, `/sitemap.xml` épargné ; mesuré 20 × 200 puis 429. 
 non caché au smoke Cloudflare. Valeurs proposées pour la prod, à relever au
 déploiement.
 
-**Réponse : `Reply-To` et transaction.** `lib/mailer.js::sendEmail` accepte
-`replyTo` (validation stricte, sans CR/LF ni caractère de contrôle) et pose
-`MailerMessage.headers = { "Reply-To": adresse }`, transmis jusqu'au SMTP
+**Réponse : `Reply-To`, lien et transaction.** `lib/mailer.js::sendEmail`
+accepte `replyTo` (validation stricte, sans CR/LF ni caractère de contrôle) et
+pose `MailerMessage.headers = { "Reply-To": adresse }`, transmis jusqu'au SMTP
 (mesuré via `scripts_dev/smtp-sink.mjs` étendu) ; `sendBatch` véhicule
-`replyTo` dans la clé de regroupement. La voie nominale est donc retenue (le
-repli « pas de `Reply-To`, `contactEmail` cité dans le corps » n'est pas
-activé, couvert par les tests du template et du mailer). La transaction
-enveloppe bien envoi + écriture (échec SMTP → 500, record intact).
+`replyTo` dans la clé de regroupement. Par défaut `Reply-To` =
+`mailer.getSenderAddress()` (adresse d'expédition no-reply) et le corps porte
+le bouton vers `/cantines/{slug}/conversation/{token}` (`ENKA_BASE_URL`
+requise, échec fermé) ; l'opt-out par page (`replyViaContactEmail = true`) pose
+`Reply-To = contactEmail`, retire le bouton et invite à répondre directement
+(`replyByEmail`). Le repli `includeContactEmail` (adresse citée dans le corps)
+reste disponible dans le template mais n'est pas activé par la route. La
+transaction enveloppe bien envoi + écriture (échec SMTP → 500, record intact).
 
 **Notification.** `lib/contact-notifications.js::collectRecipientUserIds` =
 owners (toujours, sans préférence) ∪ membres `users.notifyContactRequests ===
 true`, dédoublonnés par identifiant ; emails résolus côté serveur
 (`users.emailVisibility = false`), dédoublonnés par email (insensible à la
 casse), contenu identique → `mailer.sendBatch` (BCC) ; une personne = un seul
-email. Le contenu (`email-templates.js::buildContactRequestEmail`) annonce le
-type (`Proposition d'événement` / `Autre demande`) et, pour un événement, la
-date (`JJ/MM/AAAA`), les couverts et le lieu — toutes les données du visiteur
-échappées. Ce module est appelé après l'enregistrement, best-effort (jamais
-bloquant pour le visiteur).
+email. Le contenu (`email-templates.js::buildContactRequestEmail`) annonce le sujet
+construit (`buildContactSubject`, équipe bornée à 30 caractères) ou la ligne
+`Objet :`, le type (`Proposition d'événement` / `Autre demande`) et, pour un
+événement, la date (`JJ/MM/AAAA`), les couverts et le lieu — toutes les
+données du visiteur échappées. Pour une réponse du visiteur,
+`notifyContactVisitorReply` (mêmes destinataires, dry-run et best-effort)
+envoie `buildContactVisitorReplyNotificationEmail` (« Le visiteur a répondu »,
+lien tableau de bord). Ce module est appelé après l'enregistrement,
+best-effort (jamais bloquant pour le visiteur).
 
 ### Routes emprunteur et gestion des emprunteurs
 

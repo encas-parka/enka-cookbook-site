@@ -355,7 +355,11 @@ configure pas.
 ### 10.1 Traefik (Dokploy) — routage vers PocketBase
 
 - Routeurs `Path(/cantines) || PathPrefix(/cantines/)` et `Path(/sitemap.xml)`
-  → PocketBase, **prioritaires** sur `/` → Nginx (la SPA).
+  → PocketBase, **prioritaires** sur `/` → Nginx (la SPA). Le préfixe
+  `/cantines/` couvre aussi les routes de conversation à jeton
+  `/cantines/{slug}/conversation/{token}` (GET/POST) — `no-store`, `noindex`,
+  `Referrer-Policy: no-referrer` et CSP ; aucune route SPA ni règle Traefik
+  dédiée.
 - Ne pas capturer `/cantines-*` (le préfixe `/cantines` seul et `/cantines/`
   seulement ; `/cantines-x` reste SPA ou 404 SPA).
 - Aucune route SPA `/cantines` n'existe : la sidebar et le routage client
@@ -365,6 +369,9 @@ configure pas.
 - `/api/*` (aperçu `GET /api/enka/team-page-preview/{slug}`, réponse `POST
   /api/enka/contact-reply`, crons) reste routé vers PocketBase, hors cache
   edge.
+- La conversation à jeton et son POST ne sont jamais cachés : leurs réponses
+  portent `Cache-Control: no-store` (et `no-referrer`), à vérifier au smoke
+  (`cf-cache-status` ≠ `HIT`) malgré le `PathPrefix(/cantines/)`.
 
 ### 10.2 Cloudflare — cache edge et purge
 
@@ -392,9 +399,12 @@ configure pas.
   sert aux URLs absolues (canonical, Open Graph, sitemap, liens des emails) et
   le lien public affiché côté SPA est construit depuis `window.location.origin`.
   Absente ou invalide → 500 + log sur `/cantines`, `/cantines/{slug}`,
-  `/sitemap.xml` et l'aperçu. Exception : `POST /cantines/{slug}/contact`
-  valide enregistre la demande et redirige en relatif même sans elle
-  (notification sautée avec log).
+  `/sitemap.xml` et l'aperçu, et sur `POST /api/enka/contact-reply` en mode
+  défaut (bouton/lien vers `/cantines/{slug}/conversation/{token}` requis —
+  échec fermé 500, transaction avortée). Exceptions : `POST
+  /cantines/{slug}/contact` valide enregistre la demande et redirige en
+  relatif même sans elle (notification sautée avec log) ; la page de
+  conversation à jeton n'en dépend pas ; l'opt-out `team_pages.replyViaContactEmail = true` (réponse avec `Reply-To = contactEmail`, sans lien) non plus.
 - `ENKA_PUBLIC_CONTACT_EMAIL` — **obligatoire** : adresse de contact de
   l'association, portée par le pied de page public (liens Annuaire,
   Confidentialité, email) et le canal de droits. Absente ou invalide → 500 +
@@ -404,8 +414,9 @@ configure pas.
   Elle doit être **égale** à l'adresse recopiée à la main dans
   `svelte-app/public/confidentialite.html` (voir § 10.5).
 - `ENKA_CONTACT_MAIL_DRY_RUN=1` — dev seulement : aucun SMTP, succès simulé
-  loggé `[contact][dry-run]` pour la notification d'une nouvelle demande et
-  pour la réponse (`emailOk: true`, statut `answered`). Jamais en prod.
+  loggé `[contact][dry-run]` pour la notification d'une nouvelle demande, la
+  notification d'une réponse visiteur (`réponse visiteur demande=…`) et la
+  réponse de l'équipe (`emailOk: true`, statut `answered`). Jamais en prod.
 - `ENKA_BORROWER_MAIL_DRY_RUN=1` — dev seulement, **distincte** de
   `ENKA_CONTACT_MAIL_DRY_RUN` : aucun SMTP pour les quatre emails emprunteurs
   (nouvel emprunteur, nouvelle Demande d'emprunt, Invitation d'emprunteur,
@@ -418,8 +429,14 @@ configure pas.
   dates publiques d'événements n'en dépend pas : arithmétique pure Europe/Paris
   (`team-page-events.js::parisTodayKey`), couverte sous plusieurs `TZ`.
 - SMTP déjà configuré (SPF/DKIM/DMARC prérequis) : la réponse à une demande
-  part avec `From` = expéditeur applicatif (`getSenderAddress()`) et `Reply-To`
-  = `team_pages.contactEmail` de l'équipe (jamais de `From` arbitraire).
+  part avec `From` = expéditeur applicatif (`getSenderAddress()`) ; par défaut
+  `Reply-To` = la même adresse d'expédition (no-reply) et un bouton « Répondre
+  à l'équipe » vers `/cantines/{slug}/conversation/{token}` ; l'opt-out par
+  page (`team_pages.replyViaContactEmail = true`) pose `Reply-To` =
+  `team_pages.contactEmail`, retire le bouton et invite à répondre directement
+  (jamais de `From` arbitraire). Le jeton de conversation est aléatoire serveur
+  (`$security.randomStringWithAlphabet`, 32 alphanumériques) et `hidden` côté
+  API.
 - **Dev local** : `scripts_dev/pb-dev.sh` source `scripts_dev/.env.local`
   (gitignoré) s'il existe ; lignes attendues localement :
   `ENKA_BASE_URL=http://localhost:5173`,
@@ -435,7 +452,10 @@ configure pas.
   `{ label: "/cantines/", duration: 10, maxRequests: 20 }`. Compteurs
   indépendants par label, `/sitemap.xml` épargné ; mesuré : 20 × 200 puis 429.
 - Les GET de pages sont absorbés par le cache edge ; la protection réelle porte
-  sur le POST du formulaire.
+  sur le POST du formulaire. Les routes `/cantines/{slug}/conversation/{token}`
+  (GET et POST) héritent du préfixe `/cantines/` (label `/cantines/`) : aucun
+  compteur dédié, le jeton rare et la borne 16 Ko/2000 caractères limitent le
+  POST ; surveiller leurs 429 comme le formulaire.
 - Le 429 porte un `Cache-Control` vide : vérifier qu'il n'est pas mis en
   cache. Les GET répétés sur `/cantines` sont absorbés par le cache edge et
   n'atteignent pas le rate-limiter : rejouer une boucle de POST honeypot

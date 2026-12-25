@@ -952,7 +952,8 @@ Schéma, règles et hooks : [`pocketbase_collections.md`](pocketbase_collections
 événements, § Routes des pages publiques d'équipes. Arbitrages :
 [ADR 0026](adr/0026-pages-publiques-rendu-pocketbase.md),
 [ADR 0027](adr/0027-pages-publiques-hors-sync.md),
-[ADR 0028](adr/0028-evenements-publies-champs-publics.md). Côté app :
+[ADR 0028](adr/0028-evenements-publies-champs-publics.md),
+[ADR 0031](adr/0031-conversation-contact-lien-jeton.md). Côté app :
 `svelte-app/src/lib/services/pb-team-pages.ts`, `pb-contact-requests.ts` et
 les stores mémoire TTL 60 s `TeamPageStore` / `ContactRequestsStore`.
 
@@ -1019,11 +1020,13 @@ facultative, utilisée par le filtre de l'annuaire).
 
 ### Formulaire public et demande de contact
 
-- Champs : `senderName` (≤ 100), `senderEmail` (≤ 254), `message` (≤ 4000),
-  `requestType` (`event` proposition d'événement / `other` autre demande,
-  défaut effectif `other`), puis pour un événement `eventDate` (requise,
-  `YYYY-MM-DD`), `eventCovers` (entier 1..10000 optionnel, 0 ou absent = non
-  renseigné) et `eventLocation` (≤ 200, optionnel) ; plus honeypot `website`
+- Champs : `senderName` (≤ 100), `senderEmail` (≤ 254), `subject` (objet
+  requis, ≤ 150, une ligne — retours à la ligne et contrôles → espace puis
+  `trim`), `message` (≤ 4000), `requestType` (`event` proposition d'événement /
+  `other` autre demande, défaut effectif `other`), puis pour un événement
+  `eventDate` (requise, `YYYY-MM-DD`), `eventCovers` (entier 1..10000 optionnel,
+  0 ou absent = non renseigné) et `eventLocation` (≤ 200, optionnel) ; plus
+  honeypot `website`
   (caché, `tabindex=-1`, `autocomplete=off`, `aria-hidden`). Un envoi `other`
   jette les champs événement côté serveur (valeurs normalisées vides, aucune
   écriture) et un type inconnu ou vide vaut `other`. La page publique est en
@@ -1045,25 +1048,73 @@ facultative, utilisée par le filtre de l'annuaire).
   `no-store` + `noindex` avec résumé `role="alert"`, messages liés par
   `aria-describedby`, valeurs conservées (`ENKA_PUBLIC_CONTACT_EMAIL` requise,
   `ENKA_BASE_URL` non). Valide → `$app.save` d'une demande
-  `team_contact_requests` (`status: "new"`, `replies: []`, `requestType` et,
-  pour une proposition d'événement seulement, `eventDate`, `eventCovers` si
-  > 0, `eventLocation` si non vide), notification best-effort, `303 Location:
-  /cantines/{slug}/merci` relatif. `ENKA_BASE_URL` absente : la demande est
-  tout de même enregistrée, la notification sautée avec log.
+  `team_contact_requests` (`status: "new"`, `subject`, `messages: []`,
+  `replyToken` 32 alphanumériques généré par `$security.randomStringWithAlphabet`,
+  `requestType` et, pour une proposition d'événement seulement, `eventDate`,
+  `eventCovers` si > 0, `eventLocation` si non vide), notification best-effort,
+  `303 Location: /cantines/{slug}/merci` relatif. `ENKA_BASE_URL` absente : la
+  demande est tout de même enregistrée, la notification sautée avec log. Le
+  `replyToken` est un champ `hidden` (jamais exposé par l'API) et la page de
+  conversation est en `no-referrer`/`no-store`/`noindex`.
 - `GET /cantines/{slug}/contact` : `405` `no-store` + `noindex` +
   `Allow: POST` si page publiée avec formulaire, 404 sinon. `GET
   /cantines/{slug}/merci` : `200` HTML `thanks.html` `no-store` + `noindex`
   (titre « Message envoyé — {team_pages.name} », nom public), 404 sinon.
 - **RGPD** : mention de niveau 1 sous le formulaire et page statique
   `svelte-app/public/confidentialite.html` (servie par Nginx, hors PocketBase,
-  styles `/team-pages.css`, aucun placeholder). Seuls nom, email, message — et
-  pour une proposition d'événement la date, le nombre de couverts et le lieu —
-  sont stockés ; ni IP ni cookie. Responsable de traitement, base légale et
+  styles `/team-pages.css`, aucun placeholder). Seuls nom, email, objet,
+  message — et pour une proposition d'événement la date, le nombre de couverts
+  et le lieu — sont stockés ; ni IP ni cookie. Responsable de traitement, base légale et
   durée consignés dans la page à confirmer par l'association avant la mise en
   prod. L'adresse de `confidentialite.html` doit rester égale à
   `ENKA_PUBLIC_CONTACT_EMAIL` ; le contrôle scripté
   `scripts_dev/check-public-contact-email.ts` compare les deux (et le pied de
   page rendu avec `--url`), à rejouer après toute rotation.
+
+
+### Conversation par lien à jeton (visiteur)
+
+La ligne `team_contact_requests` **est** la conversation : le message initial
+reste `message`, le fil `messages` (json append-only, tableau d'entrées
+`{ at, author: "team" | "visitor", byName, body, emailOk }` ; `author` absent
+ou inconnu vaut `team`, `emailOk` n'est jamais vrai que pour `team`) reçoit la
+réponse de l'équipe et les réponses du visiteur. Le lien à jeton est la
+capacité remise au visiteur dans l'email de réponse : un jeton aléatoire
+serveur (`$security.randomStringWithAlphabet`, 32 alphanumériques, unique,
+champ `hidden`) rend
+`/cantines/{slug}/conversation/{token}` accessible **même si la page d'équipe
+n'a plus le formulaire actif ou n'est plus publiée** (la conversation établie
+reste joignable).
+
+- `GET` : 200 HTML `conversation.html` (`Cache-Control: no-store`,
+  `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, CSP des pages) si le
+  jeton correspond à une demande dont la page `team_pages` (par `team`) porte le
+  `slug` de l'URL ; tout autre cas (jeton vide/inconnu, page absente, slug
+  discordant) rend le **même** 404 HTML (aucune énumération). La page est
+  minimale par contrat : en-tête « Conversation avec {nom public} », objet
+  `subject`, chronologie `{ dateText, authorText }` en journée locale
+  Europe/Paris — première entrée `created` « Votre message », puis chaque
+  `messages[].at` : « Réponse de l'équipe (envoyée par email) » ou « Votre
+  message (envoyé depuis cette page) » — **aucun corps de message, nom ou email
+  n'est rendu ni exposé au modèle**. Formulaire « Votre réponse » (`body`
+  1..2000, `maxlength=2000`) ; `?envoye=1` affiche une bannière de confirmation
+  (`role="status"`).
+- `POST` : corps urlencodé plafonné à 16 Ko (`$apis.bodyLimit`), champ `body`
+  normalisé (fins de ligne LF, `trim`) et borné 1..2000 ; invalide → 200 HTML
+  `no-store`/`noindex`/`no-referrer` re-rendu avec résumé `role="alert"`,
+  valeur conservée, `aria-invalid`/`aria-describedby` ; valide → dans une
+  transaction, entrée `{ at, author: "visitor", byName: "", body, emailOk:
+  false }` appendue à `messages`, `status = "new"` (rouvre une demande
+  `archived`), puis notification best-effort de l'équipe
+  (`notifyContactVisitorReply`, base URL absente → sautée avec log) et `303`
+  relatif vers `/cantines/{slug}/conversation/{token}?envoye=1`. Pas de
+  honeypot ni de compteur dédié : le préfixe `/cantines/` du rate-limit
+  s'applique (label `/cantines/` pour la route `/cantines/…`, voir runbook).
+- **Opt-out par page** : `team_pages.replyViaContactEmail` (bool, défaut
+  effectif faux) coupe le lien dans la réponse de l'équipe (voir ci-dessous) ;
+  la conversation quitte alors l'application et vit dans les emails. La
+  présence de la page n'est pas requise pour la conversation à jeton : c'est
+  une capacité déjà remise, pas un formulaire public.
 
 ### Notification d'une nouvelle demande
 
@@ -1074,11 +1125,24 @@ facultative, utilisée par le filtre de l'annuaire).
   Emails résolus côté serveur (`users.emailVisibility = false`) et dédoublonnés
   par adresse (insensible à la casse) ; contenu identique → `mailer.sendBatch`
   (BCC), un email par personne.
-- Contenu `buildContactRequestEmail` (`lib/email-templates.js`) : type
-  (`Proposition d'événement` / `Autre demande`) et, pour un événement, date
-  (`JJ/MM/AAAA`), couverts (> 0) et lieu — puis nom, email, message échappés,
-  lien `/dashboard/teams/{teamId}/contact/{requestId}` (routes SPA membres),
-  mention « répondre depuis le tableau de bord ».
+- Contenu `buildContactRequestEmail` (`lib/email-templates.js`) : sujet
+  construit `buildContactSubject` (`<équipe> - contact|proposition : <objet>`,
+  nom d'équipe borné à 30 caractères avec `…` ; repli historique
+  « Nouvelle demande de contact — {team.name} » sans objet) et ligne
+  `Objet : {subject}`, type (`Proposition d'événement` / `Autre demande`) et,
+  pour un événement, date (`JJ/MM/AAAA`), couverts (> 0) et lieu — puis nom,
+  email, message échappés, lien
+  `/dashboard/teams/{teamId}/contact/{requestId}` (routes SPA membres), mention
+  « répondre depuis le tableau de bord ».
+- Réponse du visiteur : `notifyContactVisitorReply` (mêmes destinataires
+  owners ∪ opt-in, dédoublonnage et best-effort ; dry-run
+  `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run] réponse visiteur …`)
+  envoie `buildContactVisitorReplyNotificationEmail` : titre « Le visiteur a
+  répondu », équipe, objet, `De : {senderName}`, réponse échappée dans le même
+  encadré, bouton « Voir la demande » vers
+  `/dashboard/teams/{teamId}/contact/{requestId}`. Base URL absente → sautée
+  avec log comme la notification de nouvelle demande ; un échec n'empêche
+  jamais l'écriture de la réponse visiteur.
 - `ENKA_CONTACT_MAIL_DRY_RUN=1` (dev) couvre **les deux** emails (notification
   et réponse) : aucun SMTP, succès simulé loggé `[contact][dry-run]` ; la
   réponse stocke `emailOk: true` et pose `answered`. Best-effort : un échec de
@@ -1087,20 +1151,36 @@ facultative, utilisée par le filtre de l'annuaire).
 ### Réponse de l'équipe (`POST /api/enka/contact-reply`)
 
 - Session + membre de l'équipe de la demande (403 sinon), demande inconnue →
-  404 ; corps `{ requestId, body }` (`body` requis ≤ 2000) ; la page de
-  l'équipe doit porter un `contactEmail` valide (400 sinon).
+  404 ; corps `{ requestId, body }` (`body` requis 1..2000, normalisation LF +
+  `trim` partagée avec le formulaire visiteur via `lib/team-contact.js`) ; la
+  page de l'équipe doit porter un `contactEmail` valide (400 sinon).
 - Dans `e.app.runInTransaction(function (txApp) { … })` : relecture fraîche de
-  la demande, envoi de l'email au visiteur (`From` = expéditeur applicatif
-  `getSenderAddress()`, **`Reply-To` = `team_pages.contactEmail`**, sujet
-  « Re : votre demande à {team.name} » — nom interne de l'équipe, comme les
-  emails de notification de demande, pas le nom public de la page — corps
-  échappé), ajout d'une entrée
-  `{ at, byName, body, emailOk: true }` à `replies`, `status = "answered"`,
-  `txApp.save`. Échec d'envoi → transaction avortée, aucune écriture (500).
-  Fenêtre résiduelle assumée : envoi réussi puis commit raté — un retry peut
-  produire un doublon. `Reply-To` transmis jusqu'au SMTP, mesuré via
-  `scripts_dev/smtp-sink.mjs` étendu ; le repli « sans `Reply-To`,
-  `contactEmail` cité dans le corps » n'est pas activé.
+  la demande ; si `replyToken` est vide (enregistrement antérieur), un jeton est
+  généré et posé sur la ligne (même forme que le formulaire public) ;
+  construction dans `buildContactReplyEmail` (`lib/email-templates.js`) :
+  - **sujet** : `Re : ` + `buildContactSubject({ teamName, requestType,
+    subject })` (`<équipe> - contact|proposition : <objet>`, nom borné à 30
+    caractères) ; repli historique « Re : votre demande à {team.name} » quand
+    l'objet est vide — nom interne de l'équipe, comme les notifications de
+    demande, pas le nom public de la page ;
+  - **corps échappé** ; bouton « Répondre à l'équipe » vers
+    `/cantines/{slug}/conversation/{token}` quand `replyViaContactEmail` n'est
+    pas vrai ; `ENKA_BASE_URL` est alors requise (échec fermé `500`, même
+    doctrine que les pages publiques) ;
+  - **défaut** : `From` = expéditeur applicatif `getSenderAddress()`,
+    **`Reply-To` = `mailer.getSenderAddress()`** (adresse d'expédition
+    no-reply) pour que les réponses humaines ne partent pas hors application ;
+  - **opt-out par page** (`team_pages.replyViaContactEmail = true`) :
+    `Reply-To` = `contactEmail`, aucun bouton ni lien, phrase « Répondez
+    directement à cet email pour joindre l'équipe. » (`replyByEmail`) ; la
+    conversation quitte l'application.
+  Ajout d'une entrée `{ at, author: "team", byName, body, emailOk: true }` à
+  `messages`, `status = "answered"`, `txApp.save`. Échec d'envoi → transaction
+  avortée, aucune écriture (500). Fenêtre résiduelle assumée : envoi réussi
+  puis commit raté — un retry peut produire un doublon. `Reply-To` transmis
+  jusqu'au SMTP, mesuré via `scripts_dev/smtp-sink.mjs` étendu ; le repli
+  `includeContactEmail` (adresse citée dans le corps) reste dans le template
+  mais n'est pas activé par la route.
 
 ### Rétention et effacement
 
@@ -1108,9 +1188,12 @@ facultative, utilisée par le filtre de l'annuaire).
   lots de 500, supprime les demandes dont `updated < maintenant − 365 jours`
   (`computeRetentionCutoff`). `updated` est l'autodate `onUpdate: true` :
   **toute sauvegarde le rafraîchit**, y compris un passage de statut
-  (`new → read`, `archived`), donc la rétention de 12 mois suit le dernier
-  échange ou la dernière écriture, pas seulement la réponse. Déclenchement
-  manuel : `POST /api/crons/purge_team_contact_requests` → 204.
+  (`new → read`, `archived`) et une réponse du visiteur (append à `messages` +
+  `status = "new"`), donc la rétention de 12 mois suit le dernier échange ou la
+  dernière écriture, pas seulement la réponse de l'équipe. Déclenchement
+  manuel : `POST /api/crons/purge_team_contact_requests` → 204. En opt-out
+  (`replyViaContactEmail`), la conversation quitte l'application : la ligne ne
+  suit plus que les écritures applicatives restantes jusqu'à la purge.
 - Effacement réel (aucune tombstone) : suppression par un owner (règle
   `deleteRule`), suppression d'équipe (cascade `team_pages` +
   `team_contact_requests`), et cron de rétention. Une demande d'effacement

@@ -487,6 +487,14 @@ tombstone ni SSE :
   l'équipe (`ownerId`) : elle apparaît par le sync existant sur les cartes de
   tableau de bord et dans les réservations des membres avec le badge
   « À confirmer » habituel, sans distinction visuelle ni composant nouveau.
+- **Présentation** : l'Espace emprunteur et l'onglet Emprunteurs réemploient
+  les libellés de phase existants (`getLoanPhaseLabel`), `ModalContainer`,
+  `ConfirmModal`, les classes daisyUI et le mécanisme `print:*` (isolation de
+  la planche QR). Les aides, notes et lignes de prêt restent des textes inline
+  (`<p>`, `<li>`) plutôt que `HelpAction`/`InfoCollapse`/`LoanItemReadRow`, et
+  l'impression utilise un bouton d'action de modale plutôt que le bouton
+  circulaire `PrintButton` du header : choix de présentation sans effet de
+  contrat.
 
 ## Parcours compte (suppression) — lot 2
 

@@ -32,92 +32,57 @@ même arbitrage qu'ADR 0027).
 
 ## Décision
 
-1. **Deux collections d'état hors moteur de sync.** `team_borrowers` porte
-   une ligne par couple `(team, user)` (index unique composite), `status`
-   `active` | `revoked`, `source` `link` | `invitation`, `invitedBy`,
-   `revokedAt`, `revokedBy` ; `team_borrower_settings` porte une ligne par
-   équipe (unique `team`), `token` unique généré côté serveur (48 caractères
-   alphanumériques), `linkEnabled`, `allowBorrowerReturn` (défaut faux),
-   `rotatedAt`. Relations `users` sans cascade (ADR 0014). L'absence de ligne
-   de réglages vaut défauts effectifs (`linkEnabled: false`,
-   `allowBorrowerReturn: false`) ; l'ouverture de l'onglet « Emprunteurs » ou
-   de la modale du Lien emprunteur déclenche `ensure` (création
-   `linkEnabled: true`, `allowBorrowerReturn: false`, jeton). Ni registre, ni
-   tombstone, ni table Dexie, ni SSE : services directs et stores à cache
-   mémoire court (TTL 60 s par équipe, vidés au changement d'identité), comme
-   ADR 0027.
-2. **Règles API grossières, autorité serveur.** Lecture des deux collections
-   réservée aux owners (`team.owners ~ @request.auth.id`), écritures `null`
-   (routes serveur et `$app.save` seuls). `materiel_loan` est durci : lecture,
-   lecture unitaire, édition et suppression exigent l'appartenance à l'équipe
-   propriétaire (`ownerId.members ~ @request.auth.id`) ; la création exige
-   l'appartenance à l'équipe propriétaire **ou** la forme `status = "asked"`.
-   La branche non-membre de `create` n'est qu'une porte : le hook requête
-   `onRecordCreateRequest` est l'autorité de la création d'une Demande
-   d'emprunt (transaction, ligne `team_borrowers` active exigée — 403 sinon,
-   champs d'identité forcés, dates/items/catalogue/stock exploitable/notes
-   validés, `eventId` refusé, plafond de 5 Demandes `asked` simultanées par
-   couple). Un refus ou une erreur après écriture annule la transaction ; la
-   notification email part après le commit seulement.
-3. **Gestes d'emprunteur et de responsable par routes serveur
-   transactionnelles.** `borrower-join` (jeton fait foi ; `result` :
-   `invalid_token`, `link_disabled`, `already_member`, `revoked`,
-   `already_borrower`, `joined`), `borrower-space` (statut
-   `member`/`active`/`revoked`/`none`, projections minimales filtrées côté
-   serveur — `active` voit tous ses prêts de l'équipe, `revoked` uniquement ses
-   `accepted` —, réglage, catalogue disponible sur période pour `active`,
-   `contactUrl` pour `revoked`), `borrower-loan-update`,
-   `borrower-loan-cancel`, `borrower-loan-return` (côté emprunteur, ligne
-   résolue par `(loan.ownerId, auth)` pour le multi-équipes) ;
-   `borrower-settings`, `borrower-invite` (comptes existants seulement),
-   `borrower-revoke` (côté owner ; la révocation annule transactionnellement
-   les prêts `asked` du couple, `entryId` généré serveur, les `accepted`
-   restent). Les prêts emprunteur passent par les routes, la création de
-   Demande d'emprunt par l'endpoint collection `materiel_loan` ; toutes les
-   écritures se font par `$app.save` (bump `updated` + SSE), jamais SQL brut,
-   sans toucher aucune projection `event_materiel`. Idempotence par `entryId`
-   **et** état attendu du geste ; journal `modifications` fusionné en action
-   `amended` avec l'acteur reconstruit depuis la session (la lib de
-   traçabilité est partagée car le hook de requête ne joue pas sur ces
-   sauvegardes internes).
+1. **Deux collections d'état hors moteur de sync.** Les lignes d'adhésion et
+   de réglages d'équipe sont lues à l'ouverture d'une page, jamais en continu
+   par les membres : elles restent hors registre, tombstones, Dexie et temps
+   réel (même arbitrage qu'ADR 0027). Règles opérantes :
+   [`pocketbase_collections.md`](../pocketbase_collections.md) § Collections
+   `team_borrowers` et `team_borrower_settings` ; cycle métier :
+   [`pocketbase-flux-metier.md`](../pocketbase-flux-metier.md) § Emprunteurs
+   d'équipe.
+2. **Règles API grossières, autorité serveur.** Les collections d'emprunteurs
+   sont en lecture owner et écriture serveur ; `materiel_loan` est durci pour
+   fermer les droits implicites d'un compte hors équipe. Les règles expriment
+   le périmètre (membre de l'équipe propriétaire, ou porte `asked`), le hook
+   requête et les routes serveur portent l'autorisation fine, la validation et
+   l'idempotence. Matrice et contrats :
+   [`pocketbase_collections.md`](../pocketbase_collections.md) § Collection
+   `materiel_loan` — règles durcies et § Routes emprunteur et gestion des
+   emprunteurs.
+3. **Gestes par routes serveur transactionnelles**, sauf le dépôt d'une Demande
+   d'emprunt par l'endpoint collection `materiel_loan` (dont le hook est
+   l'autorité). Toute écriture passe par `$app.save` (bump `updated` + SSE),
+   jamais SQL brut, sans toucher de projection d'événement ni le journal des
+   membres. Les gestes, leur grammaire et leur idempotence sont dans le doc de
+   domaine cité au point 2.
 4. **Invariant membre ≠ emprunteur à ligne.** Aucune ligne `team_borrowers`
-   n'existe pour un membre actuel de l'équipe : `borrower-join` et
-   `borrower-invite` renvoient `already_member` sans écrire ; un hook modèle
-   sur `team_borrowers` refuse la ligne d'un membre ; un hook modèle sur
-   `teams` supprime les lignes des utilisateurs nouvellement ajoutés à
-   `members` (comparaison à `original().members`), ce qui couvre l'invitation
-   membre, la promotion et toute écriture API. Un membre retiré redevient
-   visiteur (ré-adhésion par lien ou invitation) ; les prêts existants d'un
-   emprunteur promu membre restent des prêts inchangés, traités par le flux
-   membre.
-5. **Aucun accès élargi du rôle.** Un emprunteur (actif ou révoqué) n'obtient
-   aucune règle sur `events`, `teamdocs`, recettes, produits ni autres
-   collections : il ne voit que le catalogue agrégé de l'équipe (nom et
-   disponibilité sur période, jamais `quantity`, `repairQuantity` ni `type`) et
-   ses propres prêts projetés sans identifiants d'acteurs internes. Les
-   membres conservent leur flux et leur dashboard inchangés : une Demande
-   d'emprunt est un `materiel_loan` de l'équipe au statut `asked`, visible
-   comme les autres avec le badge « À confirmer ». Une nouvelle page publique
-   SPA `/emprunter/:teamId` (connexion en place) héberge l'Espace emprunteur,
-   hors tableau de bord ; un membre y est renvoyé vers son espace équipe.
-6. **Cycle de vie et cascades.** Suppression d'équipe : `cascade-delete-teams`
-   purge `team_borrowers` et `team_borrower_settings` (fail-closed).
-   Suppression de compte : les gardes existantes (prêt `asked`/`accepted`
-   ouvert → refus) restent ; sinon les lignes `team_borrowers` du compte sont
-   supprimées et PocketBase nullifie `invitedBy`/`revokedBy` des autres lignes
-   (relations `users` sans cascade — ADR 0014), sans tombstone. Révocation ≠
-   suppression : la ligne `revoked` reste (trace `revokedAt`/`revokedBy`,
-   source) ; l'emprunteur révoqué n'est jamais réactivé par le lien
-   emprunteur, seulement par une nouvelle invitation.
-7. **Notifications email (v1).** Quatre emails — nouvel emprunteur (`joined` →
-   owners), nouvelle Demande d'emprunt (création `asked` emprunteur → owners),
-   Invitation d'emprunteur (`invited`/`reactivated` → compte), Révocation
-   d'accès emprunteur (→ emprunteur) — envoyés après le commit, destinataires
-   figés dans la transaction (owners seuls en v1, dédoublonnés par email
-   insensible à la casse), liés par `emailTemplates.getBaseUrl()` (repli
-   bruyant, jamais le base URL à échec fermé des pages publiques), échec
-   avalé sans rollback ; dry-run dev `ENKA_BORROWER_MAIL_DRY_RUN=1` distinct de
-   `ENKA_CONTACT_MAIL_DRY_RUN`. Aucun throttling d'email en v1.
+   pour un membre actuel, y compris quand il est ajouté à `members` par une
+   autre écriture que l'invitation ; un membre retiré redevient visiteur. Les
+   prêts existants d'un emprunteur promu membre restent inchangés et suivent
+   le flux membre. Détail et hooks dans `pocketbase_collections.md` §
+   Collections `team_borrowers` et `team_borrower_settings`.
+5. **Aucun accès élargi du rôle.** L'emprunteur ne voit que le catalogue agrégé
+   de l'équipe et ses propres prêts projetés sans identifiants internes ; il
+   n'accède ni aux événements, ni aux documents, ni aux recettes. Les membres
+   conservent leur flux et leur tableau de bord inchangés : une Demande
+   d'emprunt est un `materiel_loan` de l'équipe comme un autre. Une page
+   publique SPA dédiée `/emprunter/:teamId` héberge l'Espace emprunteur hors
+   tableau de bord ; projection, écrans et politique miroir :
+   [`svelte-app.md`](../svelte-app.md) § Espace emprunteur d'équipe (hors sync)
+   et `pocketbase_collections.md` § Routes emprunteur et gestion des
+   emprunteurs.
+6. **Révocation conservée, suppression en cascade.** La révocation est un état
+   tracé, distinct d'une suppression ; la suppression d'un compte ou d'une
+   équipe purge les lignes d'emprunteur sans tombstone (ADR 0014). Un
+   emprunteur révoqué n'est jamais réactivé par le Lien emprunteur, seulement
+   par une invitation. Cascades et cycle : `pocketbase-flux-metier.md` §
+   Emprunteurs d'équipe et § Suppression de compte.
+7. **Notifications email v1.** Quatre notifications envoyées après le commit,
+   avec destinataires figés, owners seuls en v1, échec d'envoi fail-open sans
+   rollback ni rejeu, aucune temporisation en v1. Contenu, liens, variable
+   dry-run et limites : `pocketbase_collections.md` § Routes emprunteur et
+   gestion des emprunteurs, `pocketbase-flux-metier.md` § Emprunteurs d'équipe
+   et [`pocketbase-prod-runbook.md`](../pocketbase-prod-runbook.md).
 
 ## Alternatives rejetées
 
@@ -154,37 +119,34 @@ Rejetée : le rôle reste borné au matériel ; élargir les règles de `events`
 
 ## Conséquences
 
-- Le jeton du Lien emprunteur est un secret par équipe, généré côté serveur
-  (unique, 48 caractères alphanumériques) ; la rotation ou la désactivation
-  n'affecte ni les emprunteurs existants, ni leurs Demandes d'emprunt ou
-  Emprunts — seules les adhésions futures avec l'ancien lien sont refusées.
-  L'ancien jeton ne résout plus rien (`invalid_token` / `link_disabled`).
+- Le jeton du Lien emprunteur est un secret par équipe : sa rotation ou la
+  désactivation du lien n'affecte ni les emprunteurs existants, ni leurs
+  Demandes d'emprunt ou Emprunts — seules les adhésions futures avec l'ancien
+  lien échouent (`invalid_token` / `link_disabled`, détail :
+  `pocketbase_collections.md`).
 - Un emprunteur n'a aucun accès aux événements, documents ni recettes ; il ne
-  voit que les prêts portant son `borrowerUser` dans l'équipe et le catalogue
-  disponible pour la période choisie, en projection minimale (sans `actorId`
-  ni `entryId`).
+  voit que ses propres prêts dans l'équipe et le catalogue disponible pour la
+  période choisie, en projection minimale (champs et filtres dans
+  `pocketbase_collections.md`).
 - Les Demandes d'emprunt restent des `materiel_loan` de l'équipe : visibles
   sur les cartes de tableau de bord et la page des réservations via le sync
   existant, avec le badge « À confirmer », sans distinction visuelle.
-- L'acceptation d'un prêt déposé par un emprunteur affiche le rappel du
-  réglage `allowBorrowerReturn` (défaut désactivé) et où le changer (onglet
-  Emprunteurs) : sans lui, seul un membre peut enregistrer le retour.
-  L'emprunteur révoqué peut encore annuler ses prêts `accepted` jusqu'au jour
-  de début inclus et déclarer un retour si le réglage l'autorise, mais pas
-  rouvrir un accès ni déposer une nouvelle demande ; un écran « Accès retiré »
-  et la section restreinte « Emprunts en cours » le guident, avec un renvoi
-  vers la page publique de contact si elle existe.
+- L'acceptation d'un prêt déposé par un emprunteur rappelle le réglage
+  `allowBorrowerReturn` (défaut désactivé) et où le changer ; sans lui, seul un
+  membre enregistre le retour. L'emprunteur révoqué peut encore clore ses
+  emprunts en cours sans rouvrir d'accès ni déposer de nouvelle demande ;
+  l'écran « Accès retiré », la section restreinte « Emprunts en cours » et le
+  renvoi vers la page publique de contact le guident.
 - Un membre de l'équipe n'a jamais de ligne `team_borrowers` : retiré de
   l'équipe, il redevient visiteur et peut ré-adhérer ; promu depuis
   emprunteur, il conserve ses prêts existants, traités par le flux membre.
 - Un échec d'envoi d'email est fail-open (log, pas de rollback ni de rejeu) ;
-  aucun throttling d'email n'est posé en v1 — le plafond de 5 Demandes
-  `asked` par couple et la désactivation du lien / la révocation bornent
-  l'abus. Les owners sont toujours notifiés ; l'opt-in des autres membres est
-  reporté.
-- La suppression d'un compte supprime ses lignes `team_borrowers` et
-  PocketBase nullifie `invitedBy`/`revokedBy` des autres lignes ; celle d'une
-  équipe purge les deux collections. Aucun orphelin, aucune tombstone.
+  aucune temporisation d'email n'est posée en v1 — le plafond de Demandes en
+  attente et la désactivation du lien / la révocation bornent l'abus. Les
+  owners sont toujours notifiés ; l'opt-in des autres membres est reporté.
+- La suppression d'un compte ou d'une équipe purge ses lignes d'emprunteur
+  sans orphelin ni tombstone (cascades et nullifications dans
+  `pocketbase-flux-metier.md`).
 - Toute future donnée emprunteur qui devrait être disponible hors ligne ou en
   temps réel ne prend pas ce modèle : elle entre dans le moteur de sync avec
   tombstones (ADR 0027).

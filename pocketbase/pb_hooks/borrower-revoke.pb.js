@@ -1,0 +1,178 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+/**
+ * Route custom : POST /api/enka/borrower-revoke
+ *
+ * Révocation d'un Emprunteur d'équipe par un responsable (owner seulement) :
+ * la ligne `team_borrowers` reste (trace : `revokedAt`, `revokedBy`, source),
+ * l'historique des prêts est conservé. Tous les prêts `asked` du couple
+ * (`ownerId = team`, `borrowerUser = user`) passent `canceled` dans la même
+ * transaction, avec tampon de clôture et entrée journal `amended` portant un
+ * `entryId` généré côté serveur (collision vérifiée contre le journal
+ * stocké, acteur = owner). Les prêts `accepted` restent intacts.
+ *
+ * Body : { borrowerId }
+ * Réponse 200 : la ligne projetée `{id, team, user, status, source,
+ * invitedBy, revokedAt, revokedBy, created, updated}`.
+ * Erreurs : 401 sans session ; 400 payload invalide ; 404 emprunteur ou
+ * équipe inconnus ; 403 non-owner (« Réservé aux responsables de l'équipe. »).
+ * Ligne déjà révoquée → 200 idempotent sans aucune écriture.
+ *
+ * Écritures par `$app.save` uniquement (bump `updated` + SSE), jamais de SQL
+ * brut ; le hook requête de traçabilité ne s'exécute pas sur ces écritures,
+ * d'où la fusion du journal par la lib partagée. Notification email à
+ * l'emprunteur branchée hors de ce handler.
+ */
+
+routerAdd(
+  "POST",
+  "/api/enka/borrower-revoke",
+  function (e) {
+    var admin = require(__hooks + "/lib/borrower-admin.js");
+    var trace = require(__hooks + "/lib/materiel-loan-trace.js");
+    var jsonField = require(__hooks + "/lib/json-field.js");
+
+    if (!e.auth || !e.auth.id) {
+      throw new UnauthorizedError("Authentification requise");
+    }
+    var userId = e.auth.id;
+    var actor = { id: userId, name: e.auth.getString("name") || "" };
+
+    var body = e.requestInfo().body || {};
+    var validation = admin.validateRevokePayload(body);
+    if (!validation.ok) {
+      console.log(
+        "Borrower revoke refused",
+        "reason=invalid-payload",
+        "userId=" + userId,
+        "message=" + validation.message,
+      );
+      throw new BadRequestError(validation.message);
+    }
+
+    var nowIso = new Date().toISOString();
+    var response = null;
+
+    var projectRow = function (record) {
+      return admin.projectBorrowerLine({
+        id: record.id,
+        team: record.getString("team") || "",
+        user: record.getString("user") || "",
+        status: record.getString("status") || "",
+        source: record.getString("source") || "",
+        invitedBy: record.getString("invitedBy") || "",
+        revokedAt: record.getString("revokedAt") || "",
+        revokedBy: record.getString("revokedBy") || "",
+        created: record.getString("created") || "",
+        updated: record.getString("updated") || "",
+      });
+    };
+
+    var readLoanFact = function (record) {
+      return {
+        id: record.id,
+        status: record.getString("status") || "",
+        ownerId: record.getString("ownerId") || "",
+        borrowerUser: record.getString("borrowerUser") || "",
+        modifications: jsonField.readJsonArrayField(record, "modifications"),
+        completedAt: record.getString("completedAt") || "",
+        completedById: record.getString("completedById") || "",
+        completedByName: record.getString("completedByName") || "",
+      };
+    };
+
+    $app.runInTransaction(function (txApp) {
+      var row;
+      try {
+        row = txApp.findRecordById("team_borrowers", validation.borrowerId);
+      } catch (err) {
+        throw new NotFoundError(admin.MESSAGES.borrowerNotFound);
+      }
+
+      var teamId = row.getString("team") || "";
+      var team;
+      try {
+        team = txApp.findRecordById("teams", teamId);
+      } catch (err) {
+        throw new NotFoundError(admin.MESSAGES.teamNotFound);
+      }
+      var teamFact = {
+        id: team.id,
+        owners: team.getStringSlice("owners") || [],
+        members: team.getStringSlice("members") || [],
+      };
+      if (!admin.isOwner(teamFact, userId)) {
+        console.log(
+          "Borrower revoke refused",
+          "reason=not-owner",
+          "userId=" + userId,
+          "teamId=" + teamId,
+        );
+        throw new ForbiddenError(admin.FORBIDDEN_MESSAGE);
+      }
+
+      var plan = admin.planLineRevoke({
+        status: row.getString("status") || "",
+        actor: actor,
+        nowIso: nowIso,
+      });
+      if (plan.action === "noop") {
+        response = projectRow(row);
+        return;
+      }
+
+      row.set("status", plan.fields.status);
+      row.set("revokedAt", plan.fields.revokedAt);
+      row.set("revokedBy", plan.fields.revokedBy);
+      txApp.save(row);
+
+      // Demandes en attente du couple annulées dans la même transaction ; les
+      // prêts acceptés (et tout autre statut) restent intacts.
+      var borrowerUserId = row.getString("user") || "";
+      var askedLoans = txApp.findRecordsByFilter(
+        "materiel_loan",
+        "ownerId = {:teamId} && borrowerUser = {:userId} && status = 'asked'",
+        "",
+        500,
+        0,
+        { teamId: teamId, userId: borrowerUserId },
+      );
+      for (var i = 0; i < askedLoans.length; i++) {
+        var loan = askedLoans[i];
+        var loanFact = readLoanFact(loan);
+        var knownIds = {};
+        var stored = trace.parseModifications(loanFact.modifications);
+        for (var s = 0; s < stored.length; s++) {
+          if (stored[s] && stored[s].entryId)
+            knownIds[stored[s].entryId] = true;
+        }
+        var entryId = admin.generateEntryId(function () {
+          return $security.pseudorandomStringWithAlphabet(
+            admin.ENTRY_ID_LENGTH,
+            admin.ENTRY_ID_ALPHABET,
+          );
+        }, knownIds);
+        var cancel = admin.planAskedLoanCancel({
+          loan: loanFact,
+          actor: actor,
+          nowIso: nowIso,
+          entryId: entryId,
+          mergeModifications: trace.mergeModifications,
+          decideLoanClosure: trace.decideLoanClosure,
+        });
+        for (var key in cancel.fields) {
+          if (Object.prototype.hasOwnProperty.call(cancel.fields, key)) {
+            loan.set(key, cancel.fields[key]);
+          }
+        }
+        txApp.save(loan);
+      }
+
+      response = projectRow(txApp.findRecordById("team_borrowers", row.id));
+    });
+
+    return e.json(200, response);
+  },
+  $apis.requireAuth(),
+  $apis.bodyLimit(32 * 1024),
+);

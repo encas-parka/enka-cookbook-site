@@ -18,12 +18,13 @@
  *     `revoked` quand une page d'équipe est publiée avec formulaire de
  *     contact actif ; vide sinon ;
  *   - `buildSpaceResponse` : forme exacte de la réponse 200 —
- *     `{status, team?, settings?, loans?, contactUrl}` : `team` pour
- *     `member`/`active`/`revoked`, absent pour `none` (aucune fuite du nom) ;
- *     `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et `loans`
- *     pour `active`/`revoked` seulement ; le catalogue (statut `active`
- *     uniquement, période valide) sera attaché par le builder du calcul de
- *     disponibilité.
+ *     `{status, team?, settings?, loans?, catalogue?, contactUrl}` : `team`
+ *     pour `member`/`active`/`revoked`, absent pour `none` (aucune fuite du
+ *     nom) ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et
+ *     `loans` pour `active`/`revoked` seulement ; `catalogue` pour `active`
+ *     seulement quand une période valide a été calculée côté handler —
+ *     projection `{id, name, available}` filtrée à `available > 0`, jamais
+ *     `quantity`, `repairQuantity` ni `type` ; clé absente sinon.
  *
  * Chargé par `require(__hooks + "/lib/borrower-space.js")` DANS le handler :
  * les handlers JSVM sont sérialisés puis rejoués isolément. Sans état mutable.
@@ -194,6 +195,32 @@ function buildContactUrl(status, page) {
 }
 
 /**
+ * Projection défensive du catalogue : `{id, name, available}` seulement,
+ * filtré à `available > 0` (jamais `quantity`, `repairQuantity` ni `type`).
+ *
+ * @param {*} raw
+ * @returns {Array<{id: string, name: string, available: number}>}
+ */
+function projectCatalogue(raw) {
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    var id = text(item.id);
+    if (!id) continue;
+    var available = finiteNumber(item.available);
+    if (available <= 0) continue;
+    out.push({
+      id: id,
+      name: text(item.name),
+      available: available,
+    });
+  }
+  return out;
+}
+
+/**
  * Forme exacte de la réponse 200 de l'état de l'Espace emprunteur.
  *
  * @param {object} facts
@@ -203,6 +230,8 @@ function buildContactUrl(status, page) {
  * @param {Array<object>} [facts.loans] faits plats des prêts filtrés
  * @param {{published?: boolean, contactFormEnabled?: boolean,
  *   slug?: string}|null} [facts.teamPage]
+ * @param {Array<object>|null} [facts.catalogue] disponibilité calculée par
+ *   `lib/borrower-availability.js` pour une période valide (statut `active`)
  * @returns {object}
  */
 function buildSpaceResponse(facts) {
@@ -224,13 +253,17 @@ function buildSpaceResponse(facts) {
       ? input.settings
       : null;
   var allowReturn = !!(settings && settings.allowBorrowerReturn === true);
-  return {
+  var response = {
     status: status,
     team: teamOut,
     settings: { allowBorrowerReturn: allowReturn },
     loans: projectLoans(input.loans),
     contactUrl: buildContactUrl(status, input.teamPage),
   };
+  if (status === "active" && Array.isArray(input.catalogue)) {
+    response.catalogue = projectCatalogue(input.catalogue);
+  }
+  return response;
 }
 
 // CommonJS export
@@ -240,6 +273,7 @@ module.exports = {
   resolveStatus: resolveStatus,
   projectLoan: projectLoan,
   projectLoans: projectLoans,
+  projectCatalogue: projectCatalogue,
   buildContactUrl: buildContactUrl,
   buildSpaceResponse: buildSpaceResponse,
 };

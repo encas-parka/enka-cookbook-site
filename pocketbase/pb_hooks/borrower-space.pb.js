@@ -11,8 +11,10 @@
  * Body : { teamId, clientToday, startDate?, endDate? } — `clientToday` est
  * le jour local du client (`YYYY-MM-DD`), borné à ±1 jour du jour UTC serveur
  * par `lib/borrower-calendar.js` (repli serveur) ; il alimente le calcul de
- * disponibilité du catalogue ajouté à la réponse pour les actifs.
- * Réponse 200 : { status, team?, settings?, loans?, contactUrl }
+ * disponibilité du catalogue. `startDate`/`endDate` valides (jours
+ * calendaires `YYYY-MM-DD`) et statut `active` → `catalogue` joint ; absent
+ * sinon.
+ * Réponse 200 : { status, team?, settings?, loans?, catalogue?, contactUrl }
  *   - `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ;
  *   - `settings: {allowBorrowerReturn}` pour `active`/`revoked` seulement
  *     (défaut faux sans ligne de réglages) ;
@@ -20,6 +22,10 @@
  *     `active` → tous les prêts de l'équipe dont `borrowerUser = auth` (tous
  *     statuts, y compris prêts historiques) ; `revoked` → uniquement les
  *     `accepted` ; projection minimale par `lib/borrower-space.js` ;
+ *   - `catalogue` pour `active` seulement quand `startDate` et `endDate` sont
+ *     des jours valides : `{id, name, available}` par matériel du catalogue
+ *     de l'équipe (`available > 0` seulement), calculé par
+ *     `lib/borrower-availability.js` (miroir du calcul client) ;
  *   - `contactUrl` : `/cantines/{slug}` seulement pour `revoked` avec une
  *     page d'équipe publiée et formulaire de contact actif, vide sinon.
  *
@@ -27,7 +33,8 @@
  * `$app.findRecordsByFilter` (hors règles API, réservées aux owners pour les
  * deux collections emprunteur). Décision pure :
  * `lib/borrower-space.js` (`validatePayload`, `resolveStatus`,
- * `projectLoans`, `buildContactUrl`, `buildSpaceResponse`) et
+ * `projectLoans`, `buildContactUrl`, `buildSpaceResponse`),
+ * `lib/borrower-availability.js` (`computeCatalogueAvailability`) et
  * `lib/borrower-calendar.js` (`resolveClientToday`). Contraintes JSVM :
  * CommonJS, `require(__hooks + "/lib/…")` dans le handler, pas d'async.
  */
@@ -38,6 +45,7 @@ routerAdd(
   function (e) {
     var space = require(__hooks + "/lib/borrower-space.js");
     var calendar = require(__hooks + "/lib/borrower-calendar.js");
+    var availability = require(__hooks + "/lib/borrower-availability.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
 
     if (!e.auth || !e.auth.id) {
@@ -94,6 +102,7 @@ routerAdd(
     var settingsFact = null;
     var loansFacts = [];
     var teamPageFact = null;
+    var catalogueFact = null;
 
     if (status === "active" || status === "revoked") {
       var settingsRows = $app.findRecordsByFilter(
@@ -144,6 +153,62 @@ routerAdd(
       }
     }
 
+    // Catalogue disponible sur période (statut `active` seulement, dates
+    // valides) : matériels de l'équipe + prêts de l'équipe relus frais.
+    if (
+      status === "active" &&
+      calendar.isValidDay(body.startDate) &&
+      calendar.isValidDay(body.endDate)
+    ) {
+      var materielRows = $app.findRecordsByFilter(
+        "materiel",
+        "teamId = {:teamId}",
+        "",
+        999,
+        0,
+        { teamId: teamId },
+      );
+      var materielFacts = [];
+      for (var m = 0; m < materielRows.length; m++) {
+        materielFacts.push({
+          id: materielRows[m].id,
+          name: materielRows[m].getString("name") || "",
+          quantity: materielRows[m].getFloat("quantity"),
+          repairQuantity: materielRows[m].getFloat("repairQuantity"),
+        });
+      }
+
+      var teamLoanRows = $app.findRecordsByFilter(
+        "materiel_loan",
+        "ownerId = {:teamId}",
+        "-created",
+        999,
+        0,
+        { teamId: teamId },
+      );
+      var teamLoanFacts = [];
+      for (var t = 0; t < teamLoanRows.length; t++) {
+        var teamLoan = teamLoanRows[t];
+        teamLoanFacts.push({
+          id: teamLoan.id,
+          status: teamLoan.getString("status") || "",
+          startDate: teamLoan.getString("startDate") || "",
+          endDate: teamLoan.getString("endDate") || "",
+          expectedReturnDate: teamLoan.getString("expectedReturnDate") || "",
+          returnedAt: teamLoan.getString("returnedAt") || "",
+          materiels: jsonField.readJsonArrayField(teamLoan, "materiels"),
+        });
+      }
+
+      catalogueFact = availability.computeCatalogueAvailability(
+        materielFacts,
+        teamLoanFacts,
+        body.startDate,
+        body.endDate,
+        today,
+      );
+    }
+
     if (status === "revoked") {
       var pages = $app.findRecordsByFilter(
         "team_pages",
@@ -168,6 +233,7 @@ routerAdd(
       settings: settingsFact,
       loans: loansFacts,
       teamPage: teamPageFact,
+      catalogue: catalogueFact,
       today: today,
     });
 

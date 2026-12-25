@@ -142,6 +142,26 @@ describe("LatestLoansCard", () => {
     expect(badgeLabels(target)).toContain("À confirmer");
   });
 
+  it("affiche une demande déposée par un emprunteur avec le badge À confirmer", () => {
+    materielStoreMock.loans = [
+      loan({
+        id: "asked-borrower",
+        status: "asked",
+        borrowerUser: "outsider-borrower",
+        createdBy: "outsider-borrower",
+        responsibleId: "outsider-borrower",
+        responsibleName: "Camille Emprunteuse",
+      }),
+    ];
+
+    const target = mountSvelte(LatestLoansCard, { userTeamIds: [TEAM_A] });
+
+    expect(badgeLabels(target)).toContain("À confirmer");
+    expect(links(target)).toContain(
+      `/dashboard/loans/${TEAM_A}/loan/asked-borrower`,
+    );
+  });
+
   it("plafonne la liste à sept réservations", () => {
     materielStoreMock.loans = Array.from({ length: 9 }, (_, index) =>
       loan({

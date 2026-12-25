@@ -1,15 +1,19 @@
 /**
- * Espace emprunteur — adhésion par Lien emprunteur et état/projection de
- * l'espace d'une équipe, accès PocketBase direct (hors moteur de sync).
+ * Espace emprunteur — adhésion par Lien emprunteur, état/projection de
+ * l'espace d'une équipe et dépôt de la Demande d'emprunt, accès PocketBase
+ * direct (hors moteur de sync).
  *
  * Les collections emprunteur et `materiel_loan` côté espace emprunteur ne
- * passent ni par le registre de sync ni par Dexie : les lectures et le geste
- * d'adhésion passent par les routes serveur `POST /api/enka/borrower-join`
- * et `POST /api/enka/borrower-space` (session requise). Le jeton du lien est
- * secret et n'est jamais résolu côté client ; le filtrage des prêts et la
+ * passent ni par le registre de sync ni par Dexie : les lectures, le geste
+ * d'adhésion et le dépôt de la Demande d'emprunt passent par les routes
+ * serveur `POST /api/enka/borrower-join` et `POST /api/enka/borrower-space`,
+ * ou l'endpoint collection `materiel_loan` (création `asked` tranchée par le
+ * hook serveur — jamais le store de sync des membres). Le jeton du lien est
+ * secret et n'est jamais résolu côté client ; le filtrage des prêts, la
  * projection minimale (`{id, status, dates, materiels réduits, notes,
- * clôture, modifications sans actorId}`) sont faits côté serveur, la
- * normalisation ici est défensive et ne réintroduit aucun champ écarté.
+ * clôture, modifications sans actorId}`) et le calcul de disponibilité du
+ * catalogue sont faits côté serveur, la normalisation ici est défensive et ne
+ * réintroduit aucun champ écarté.
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
@@ -22,6 +26,7 @@ import { todayInputDate } from "$lib/utils/date-helpers";
 
 export const BORROWER_JOIN_ROUTE = "/api/enka/borrower-join";
 export const BORROWER_SPACE_ROUTE = "/api/enka/borrower-space";
+export const BORROWER_LOAN_COLLECTION = "materiel_loan";
 
 export type BorrowerJoinResult =
   | "invalid_token"
@@ -94,12 +99,29 @@ export interface BorrowerSpaceLoan {
   modifications: BorrowerSpaceModification[];
 }
 
+/** Matériel du catalogue de l'équipe avec sa disponibilité sur la période. */
+export interface BorrowerSpaceCatalogueItem {
+  id: string;
+  name: string;
+  available: number;
+}
+
 export interface BorrowerSpace {
   status: BorrowerSpaceStatus;
   team?: BorrowerSpaceTeam;
   settings?: BorrowerSpaceSettings;
   loans?: BorrowerSpaceLoan[];
+  /** Présent pour `active` seulement, quand une période valide a été calculée. */
+  catalogue?: BorrowerSpaceCatalogueItem[];
   contactUrl: string;
+}
+
+/** Demande d'emprunt soumise par l'emprunteur (prêt `asked` sans événement). */
+export interface BorrowerLoanRequestInput {
+  startDate: string;
+  endDate: string;
+  materiels: Array<{ materielId: string; quantity: number }>;
+  notes?: string;
 }
 
 export interface BorrowerSpaceRequestOptions {
@@ -256,11 +278,36 @@ function normalizeLoans(raw: unknown): BorrowerSpaceLoan[] {
 }
 
 /**
+ * Normalise le catalogue de disponibilité : `{id, name, available}` seulement
+ * (aucun `quantity`, `repairQuantity` ni `type`), filtré à `available > 0`.
+ * `undefined` quand la clé est absente (période invalide : l'UI masque la
+ * disponibilité) ; un tableau vide reste un tableau vide.
+ */
+export function normalizeBorrowerSpaceCatalogue(
+  raw: unknown,
+): BorrowerSpaceCatalogueItem[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) return [];
+  const out: BorrowerSpaceCatalogueItem[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const id = asText(entry.id);
+    const available = asNumber(entry.available);
+    if (!id || available <= 0) continue;
+    out.push({ id, name: asText(entry.name), available });
+  }
+  return out;
+}
+
+/**
  * Normalise la réponse de `borrower-space` selon le statut :
  *  - `none` : ni équipe, ni réglages, ni prêts (aucune fuite) ;
  *  - `member` : équipe seule ;
  *  - `active` / `revoked` : équipe, réglages (défaut faux), prêts projetés ;
- *    `contactUrl` n'est retenu que pour `revoked`.
+ *    `contactUrl` n'est retenu que pour `revoked` ; `catalogue` n'est retenu
+ *    que pour `active` et seulement si le serveur l'a renvoyé (période
+ *    valide).
  */
 export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
   const source = asRecord(raw);
@@ -277,7 +324,7 @@ export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
     return { status: "member", team, contactUrl: "" };
   }
   const settingsSource = asRecord(source.settings);
-  return {
+  const space: BorrowerSpace = {
     status,
     team,
     settings: {
@@ -286,6 +333,11 @@ export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
     loans: normalizeLoans(source.loans),
     contactUrl: status === "revoked" ? asText(source.contactUrl) : "",
   };
+  if (status === "active") {
+    const catalogue = normalizeBorrowerSpaceCatalogue(source.catalogue);
+    if (catalogue !== undefined) space.catalogue = catalogue;
+  }
+  return space;
 }
 
 // ===========================================================================
@@ -344,4 +396,43 @@ export async function getBorrowerSpace(
     throw err;
   }
   return normalizeBorrowerSpaceResponse(response);
+}
+
+/**
+ * Dépose une Demande d'emprunt (prêt `asked` sans événement) sur le
+ * catalogue de l'équipe via l'endpoint collection `materiel_loan` — le hook
+ * serveur de création fait autorité (emprunteur actif, champs d'identité
+ * forcés, validation dates/catalogue/stock exploitable/notes/plafond). Hors
+ * store de sync : aucune écriture Dexie. `requestKey: null` désactive
+ * l'auto-annulation du SDK.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ * @throws BorrowerSpaceValidationError `teamId` vide
+ */
+export async function createBorrowerLoanRequest(
+  teamId: string,
+  request: BorrowerLoanRequestInput,
+): Promise<BorrowerSpaceLoan> {
+  requireUserId();
+  const id = typeof teamId === "string" ? teamId.trim() : "";
+  if (!id) throw new BorrowerSpaceValidationError("Équipe requise.");
+  const input = (request ?? {}) as Partial<BorrowerLoanRequestInput>;
+  const materiels = (Array.isArray(input.materiels) ? input.materiels : [])
+    .map((item) => ({
+      materielId: asText(item?.materielId).trim(),
+      quantity: asNumber(item?.quantity),
+    }))
+    .filter((item) => item.materielId !== "");
+  const record = await pb.collection(BORROWER_LOAN_COLLECTION).create(
+    {
+      ownerId: id,
+      status: "asked",
+      startDate: asText(input.startDate),
+      endDate: asText(input.endDate),
+      materiels,
+      notes: asText(input.notes).trim(),
+    },
+    { requestKey: null },
+  );
+  return normalizeBorrowerSpaceLoan(record);
 }

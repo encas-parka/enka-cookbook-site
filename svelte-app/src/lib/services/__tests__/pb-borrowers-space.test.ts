@@ -28,13 +28,16 @@ import {
 import { todayInputDate } from "$lib/utils/date-helpers";
 import {
   BORROWER_JOIN_ROUTE,
+  BORROWER_LOAN_COLLECTION,
   BORROWER_SPACE_ROUTE,
   BorrowerSpaceAuthRequiredError,
   BorrowerSpaceNotFoundError,
   BorrowerSpaceValidationError,
+  createBorrowerLoanRequest,
   getBorrowerSpace,
   joinBorrowerByLink,
   normalizeBorrowerJoinResponse,
+  normalizeBorrowerSpaceCatalogue,
   normalizeBorrowerSpaceLoan,
   normalizeBorrowerSpaceResponse,
 } from "$lib/services/pb-borrowers-space";
@@ -360,5 +363,141 @@ describe("pb-borrowers-space — normalisation défensive", () => {
         team: { id: TEAM_ID, name: "Fuite" },
       }),
     ).toEqual({ status: "none", contactUrl: "" });
+  });
+
+  it("catalogue : présent pour active seulement, champs {id, name, available} filtrés > 0", () => {
+    const space = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      catalogue: [
+        {
+          id: "mat1",
+          name: "Ballon",
+          available: 3,
+          quantity: 10,
+          repairQuantity: 1,
+          type: "other",
+        },
+        { id: "mat2", name: "Casse", available: 0 },
+        { id: "mat3", name: "Négatif", available: -1 },
+        { id: "", name: "Sans id", available: 2 },
+      ],
+    });
+    expect(space.catalogue).toEqual([
+      { id: "mat1", name: "Ballon", available: 3 },
+    ]);
+    expect(JSON.stringify(space.catalogue)).not.toContain("quantity");
+    expect(JSON.stringify(space.catalogue)).not.toContain("repairQuantity");
+    expect(JSON.stringify(space.catalogue)).not.toContain("type");
+  });
+
+  it("catalogue : clé absente sans période, tableau vide conservé, ignoré hors active", () => {
+    const withoutPeriod = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+    });
+    expect(withoutPeriod).not.toHaveProperty("catalogue");
+
+    const emptyPeriod = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      catalogue: [],
+    });
+    expect(emptyPeriod.catalogue).toEqual([]);
+
+    const revoked = normalizeBorrowerSpaceResponse({
+      status: "revoked",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      catalogue: [{ id: "mat1", name: "Ballon", available: 3 }],
+    });
+    expect(revoked).not.toHaveProperty("catalogue");
+
+    expect(normalizeBorrowerSpaceCatalogue(undefined)).toBeUndefined();
+    expect(normalizeBorrowerSpaceCatalogue("pas un tableau")).toEqual([]);
+  });
+});
+
+describe("pb-borrowers-space — dépôt de la Demande d'emprunt", () => {
+  function interceptLoanCreate(fake: FakePocketBase) {
+    const calls: Array<{
+      collection: string;
+      data: Record<string, unknown>;
+      options?: unknown;
+    }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const collection = original(name);
+      if (name === BORROWER_LOAN_COLLECTION) {
+        const originalCreate = collection.create.bind(collection);
+        collection.create = (async (
+          data: Record<string, unknown>,
+          options?: unknown,
+        ) => {
+          calls.push({ collection: name, data, options });
+          return originalCreate(data);
+        }) as typeof collection.create;
+      }
+      return collection;
+    });
+    return calls;
+  }
+
+  const REQUEST = {
+    startDate: "2099-01-10",
+    endDate: "2099-01-12",
+    materiels: [{ materielId: "mat1", quantity: 2 }],
+    notes: "  Merci pour le prêt  ",
+  };
+
+  it("crée un prêt asked sur l'endpoint collection, sans événement ni store de sync", async () => {
+    const fake = currentFakePb();
+    const calls = interceptLoanCreate(fake);
+
+    const created = await createBorrowerLoanRequest(TEAM_ID, REQUEST);
+
+    expect(calls).toEqual([
+      {
+        collection: BORROWER_LOAN_COLLECTION,
+        data: {
+          ownerId: TEAM_ID,
+          status: "asked",
+          startDate: "2099-01-10",
+          endDate: "2099-01-12",
+          materiels: [{ materielId: "mat1", quantity: 2 }],
+          notes: "Merci pour le prêt",
+        },
+        options: { requestKey: null },
+      },
+    ]);
+    expect(JSON.stringify(calls[0]?.data)).not.toContain("event");
+    expect(created).toMatchObject({
+      status: "asked",
+      startDate: "2099-01-10",
+      endDate: "2099-01-12",
+      materiels: [
+        {
+          materielId: "mat1",
+          materielName: "",
+          quantity: 2,
+          lostQuantity: 0,
+          brokenQuantity: 0,
+        },
+      ],
+      notes: "Merci pour le prêt",
+    });
+  });
+
+  it("exige une session et un teamId avant tout appel réseau", async () => {
+    const fake = currentFakePb();
+    const calls = interceptLoanCreate(fake);
+
+    await expect(
+      createBorrowerLoanRequest("   ", REQUEST),
+    ).rejects.toBeInstanceOf(BorrowerSpaceValidationError);
+    signOut();
+    await expect(
+      createBorrowerLoanRequest(TEAM_ID, REQUEST),
+    ).rejects.toBeInstanceOf(BorrowerSpaceAuthRequiredError);
+    expect(calls).toEqual([]);
   });
 });

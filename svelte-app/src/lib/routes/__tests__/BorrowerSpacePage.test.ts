@@ -94,6 +94,7 @@ import { presence } from "$lib/db-sync/presence";
 import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
 import {
   BORROWER_JOIN_ROUTE,
+  BORROWER_LOAN_COLLECTION,
   BORROWER_SPACE_ROUTE,
 } from "$lib/services/pb-borrowers-space";
 import BorrowerSpacePage from "../BorrowerSpacePage.svelte";
@@ -129,6 +130,30 @@ function installRoutes(fake: FakePocketBase, handlers: RouteHandlers) {
       return handlers.space(body) as never;
     }
     throw new Error(`route inattendue : ${path}`);
+  });
+  return calls;
+}
+
+function interceptLoanCreate(fake: FakePocketBase) {
+  const calls: Array<{
+    collection: string;
+    data: Record<string, unknown>;
+    options?: unknown;
+  }> = [];
+  const original = fake.collection.bind(fake);
+  vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+    const collection = original(name);
+    if (name === BORROWER_LOAN_COLLECTION) {
+      const originalCreate = collection.create.bind(collection);
+      collection.create = (async (
+        data: Record<string, unknown>,
+        options?: unknown,
+      ) => {
+        calls.push({ collection: name, data, options });
+        return originalCreate(data);
+      }) as typeof collection.create;
+    }
+    return collection;
   });
   return calls;
 }
@@ -544,5 +569,132 @@ describe("BorrowerSpacePage — garde d'écriture hors ligne", () => {
     });
     expect(calls.join).toHaveLength(0);
     expect(calls.space).toHaveLength(0);
+  });
+});
+
+describe("BorrowerSpacePage — état actif : catalogue, demande et liste", () => {
+  it("période → disponibilité rechargée ; dépôt → liste rafraîchie avec la phase libellée", async () => {
+    const fake = currentFakePb();
+    // Un prêt présent en base mais jamais renvoyé par la route ne doit pas s'afficher.
+    fake.seed("materiel_loan", [
+      {
+        id: "loan-hors-route",
+        status: "asked",
+        startDate: "2099-01-10 00:00:00.000Z",
+        endDate: "2099-01-12 00:00:00.000Z",
+        materiels: [],
+        notes: "",
+      },
+    ]);
+    const createdLoan = makeLoan({
+      id: "loan-demande-new",
+      status: "asked",
+      startDate: "2099-01-10 00:00:00.000Z",
+      endDate: "2099-01-12 00:00:00.000Z",
+      materiels: [
+        {
+          materielId: "mat1",
+          materielName: "Tente",
+          quantity: 2,
+          lostQuantity: 0,
+          brokenQuantity: 0,
+        },
+      ],
+      notes: "Merci",
+    });
+    let created = false;
+    const calls = installRoutes(fake, {
+      space: (body) => {
+        const hasPeriod = !!body.startDate && !!body.endDate;
+        if (created && hasPeriod) {
+          return activeSpace({
+            catalogue: [{ id: "mat1", name: "Tente", available: 0 }],
+            loans: [createdLoan],
+          });
+        }
+        if (hasPeriod) {
+          return activeSpace({
+            catalogue: [{ id: "mat1", name: "Tente", available: 2 }],
+            loans: [],
+          });
+        }
+        return activeSpace();
+      },
+    });
+    const createCalls = interceptLoanCreate(fake);
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const startInput = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-request-start"]',
+    );
+    const endInput = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-request-end"]',
+    );
+    if (!startInput || !endInput)
+      throw new Error("Dates de période introuvables");
+    setInputValue(startInput, "2099-01-10");
+    setInputValue(endInput, "2099-01-12");
+
+    await waitForSelector(
+      target,
+      '[data-role="borrower-catalogue-item"][data-materiel-id="mat1"]',
+    );
+    expect(
+      calls.space.some(
+        (body) =>
+          body.startDate === "2099-01-10" && body.endDate === "2099-01-12",
+      ),
+    ).toBe(true);
+
+    const quantity = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-catalogue-item"][data-materiel-id="mat1"] [data-role="borrower-catalogue-quantity"]',
+    );
+    if (!quantity) throw new Error("Champ quantité introuvable");
+    setInputValue(quantity, "2");
+
+    created = true;
+    const form = target.querySelector<HTMLFormElement>(
+      '[data-role="borrower-request-form"]',
+    );
+    if (!form) throw new Error("Formulaire de demande introuvable");
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    flushSync();
+
+    await waitForSelector(
+      target,
+      '[data-section="borrower-loans"] [data-loan-id="loan-demande-new"]',
+    );
+
+    expect(createCalls).toHaveLength(1);
+    expect(createCalls[0]?.data).toEqual({
+      ownerId: TEAM_ID,
+      status: "asked",
+      startDate: "2099-01-10",
+      endDate: "2099-01-12",
+      materiels: [{ materielId: "mat1", quantity: 2 }],
+      notes: "",
+    });
+    expect(createCalls[0]?.options).toEqual({ requestKey: null });
+    expect(JSON.stringify(createCalls[0]?.data)).not.toContain("event");
+
+    const renderedLoans = Array.from(
+      target.querySelectorAll('[data-section="borrower-loans"] [data-loan-id]'),
+    ).map((node) => node.getAttribute("data-loan-id"));
+    expect(renderedLoans).toEqual(["loan-demande-new"]);
+    const phase = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-demande-new"] [data-role="borrower-loan-phase"]',
+    );
+    expect(phase?.textContent?.trim()).toBe("En attente");
+    // Rafraîchissement post-création sur la période courante.
+    expect(
+      calls.space.filter(
+        (body) =>
+          body.startDate === "2099-01-10" && body.endDate === "2099-01-12",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });

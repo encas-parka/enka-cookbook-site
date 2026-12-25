@@ -12,13 +12,15 @@
    * quand il diffère du paramètre). Le geste d'adhésion passe par `allowWrite()`
    * avant tout appel réseau.
    *
-   * États affichés : `active` (coquille de l'espace — catalogue et demande
-   * d'emprunt suivent dans les surfaces dédiées), `revoked` (« Accès retiré »,
-   * section « Emprunts en cours » limitée aux prêts renvoyés par la route et
-   * renvoi vers la page publique de contact si présente), `none` (accès non
-   * accordé), `member` (renvoi vers l'espace équipe) ; écrans d'issue du lien
-   * (invalide, désactivé). Hors sync : uniquement les routes serveur, aucune
-   * lecture Dexie.
+   * États affichés : `active` (Espace emprunteur : choix de période,
+   * catalogue avec disponibilité, formulaire de Demande d'emprunt sans
+   * événement et liste des demandes/emprunts renvoyés par la route, avec leur
+   * phase libellée), `revoked` (« Accès retiré », section « Emprunts en
+   * cours » limitée aux prêts renvoyés par la route et renvoi vers la page
+   * publique de contact si présente), `none` (accès non accordé), `member`
+   * (renvoi vers l'espace équipe) ; écrans d'issue du lien (invalide,
+   * désactivé). Hors sync : uniquement les routes serveur et l'endpoint
+   * collection `materiel_loan` pour le dépôt, aucune lecture Dexie.
    */
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -32,8 +34,10 @@
     joinBorrowerByLink,
     BorrowerSpaceNotFoundError,
     type BorrowerSpace,
+    type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
+  import BorrowerLoanRequestForm from "$lib/components/borrowerSpace/BorrowerLoanRequestForm.svelte";
   import {
     allowWrite,
     OFFLINE_WRITE_MESSAGE,
@@ -63,6 +67,11 @@
   let space = $state<BorrowerSpace | null>(null);
   let joinTeamName = $state("");
   let currentTeamId = $state("");
+  let catalogue = $state<BorrowerSpaceCatalogueItem[] | null>(null);
+  let catalogueLoading = $state(false);
+  let periodStart = $state("");
+  let periodEnd = $state("");
+  let spaceRequestSeq = 0;
 
   $effect(() => {
     navBarStore.setConfig({ title: "Espace emprunteur" });
@@ -114,6 +123,11 @@
       errorMsg = "Équipe introuvable.";
       return;
     }
+    spaceRequestSeq++;
+    catalogue = null;
+    catalogueLoading = false;
+    periodStart = "";
+    periodEnd = "";
     step = "loading";
     errorMsg = "";
     try {
@@ -123,6 +137,7 @@
         return;
       }
       space = response;
+      catalogue = response.catalogue ?? null;
       step = "space";
     } catch (err) {
       if (err instanceof BorrowerSpaceNotFoundError) {
@@ -132,6 +147,59 @@
       }
       step = "error";
       errorMsg = describeSyncError(err);
+    }
+  }
+
+  /** Recharge le catalogue disponible pour la période choisie (séquence anti-course). */
+  async function handlePeriodChange(
+    startDate: string,
+    endDate: string,
+  ): Promise<void> {
+    periodStart = startDate;
+    periodEnd = endDate;
+    const seq = ++spaceRequestSeq;
+    if (!startDate || !endDate || !(startDate < endDate)) {
+      catalogue = null;
+      catalogueLoading = false;
+      return;
+    }
+    catalogue = null;
+    catalogueLoading = true;
+    try {
+      const response = await getBorrowerSpace(currentTeamId, {
+        startDate,
+        endDate,
+      });
+      if (seq !== spaceRequestSeq) return;
+      if (response.status === "active") {
+        space = response;
+        catalogue = response.catalogue ?? [];
+      }
+    } catch (err) {
+      if (seq !== spaceRequestSeq) return;
+      catalogue = null;
+      console.error("[BorrowerSpacePage] chargement du catalogue", err);
+    } finally {
+      if (seq === spaceRequestSeq) catalogueLoading = false;
+    }
+  }
+
+  /** Après dépôt réussi : rafraîchit la liste des demandes/emprunts de l'espace. */
+  async function handleRequestCreated(): Promise<void> {
+    const seq = ++spaceRequestSeq;
+    const hasPeriod = !!(periodStart && periodEnd && periodStart < periodEnd);
+    try {
+      const response = await getBorrowerSpace(
+        currentTeamId,
+        hasPeriod ? { startDate: periodStart, endDate: periodEnd } : {},
+      );
+      if (seq !== spaceRequestSeq) return;
+      if (response.status === "active") {
+        space = response;
+        catalogue = response.catalogue ?? (hasPeriod ? [] : null);
+      }
+    } catch (err) {
+      console.error("[BorrowerSpacePage] rafraîchissement après demande", err);
     }
   }
 
@@ -371,12 +439,68 @@
           </p>
         </div>
       {:else if space?.status === "active"}
-        <div class="space-y-3" data-role="borrower-space-active">
-          <span class="badge badge-success">Emprunteur d'équipe</span>
-          <h1 class="card-title">{space.team?.name || "Espace emprunteur"}</h1>
-          <p class="text-base-content/60 text-sm">
-            vous disposez d'un accès emprunteur pour cette équipe.
-          </p>
+        <div class="space-y-4" data-role="borrower-space-active">
+          <div class="space-y-2">
+            <span class="badge badge-success">Emprunteur d'équipe</span>
+            <h1 class="card-title">
+              {space.team?.name || "Espace emprunteur"}
+            </h1>
+            <p class="text-base-content/60 text-sm">
+              vous disposez d'un accès emprunteur pour cette équipe.
+            </p>
+          </div>
+
+          <section class="space-y-2" data-section="borrower-loan-request">
+            <h2 class="text-base font-semibold">Demande d'emprunt</h2>
+            <BorrowerLoanRequestForm
+              teamId={currentTeamId}
+              {catalogue}
+              {catalogueLoading}
+              onPeriodChange={handlePeriodChange}
+              onCreated={handleRequestCreated}
+            />
+          </section>
+
+          <section class="space-y-2" data-section="borrower-loans">
+            <h2 class="text-base font-semibold">Mes demandes et emprunts</h2>
+            {#if (space.loans ?? []).length === 0}
+              <p
+                class="text-base-content/60 text-sm"
+                data-role="borrower-loans-empty"
+              >
+                Aucune demande d'emprunt pour le moment.
+              </p>
+            {:else}
+              <ul class="space-y-2">
+                {#each space.loans ?? [] as loan (loan.id)}
+                  <li
+                    class="border-line rounded-box border p-3 text-sm"
+                    data-loan-id={loan.id}
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span
+                        class="badge badge-ghost"
+                        data-role="borrower-loan-phase"
+                      >
+                        {loanPhaseLabel(loan)}
+                      </span>
+                      <span class="text-base-content/60">
+                        {toInputDate(loan.startDate)} → {toInputDate(
+                          loan.endDate,
+                        )}
+                      </span>
+                    </div>
+                    <p class="mt-1">{loanItemsLabel(loan)}</p>
+                    {#if loan.notes}
+                      <p class="text-base-content/60 mt-1 text-xs">
+                        {loan.notes}
+                      </p>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
         </div>
       {:else if space?.status === "revoked"}
         <div class="space-y-4" data-role="borrower-space-revoked">

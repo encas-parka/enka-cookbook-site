@@ -271,6 +271,42 @@ describe("getUserLoanHighlights", () => {
   });
 });
 
+describe("demandes d'emprunt déposées par un emprunteur d'équipe", () => {
+  const borrowerRequest = loan({
+    id: "borrower-asked",
+    status: "asked",
+    borrowerUser: "outsider-borrower",
+    createdBy: "outsider-borrower",
+    responsibleId: "outsider-borrower",
+    responsibleName: "Camille Emprunteuse",
+    startDate: "2026-11-12",
+    endDate: "2026-11-14",
+  });
+
+  it("apparaît dans les highlights d'équipe sans distinction de rôle", () => {
+    const result = getTeamLoanHighlights([borrowerRequest], TEAM, {
+      today: TODAY,
+    });
+    expect(result.active.map((item) => item.loan.id)).toEqual([
+      "borrower-asked",
+    ]);
+    expect(result.active[0]?.state).toBe("upcoming");
+    expect(result.activeCount).toBe(1);
+    expect(result.overdue).toEqual([]);
+  });
+
+  it("apparaît dans les highlights utilisateur des équipes du responsable", () => {
+    const result = getUserLoanHighlights([borrowerRequest], [TEAM], {
+      today: TODAY,
+    });
+    expect(result.highlights.map((item) => item.loan.id)).toEqual([
+      "borrower-asked",
+    ]);
+    expect(result.highlights[0]?.loan.status).toBe("asked");
+    expect(result.totalCount).toBe(1);
+  });
+});
+
 describe("summarizeLoanItems", () => {
   it("affiche les deux premiers items puis le reste", () => {
     expect(

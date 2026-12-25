@@ -20,51 +20,19 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { requestRecord, signIn } from "./harness/contact-requests";
 import { db } from "$lib/db-sync/pb-sync";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import {
   contactRequestsStore,
   CONTACT_REQUESTS_CACHE_TTL_MS,
 } from "$lib/stores/ContactRequestsStore.svelte";
-import type {
-  TeamContactRequestsRecord,
-  TeamContactRequestsStatusOptions,
-} from "$lib/types/pb-generated";
-
 const TEAM_ID = "t123team0000001";
 const OTHER_TEAM_ID = "t123team0000002";
 const USER_ID = "t12user00000001";
 const OTHER_USER_ID = "t12user00000002";
 const REQUEST_ID = "t12req000000001";
 const NOW_MS = Date.parse("2026-12-24T09:00:00.000Z");
-
-function requestRecord(
-  overrides: Partial<TeamContactRequestsRecord> = {},
-): TeamContactRequestsRecord {
-  const now = pbDate(new Date(Date.UTC(2026, 11, 24, 9)));
-  return {
-    id: REQUEST_ID,
-    collectionId: "pbc_team_contact_requests",
-    collectionName: "team_contact_requests",
-    created: now,
-    updated: now,
-    team: TEAM_ID,
-    senderName: "Camille Dupont",
-    senderEmail: "camille@example.test",
-    message: "Bonjour !",
-    subject: "",
-    status: "new",
-    messages: [],
-    ...overrides,
-  } as TeamContactRequestsRecord;
-}
-
-function signIn(userId = USER_ID): void {
-  const fake = currentFakePb();
-  fake.authStore.token = "test-token";
-  fake.authStore.isValid = true;
-  fake.authStore.record = { id: userId } as never;
-}
 
 beforeEach(async () => {
   vi.restoreAllMocks();

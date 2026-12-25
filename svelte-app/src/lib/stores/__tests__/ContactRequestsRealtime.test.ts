@@ -25,6 +25,7 @@ vi.mock("pocketbase", async () => {
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate, type FakePocketBase } from "./harness/stub-pb";
+import { requestRecord, signIn } from "./harness/contact-requests";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import {
@@ -36,40 +37,11 @@ import {
   resetSessionRealtime,
 } from "$lib/db-sync/session-realtime";
 import { armIdentityBarrier } from "$lib/db-sync/identity-barrier";
-import type { TeamContactRequestsRecord } from "$lib/types/pb-generated";
 
 const KEY = "team_contact_requests";
 const TEAM_ID = "t123team0000001";
 const OTHER_TEAM_ID = "t123team0000002";
 const USER_ID = "t12user00000001";
-
-function requestRecord(
-  overrides: Partial<TeamContactRequestsRecord> = {},
-): TeamContactRequestsRecord {
-  const now = pbDate(new Date(Date.UTC(2026, 11, 24, 9)));
-  return {
-    id: "t12req000000001",
-    collectionId: "pbc_team_contact_requests",
-    collectionName: "team_contact_requests",
-    created: now,
-    updated: now,
-    team: TEAM_ID,
-    senderName: "Camille Dupont",
-    senderEmail: "camille@example.test",
-    message: "Bonjour !",
-    subject: "",
-    status: "new",
-    messages: [],
-    ...overrides,
-  } as TeamContactRequestsRecord;
-}
-
-function signIn(userId = USER_ID): void {
-  const fake = currentFakePb();
-  fake.authStore.token = "test-token";
-  fake.authStore.isValid = true;
-  fake.authStore.record = { id: userId } as never;
-}
 
 function declarations() {
   return (

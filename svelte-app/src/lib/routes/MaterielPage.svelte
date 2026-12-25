@@ -14,7 +14,7 @@
   import HelpAction from "$lib/components/ui/HelpAction.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
-  import BorrowerLinkModal from "$lib/components/teams/BorrowerLinkModal.svelte";
+  import BorrowerLinkButton from "$lib/components/teams/BorrowerLinkButton.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -26,7 +26,7 @@
     getMaterielTypeLabel,
   } from "$lib/utils/materiel.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
-  import { Funnel, Package, Plus, QrCode } from "@lucide/svelte";
+  import { Funnel, Package, Plus } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -34,7 +34,6 @@
   let materielModalOpen = $state(false);
   let materielModalEditId = $state<string | null>(null);
   let catalogModalOpen = $state(false);
-  let borrowerLinkOpen = $state(false);
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
 
@@ -214,16 +213,11 @@
 </script>
 
 {#snippet navActions()}
-  {#if isOwner}
-    <button
-      type="button"
-      class="btn btn-secondary btn-sm gap-2"
-      data-action="open-borrower-link"
-      onclick={() => (borrowerLinkOpen = true)}
-    >
-      <QrCode size={16} />
-      <span>Lien emprunteur</span>
-    </button>
+  {#if isOwner && activeTeamId}
+    <BorrowerLinkButton
+      teamId={activeTeamId}
+      teamName={activeTeam?.name ?? ""}
+    />
   {/if}
   <button
     class="btn btn-primary btn-sm gap-2"
@@ -250,12 +244,6 @@
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
-  <BorrowerLinkModal
-    teamId={activeTeamId}
-    teamName={activeTeam?.name ?? ""}
-    isOpen={borrowerLinkOpen}
-    onClose={() => (borrowerLinkOpen = false)}
-  />
 {/if}
 
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />

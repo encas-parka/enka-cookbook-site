@@ -13,7 +13,7 @@
    *    retour par destinataire (introuvable, déjà membre, déjà emprunteur,
    *    réactivé, invité) ;
    *  - réglages : bascule du lien, ouverture de la modale du Lien emprunteur
-   *    (`BorrowerLinkModal` : URL, QR, impression, régénération) et bascule
+   *    (`BorrowerLinkButton` : URL, QR, impression, régénération) et bascule
    *    « Autoriser les emprunteurs à déclarer un retour » expliquée ;
    *  - liste et réglages rafraîchis après chaque écriture (le store remplace
    *    les réglages depuis la réponse serveur et relit la liste après
@@ -47,7 +47,7 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-  import BorrowerLinkModal from "./BorrowerLinkModal.svelte";
+  import BorrowerLinkButton from "./BorrowerLinkButton.svelte";
 
   interface Props {
     team: EnrichedTeam;
@@ -60,7 +60,6 @@
   let actionBusy = $state(false);
   let revoking = $state(false);
   let revokeTarget = $state<BorrowerLine | null>(null);
-  let linkModalOpen = $state(false);
 
   let inviteInput = $state("");
   let inviting = $state(false);
@@ -264,15 +263,12 @@
               {settings.linkEnabled ? "Désactiver le lien" : "Activer le lien"}
             </button>
           </div>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm gap-2"
-            data-action="open-borrower-link"
-            onclick={() => (linkModalOpen = true)}
-          >
-            <UserPlus size={16} />
-            Lien emprunteur (QR, impression)
-          </button>
+          <BorrowerLinkButton
+            teamId={team.id}
+            teamName={team.name}
+            label="Lien emprunteur (QR, impression)"
+            icon={UserPlus}
+          />
         </div>
         <p class="text-xs opacity-70">
           Désactiver le lien ou régénérer son jeton ne retire l'accès à aucun
@@ -495,13 +491,6 @@
     {/if}
   </section>
 </div>
-
-<BorrowerLinkModal
-  teamId={team.id}
-  teamName={team.name}
-  isOpen={linkModalOpen}
-  onClose={() => (linkModalOpen = false)}
-/>
 
 <ConfirmModal
   isOpen={revokeTarget !== null}

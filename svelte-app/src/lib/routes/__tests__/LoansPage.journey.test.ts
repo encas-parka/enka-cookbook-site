@@ -537,7 +537,7 @@ describe("LoansPage — bouton Lien emprunteur (navbar)", () => {
 
   it("owner : le bouton ouvre la modale et déclenche ensure", async () => {
     globalStateMock.isTeamOwner.mockReturnValue(true);
-    const target = await seedAndMount([upcomingLoan()]);
+    await seedAndMount([upcomingLoan()]);
     signInFake();
     const sent: unknown[] = [];
     vi.spyOn(currentFakePb(), "send").mockImplementation(
@@ -562,7 +562,7 @@ describe("LoansPage — bouton Lien emprunteur (navbar)", () => {
     await waitForCondition(
       () =>
         sent.length === 1 &&
-        target.querySelector('[data-role="borrower-link-url"]') !== null,
+        probe.querySelector('[data-role="borrower-link-url"]') !== null,
       "modale ouverte et ensure appelé",
       800,
       flushSync,
@@ -570,7 +570,7 @@ describe("LoansPage — bouton Lien emprunteur (navbar)", () => {
 
     expect(sent).toEqual([{ teamId: TEST_TEAM_ID, action: "ensure" }]);
     expect(
-      target
+      probe
         .querySelector('[data-role="borrower-link-url"]')
         ?.textContent?.includes(`/emprunter/${TEST_TEAM_ID}?token=${TOKEN}`),
     ).toBe(true);

@@ -300,7 +300,12 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   « Pages publiques » de l'édition d'événement et précisant que seuls les
   événements confirmés et publiés apparaissent), **Contact** (interrupteur
   « Afficher le formulaire de contact » coché par défaut ; `contactEmail`
-  requis pour publier seulement quand le formulaire est activé), **Adresse de
+  requis pour publier seulement quand le formulaire est activé ; après
+  l'adresse, interrupteur `replyViaContactEmail` (défaut faux) « Recevoir les
+  réponses par email » — par défaut les visiteurs répondent par un lien vers
+  une page dédiée et la conversation reste visible par toute l'équipe ;
+  activé, leurs réponses arrivent à `contactEmail` et n'apparaissent plus dans
+  l'application ; hors `pageValid`/`publishBlockReason`), **Adresse de
   la page** (slug généré serveur en lecture seule). Le bloc « Lien public »
   (titre `text-base font-semibold`) garde « Copier le lien public » et
   « Aperçu ». Bornes et `TeamPageInput` dans `pb-team-pages.ts`
@@ -346,15 +351,23 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `TeamDashboardCard.svelte` (compteur `new` exact sur le titre de section, 3
   dernières, lien « Voir toutes les demandes », états chargement /
   `RetryNotice` / vide ; jamais de badge sur le déclencheur du dock ni dans
-  `StatusBar`) ; pages `ContactRequestsPage.svelte` (filtre statut, recherche,
-  pagination 20, `PageBack` → `/dashboard`, badge « Proposition d'événement »
-  sur la ligne quand `requestType === "event"`) et
-  `ContactRequestDetailPage.svelte` (`PageHeader`, message, fil de réponses,
-  formulaire de réponse, archivage membres, suppression owners avec
-  `ConfirmModal`, passage `new → read` par update partiel `{ status: "read" }`
-  à l'ouverture du détail, section « Proposition d'événement » — date, couverts
-  et lieu — rendue seulement pour `requestType === "event"`). Utils de
-  libellés/badges : `utils/contact-request-status.ts`.
+  `StatusBar`) ; pages `ContactRequestsPage.svelte` (filtre statut, recherche
+  — nom, email, objet et message —, pagination 20, `PageBack` → `/dashboard`,
+  objet `subject` affiché sous l'expéditeur (`data-role="contact-subject"`),
+  badge « Proposition d'événement » sur la ligne quand
+  `requestType === "event"`) et `ContactRequestDetailPage.svelte`
+  (`PageHeader` avec l'objet `Objet : …` en `meta`, message initial daté
+  `created`, fil à deux voix `messages` — auteur `byName` (repli « Équipe »)
+  pour `team`, « Visiteur » pour `visitor`, mention « email non envoyé »
+  seulement sur les entrées `team` à `emailOk` faux —, formulaire de réponse
+  dont l'aide rappelle que le visiteur poursuit l'échange par le lien de
+  l'email, archivage membres, suppression owners avec `ConfirmModal`, passage
+  `new → read` par update partiel `{ status: "read" }` à l'ouverture du détail,
+  section « Proposition d'événement » — date, couverts et lieu — rendue
+  seulement pour `requestType === "event"`). Une réponse du visiteur par le
+  lien de conversation ajoute une entrée `visitor` et repasse le statut à
+  `new` (rouvre `archived`). Utils de libellés/badges :
+  `utils/contact-request-status.ts` — `new` vaut « À traiter ».
 - **Préférence utilisateur** : troisième interrupteur dans
   `NotificationPreferencesCard.svelte` (« Nouvelles demandes de contact de mes
   équipes », `data-role="notify-contact-requests"`, mention « Les responsables

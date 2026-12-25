@@ -20,7 +20,9 @@ export function dateToDateTime(
  * décalerait les dates proches de minuit.
  */
 export function toInputDate(value: string | null | undefined): string {
-  return value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+  return typeof value === "string"
+    ? (matchInputDayPrefix(value)?.raw ?? "")
+    : "";
 }
 
 /** Journée locale au format `YYYY-MM-DD`, sans passage UTC. */
@@ -31,11 +33,34 @@ function formatLocalDay(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+interface InputDayPrefix {
+  /** Préfixe brut `YYYY-MM-DD`. */
+  raw: string;
+  year: number;
+  month: number;
+  day: number;
+}
+
+/**
+ * Extrait le préfixe `YYYY-MM-DD` d'une valeur, quel que soit le suffixe
+ * (datetime PocketBase ou ISO). `null` si le préfixe est absent.
+ */
+function matchInputDayPrefix(value: string): InputDayPrefix | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return null;
+  return {
+    raw: match[0],
+    year: Number(match[1]),
+    month: Number(match[2]),
+    day: Number(match[3]),
+  };
+}
+
 /** Parse une journée `YYYY-MM-DD` dans le fuseau local, sans passer par UTC. */
 function parseInputDay(day: string): Date | null {
-  const match = day.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!match) return null;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const prefix = matchInputDayPrefix(day);
+  if (!prefix) return null;
+  return new Date(prefix.year, prefix.month - 1, prefix.day);
 }
 
 /**
@@ -45,20 +70,17 @@ function parseInputDay(day: string): Date | null {
  * ignoré : un datetime ISO (`2026-12-25T10:00`) est accepté.
  */
 function canonicalInputDay(value: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return "";
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
+  const prefix = matchInputDayPrefix(value);
+  if (!prefix) return "";
+  const parsed = new Date(Date.UTC(prefix.year, prefix.month - 1, prefix.day));
   if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
+    parsed.getUTCFullYear() !== prefix.year ||
+    parsed.getUTCMonth() !== prefix.month - 1 ||
+    parsed.getUTCDate() !== prefix.day
   ) {
     return "";
   }
-  return `${match[1]}-${match[2]}-${match[3]}`;
+  return prefix.raw;
 }
 
 /** Vrai si `value` commence par un jour calendaire `YYYY-MM-DD` valide. */

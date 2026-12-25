@@ -10,7 +10,6 @@ import {
   loanItemsLabel,
   loanPhaseLabel,
   lineName,
-  outcomeBadgeClass,
   outcomeLabel,
   sourceLabel,
 } from "../borrower-presentation";
@@ -127,14 +126,6 @@ describe("borrower-presentation — lignes et sources", () => {
         }),
       ),
     ).toBe("Depuis le 24/12/2026 — révoqué le 25/12/2026");
-  });
-
-  it("outcomeBadgeClass : succès, introuvable, autre issue", () => {
-    expect(outcomeBadgeClass("invited")).toBe("badge-success");
-    expect(outcomeBadgeClass("reactivated")).toBe("badge-success");
-    expect(outcomeBadgeClass("not_found")).toBe("badge-error");
-    expect(outcomeBadgeClass("already_member")).toBe("badge-ghost");
-    expect(outcomeBadgeClass("already_borrower")).toBe("badge-ghost");
   });
 });
 

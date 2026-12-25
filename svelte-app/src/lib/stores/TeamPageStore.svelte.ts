@@ -4,14 +4,15 @@
  * `team_pages` vit hors du moteur de sync (ADR 0013 comme patron) : ce
  * store garde la page lue par équipe pendant un TTL court, invalide son
  * entrée à chaque écriture acceptée et vide tout son cache au changement
- * d'identité. Le store ne lit ni `globalState` ni `pb.authStore` : l'identité
- * lui est notifiée (`setIdentity` / `clearIdentity`).
+ * d'identité. Le cache lui-même (entrées, TTL, compteur en vol, erreurs de
+ * lecture, garde d'identité) vient de `createKeyedCache`. Le store ne lit ni
+ * `globalState` ni `pb.authStore` : l'identité lui est notifiée (`setIdentity`
+ * / `clearIdentity`).
  *
  * Aucun temps réel, aucun abonnement, aucun accès Dexie.
  */
 
-import { SvelteMap } from "svelte/reactivity";
-import { describeSyncError } from "$lib/utils/sync-error-messages";
+import { createKeyedCache } from "$lib/utils/keyed-cache.svelte";
 import {
   createTeamPage,
   getTeamPage,
@@ -24,18 +25,11 @@ import {
 /** Validité du cache par équipe — court : une page éditée ailleurs reste fraîche. */
 export const TEAM_PAGE_CACHE_TTL_MS = 60_000;
 
-interface TeamPageEntry {
-  page: TeamPage | null;
-  fetchedAt: number;
-}
-
 class TeamPageStore {
-  #entries = new SvelteMap<string, TeamPageEntry>();
-  #identityUserId: string | null = null;
-  /** Échec de lecture **par équipe** — seul `load` l'écrit. */
-  #readErrors = new SvelteMap<string, string>();
-  /** Lectures en vol par équipe (compteur : deux `load` d'une même équipe). */
-  #pendingLoads = new SvelteMap<string, number>();
+  #cache = createKeyedCache<TeamPage | null>({
+    ttlMs: TEAM_PAGE_CACHE_TTL_MS,
+    fetch: (teamId) => getTeamPage(teamId),
+  });
   /** Échec d'écriture — seules les mutations l'écrivent. */
   #writeError = $state<string | null>(null);
 
@@ -45,22 +39,22 @@ class TeamPageStore {
 
   /** Erreur de la dernière lecture de l'équipe, `null` sinon. */
   readError(teamId: string): string | null {
-    return this.#readErrors.get(teamId) ?? null;
+    return this.#cache.readError(teamId);
   }
 
   /** Une lecture de l'équipe est-elle en vol ? */
   isLoading(teamId: string): boolean {
-    return (this.#pendingLoads.get(teamId) ?? 0) > 0;
+    return this.#cache.isLoading(teamId);
   }
 
   /** L'équipe a-t-elle déjà été lue (page présente ou absence confirmée) ? */
   isLoaded(teamId: string): boolean {
-    return this.#entries.has(teamId);
+    return this.#cache.has(teamId);
   }
 
   /** Page en cache de l'équipe, ou `null` (absente ou pas encore chargée). */
   page(teamId: string): TeamPage | null {
-    return this.#entries.get(teamId)?.page ?? null;
+    return this.#cache.value(teamId) ?? null;
   }
 
   /**
@@ -70,36 +64,7 @@ class TeamPageStore {
    * précédent conservé, pas d'exception.
    */
   async load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
-    const entry = this.#entries.get(teamId);
-    const fresh =
-      entry !== undefined &&
-      Date.now() - entry.fetchedAt < TEAM_PAGE_CACHE_TTL_MS;
-    if (fresh && !options.force) return;
-
-    const identityUserId = this.#identityUserId;
-    this.#pendingLoads.set(teamId, (this.#pendingLoads.get(teamId) ?? 0) + 1);
-    this.#readErrors.delete(teamId);
-    try {
-      const page = await getTeamPage(teamId);
-      // Une identité changée pendant le fetch rend le résultat caduc.
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.set(teamId, { page, fetchedAt: Date.now() });
-      }
-    } catch (err) {
-      // Même règle : une erreur tardive d'une identité quittée ne s'affiche
-      // pas sous la nouvelle session.
-      if (this.#identityUserId === identityUserId) {
-        this.#readErrors.set(teamId, describeSyncError(err));
-      }
-      console.error(
-        "[TeamPageStore] Chargement de la page publique échoué:",
-        err,
-      );
-    } finally {
-      const pending = (this.#pendingLoads.get(teamId) ?? 1) - 1;
-      if (pending > 0) this.#pendingLoads.set(teamId, pending);
-      else this.#pendingLoads.delete(teamId);
-    }
+    return this.#cache.load(teamId, options);
   }
 
   /** Crée le brouillon de la page et met le cache à jour depuis le record sauvé. */
@@ -129,14 +94,14 @@ class TeamPageStore {
     teamId: string,
     run: () => Promise<TeamPage>,
   ): Promise<TeamPage> {
-    const identityUserId = this.#identityUserId;
+    const capturedIdentity = this.#cache.captureIdentity();
     this.#writeError = null;
     try {
       const saved = await run();
       // Même règle que la lecture : une identité changée pendant l'écriture
       // ne doit pas réécrire le cache de la nouvelle session.
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.set(teamId, { page: saved, fetchedAt: Date.now() });
+      if (this.#cache.isSameIdentity(capturedIdentity)) {
+        this.#cache.setEntry(teamId, saved);
       }
       return saved;
     } catch (err) {
@@ -154,11 +119,8 @@ class TeamPageStore {
    * session ou à un changement de compte.
    */
   setIdentity(userId: string | null): void {
-    if (userId === this.#identityUserId) return;
-    this.#identityUserId = userId;
-    this.#entries.clear();
-    this.#readErrors.clear();
-    this.#pendingLoads.clear();
+    if (this.#cache.captureIdentity() === userId) return;
+    this.#cache.setIdentity(userId);
     this.#writeError = null;
   }
 
@@ -169,10 +131,7 @@ class TeamPageStore {
 
   /** Vide tout le cache (tests, outils). */
   softReset(): void {
-    this.#entries.clear();
-    this.#identityUserId = null;
-    this.#readErrors.clear();
-    this.#pendingLoads.clear();
+    this.#cache.softReset();
     this.#writeError = null;
   }
 }

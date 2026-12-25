@@ -68,44 +68,6 @@ la rend caduque dès que le doc change.
 - **Démotion** — quand la décision devient un état du code, la règle part au doc
   de domaine ; l'ADR garde l'histoire de l'arbitrage.
 
-## Corpus antérieur
-
-Les ADR 0001 à 0016 précèdent cette politique, sauf 0004 supprimé le 18-11.
-Leur **forme** a été mise en conformité le 17-11-2026 ; aucun raisonnement daté
-n'a été réécrit — l'arbitrage de 0004 a été déplacé dans son doc porteur avant
-suppression.
-
-- Statut en blockquote daté sur les 16, à la date du premier commit du fichier.
-- Pointeur vers la règle opérante ajouté là où il manquait (11 ADR).
-- Règle recopiée remplacée par le pointeur : 0009 (mise en œuvre), 0007
-  (amendement identique à celui de 0011).
-- Supersession rendue visible : 0007 marque ses §1, §2, §3 et §8
-  « Remplacé par l'ADR 0011 ».
-- Amendement renommé : 0012, « Post-scriptum » → « Amendement 07-11 ».
-- Renvois numérotés retirés le 17-11 : 150 commentaires de code et une douzaine
-  de docs citaient `ADR xxxx §n`. Ils portent désormais l'identifiant et un motif,
-  ou l'ADR courant quand la section visée avait été remplacée.
-- 0004 supprimé le 18-11 : ses 84 renvois de tests pointent désormais
-  `docs/svelte-app-testing.md`, qui porte aussi l'arbitrage et les alternatives
-  écartées, déplacés avant suppression.
-- **Coupe sèche du 18-11** : les 15 ADR restants ne portent plus que leurs
-  arbitrages, deux à cinq par décision. Toute prose opérante a été déplacée vers
-  son porteur durable **avant** d'être retirée. Quinze blocs n'avaient aucun
-  porteur : ils ont rejoint le README db-sync, `flux-session.md`,
-  `svelte-app.md`, `ui-conventions.md`, `pocketbase_collections.md` ou
-  `pocketbase-flux-metier.md`. Le corpus passe de 2 209 à 1 380 lignes.
-- 0015 était le seul ADR dont le contrat opérant n'avait aucun porteur : les docs
-  renvoyaient à l'ADR pour le « contrat complet ». Il vit désormais dans
-  `docs/ui-conventions.md` § Formulaires d'édition.
-
-Deux pièces restent en l'état, et c'est délibéré :
-
-- **Conditions de réouverture** : absentes de 0001 à 0012, portées en fin de
-  Conséquences par 0013 et 0014, en section par 0015 et 0016. Le contexte de
-  discussion de 0001-0012 n'existe plus ; les reconstituer produirait une trace
-  fausse. L'exigence de « Ce qu'il porte » est donc prospective.
-- **0011 est née avant son exécution** (séquencement du 04-11) et son amendement
-  du 06-11 l'a livrée : le corps d'origine reste comme histoire.
 
 ## Avant d'écrire
 

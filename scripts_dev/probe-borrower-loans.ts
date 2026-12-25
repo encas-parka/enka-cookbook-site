@@ -1,9 +1,9 @@
 /**
- * Sonde 05 — édition et annulation d'un prêt par l'emprunteur
- * (`POST /api/enka/borrower-loan-update`, `POST /api/enka/borrower-loan-cancel`)
+ * Sonde 05–06 — édition, annulation et déclaration de retour d'un prêt par
+ * l'emprunteur (`POST /api/enka/borrower-loan-update`,
+ * `POST /api/enka/borrower-loan-cancel`, `POST /api/enka/borrower-loan-return`)
  * contre une instance PocketBase jetable (harnais partagé
- * `probe-borrower-harness.ts`, gelé ; le ticket 06 étend ce même script à la
- * déclaration de retour).
+ * `probe-borrower-harness.ts`, gelé).
  *
  * Vérifie le branchement réel :
  *   - enveloppes (401 sans session, 404 prêt inconnu, 400 sans entryId ou
@@ -21,7 +21,13 @@
  *     multi-équipes, autre emprunteur / outsider / membre / équipe sans ligne ;
  *   - annulation active (`asked`/`accepted` jusqu'au jour de début inclus) et
  *     révoquée (`accepted` seulement), aucune projection d'événement ;
- *   - SSE reçu par un membre abonné et bump `updated` (update et cancel).
+ *   - déclaration de retour : réglage `allowBorrowerReturn` requis (403 sinon,
+ *     actif comme révoqué), validation des déclarations bornées, stock frais
+ *     décrémenté / `repairQuantity` incrémenté, refus perte > stock frais,
+ *     clôture `completed` tamponnée + journal `amended`, idempotence/rejeu
+ *     sans double décrément, aucune projection d'événement ;
+ *   - SSE reçu par un membre abonné et bump `updated` (update, cancel et
+ *     retour, prêt et matériels).
  *
  * Rejouable : `bun run scripts_dev/probe-borrower-loans.ts`.
  * L'instance est jetable (copie temporaire) et supprimée à la sortie.
@@ -37,6 +43,7 @@ import {
 
 const UPDATE_ROUTE = "/api/enka/borrower-loan-update";
 const CANCEL_ROUTE = "/api/enka/borrower-loan-cancel";
+const RETURN_ROUTE = "/api/enka/borrower-loan-return";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -192,8 +199,16 @@ async function main(): Promise<void> {
     token: string | undefined,
     body: Record<string, unknown>,
   ) => ctx.request(CANCEL_ROUTE, { method: "POST", token, json: body });
+  const callReturn = (
+    token: string | undefined,
+    body: Record<string, unknown>,
+  ) => ctx.request(RETURN_ROUTE, { method: "POST", token, json: body });
   const adminLoan = async (id: string) => {
     const res = await ctx.getRecord("materiel_loan", id, ctx.adminToken);
+    return res.json as Record<string, any>;
+  };
+  const adminMateriel = async (id: string) => {
+    const res = await ctx.getRecord("materiel", id, ctx.adminToken);
     return res.json as Record<string, any>;
   };
   const patchLoan = (id: string, body: Record<string, unknown>) =>
@@ -1341,7 +1356,7 @@ async function main(): Promise<void> {
     const subscribe = await ctx.request("/api/realtime", {
       method: "POST",
       token: actors.member.token,
-      json: { clientId, subscriptions: ["materiel_loan/*"] },
+      json: { clientId, subscriptions: ["materiel_loan/*", "materiel/*"] },
     });
     await sleep(300);
     await sleep(25);
@@ -1413,6 +1428,640 @@ async function main(): Promise<void> {
         memberRead.json?.notes === "SSE update",
       `connect=${connectEvent !== null}, subscribe=${subscribe.status}, update=${sseUpdateRes.status} event=${ssePayload?.action}/${ssePayload?.record?.notes} updated=${beforeSse.updated}→${afterSseUpdate.updated}, cancel=${sseCancelRes.status} event=${sseCancelPayload?.action}/${sseCancelPayload?.record?.status} updated=${afterSseUpdate.updated}→${afterSseCancel.updated}, lectureMembre=${memberRead.status}`,
     );
+
+    // =====================================================================
+    // 12. Retour réussi : stock relatif, réparation, journal, clôture, SSE
+    // =====================================================================
+    await ctx.createBorrowerSettings({
+      team: teamA.id,
+      token: `returnset${suffix}a`.padEnd(48, "r"),
+      linkEnabled: true,
+      allowBorrowerReturn: true,
+    });
+    const returnBallon = await ctx.createMateriel({
+      name: `Ballon retour ${suffix}`,
+      teamId: teamA.id,
+      quantity: 5,
+      repairQuantity: 0,
+    });
+    const returnTente = await ctx.createMateriel({
+      name: `Tente retour ${suffix}`,
+      teamId: teamA.id,
+      quantity: 2,
+      repairQuantity: 1,
+    });
+    const returnCasse = await ctx.createMateriel({
+      name: `Casse retour ${suffix}`,
+      teamId: teamA.id,
+      quantity: 1,
+      repairQuantity: 0,
+    });
+    const revokedReturnMat = await ctx.createMateriel({
+      name: `Materiel revoque retour ${suffix}`,
+      teamId: teamA.id,
+      quantity: 3,
+      repairQuantity: 0,
+    });
+
+    const eventRowsBeforeReturn = await ctx.listRecords("event_materiel", {
+      perPage: 500,
+      token: adminToken,
+    });
+    const eventCountBeforeReturn = Array.isArray(
+      eventRowsBeforeReturn.json?.items,
+    )
+      ? eventRowsBeforeReturn.json.items.length
+      : -1;
+
+    const returnSuccessEntry = "return-ok-000001";
+    const returnLoan = await makeLoanA({
+      status: "accepted",
+      startDate: day(-1),
+      endDate: day(1),
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 3,
+        },
+        {
+          materielId: returnTente.id,
+          materielName: returnTente.name,
+          quantity: 1,
+        },
+      ],
+      notes: "Emprunt a retourner",
+    });
+    const beforeReturnLoan = await adminLoan(returnLoan.id);
+    const beforeBallon = await adminMateriel(returnBallon.id);
+    const beforeTente = await adminMateriel(returnTente.id);
+    await sleep(25);
+    const returnSuccessRes = await callReturn(actors.borrower.token, {
+      loanId: returnLoan.id,
+      clientToday: today,
+      entryId: returnSuccessEntry,
+      return: [
+        { materielId: returnBallon.id, lostQuantity: 1, brokenQuantity: 1 },
+        { materielId: returnTente.id, brokenQuantity: 1 },
+      ],
+      returnNotes: "Une perte, deux a reparer",
+    });
+    const returnLoanEvent = await sse.waitFor(
+      (event) =>
+        event.event === "materiel_loan/*" &&
+        event.data.includes(`"id":"${returnLoan.id}"`) &&
+        event.data.includes('"status":"completed"'),
+      8000,
+    );
+    const returnMaterielEvent = await sse.waitFor(
+      (event) =>
+        event.event === "materiel/*" &&
+        event.data.includes('"action":"update"') &&
+        event.data.includes(`"id":"${returnBallon.id}"`),
+      8000,
+    );
+    let returnLoanPayload: any = null;
+    let returnMaterielPayload: any = null;
+    try {
+      returnLoanPayload = returnLoanEvent
+        ? JSON.parse(returnLoanEvent.data)
+        : null;
+      returnMaterielPayload = returnMaterielEvent
+        ? JSON.parse(returnMaterielEvent.data)
+        : null;
+    } catch {
+      returnLoanPayload = null;
+      returnMaterielPayload = null;
+    }
+    const afterReturnLoan = await adminLoan(returnLoan.id);
+    const afterBallon = await adminMateriel(returnBallon.id);
+    const afterTente = await adminMateriel(returnTente.id);
+    const afterReturnMods = modificationsOf(afterReturnLoan);
+    const afterReturnMateriels = materielsOf(afterReturnLoan);
+    const eventRowsAfterReturn = await ctx.listRecords("event_materiel", {
+      perPage: 500,
+      token: adminToken,
+    });
+    const eventCountAfterReturn = Array.isArray(
+      eventRowsAfterReturn.json?.items,
+    )
+      ? eventRowsAfterReturn.json.items.length
+      : -2;
+    check(
+      failures,
+      "retour-succes-stock-reparation-journal-cloture-sse",
+      returnSuccessRes.status === 200 &&
+        returnSuccessRes.json?.status === "completed" &&
+        typeof returnSuccessRes.json?.returnedAt === "string" &&
+        returnSuccessRes.json.returnedAt.length > 0 &&
+        returnSuccessRes.json?.completedByName === actors.borrower.name &&
+        returnSuccessRes.json?.returnNotes === "Une perte, deux a reparer" &&
+        keysOf(returnSuccessRes.json) === PROJECTED_KEYS &&
+        JSON.stringify(returnSuccessRes.json).indexOf(returnSuccessEntry) ===
+          -1 &&
+        JSON.stringify(returnSuccessRes.json).indexOf('"actorId"') === -1 &&
+        afterReturnLoan.status === "completed" &&
+        typeof afterReturnLoan.returnedAt === "string" &&
+        afterReturnLoan.returnedAt.length > 0 &&
+        typeof afterReturnLoan.completedAt === "string" &&
+        afterReturnLoan.completedAt.length > 0 &&
+        afterReturnLoan.completedById === actors.borrower.id &&
+        afterReturnLoan.completedByName === actors.borrower.name &&
+        afterReturnLoan.returnNotes === "Une perte, deux a reparer" &&
+        afterReturnLoan.eventId === "" &&
+        afterReturnMods.length === 1 &&
+        afterReturnMods[0]?.entryId === returnSuccessEntry &&
+        afterReturnMods[0]?.actorId === actors.borrower.id &&
+        afterReturnMods[0]?.actorName === actors.borrower.name &&
+        afterReturnMods[0]?.action === "amended" &&
+        typeof afterReturnMods[0]?.at === "string" &&
+        afterReturnMods[0].at.length > 0 &&
+        afterReturnMateriels.length === 2 &&
+        afterReturnMateriels[0]?.materielId === returnBallon.id &&
+        afterReturnMateriels[0]?.quantity === 3 &&
+        afterReturnMateriels[0]?.lostQuantity === 1 &&
+        afterReturnMateriels[0]?.brokenQuantity === 1 &&
+        afterReturnMateriels[1]?.materielId === returnTente.id &&
+        afterReturnMateriels[1]?.lostQuantity === 0 &&
+        afterReturnMateriels[1]?.brokenQuantity === 1 &&
+        afterBallon.quantity === 4 &&
+        afterBallon.repairQuantity === 1 &&
+        afterTente.quantity === 2 &&
+        afterTente.repairQuantity === 2 &&
+        afterBallon.updated !== beforeBallon.updated &&
+        afterTente.updated !== beforeTente.updated &&
+        afterReturnLoan.updated !== beforeReturnLoan.updated &&
+        returnLoanEvent !== null &&
+        returnLoanPayload?.action === "update" &&
+        returnLoanPayload?.record?.status === "completed" &&
+        returnMaterielEvent !== null &&
+        returnMaterielPayload?.action === "update" &&
+        returnMaterielPayload?.record?.id === returnBallon.id &&
+        returnMaterielPayload?.record?.quantity === 4 &&
+        returnMaterielPayload?.record?.repairQuantity === 1 &&
+        eventCountBeforeReturn === eventCountAfterReturn,
+      `→ ${returnSuccessRes.status}:${messageOf(returnSuccessRes)} status=${afterReturnLoan.status} stamp=${afterReturnLoan.completedAt}/${afterReturnLoan.completedById} mods=${JSON.stringify(afterReturnMods)} mat=${JSON.stringify(afterReturnMateriels)}, ballon=${beforeBallon.quantity}/${beforeBallon.repairQuantity}→${afterBallon.quantity}/${afterBallon.repairQuantity}, tente=${beforeTente.quantity}/${beforeTente.repairQuantity}→${afterTente.quantity}/${afterTente.repairQuantity}, updated=${beforeReturnLoan.updated}→${afterReturnLoan.updated}, ssePret=${returnLoanPayload?.action}/${returnLoanPayload?.record?.status}, sseMateriel=${returnMaterielPayload?.action}/${returnMaterielPayload?.record?.quantity}/${returnMaterielPayload?.record?.repairQuantity}, event_materiel=${eventCountBeforeReturn}→${eventCountAfterReturn}`,
+    );
+
+    // =====================================================================
+    // 13. Refus perte > stock frais (nomme le matériel, aucun effet)
+    // =====================================================================
+    const overStockLoan = await makeLoanA({
+      status: "accepted",
+      startDate: day(-1),
+      endDate: day(1),
+      materiels: [
+        {
+          materielId: returnCasse.id,
+          materielName: returnCasse.name,
+          quantity: 2,
+        },
+      ],
+    });
+    const overStockBeforeLoan = await adminLoan(overStockLoan.id);
+    const overStockBeforeMat = await adminMateriel(returnCasse.id);
+    const overStockRes = await callReturn(actors.borrower.token, {
+      loanId: overStockLoan.id,
+      clientToday: today,
+      entryId: "return-overstock-1",
+      return: [{ materielId: returnCasse.id, lostQuantity: 2 }],
+    });
+    const overStockAfterLoan = await adminLoan(overStockLoan.id);
+    const overStockAfterMat = await adminMateriel(returnCasse.id);
+    check(
+      failures,
+      "retour-refus-perte-superieure-stock-frais",
+      overStockRes.status === 400 &&
+        messageOf(overStockRes) ===
+          `Déclaration supérieure au stock pour ${returnCasse.name}.` &&
+        overStockAfterMat.quantity === overStockBeforeMat.quantity &&
+        overStockAfterMat.repairQuantity ===
+          overStockBeforeMat.repairQuantity &&
+        overStockAfterMat.updated === overStockBeforeMat.updated &&
+        overStockAfterLoan.status === "accepted" &&
+        overStockAfterLoan.updated === overStockBeforeLoan.updated &&
+        modificationsOf(overStockAfterLoan).length === 0 &&
+        overStockAfterLoan.returnNotes === "",
+      `→ ${overStockRes.status}:${messageOf(overStockRes)}, stock=${overStockBeforeMat.quantity}/${overStockBeforeMat.repairQuantity}→${overStockAfterMat.quantity}/${overStockAfterMat.repairQuantity}, pret=${overStockAfterLoan.status} mods=${modificationsOf(overStockAfterLoan).length}`,
+    );
+
+    // =====================================================================
+    // 14. Réglage désactivé (403), autorisations, révoqué autorisé
+    // =====================================================================
+    const teamReturnOff = await ctx.createTeam({
+      name: `Equipe retour off ${suffix}`,
+      owners: [actors.owner.id],
+      members: [actors.owner.id, actors.member.id],
+    });
+    await ctx.createBorrowerSettings({
+      team: teamReturnOff.id,
+      token: `returnset${suffix}off`.padEnd(48, "o"),
+      linkEnabled: true,
+      allowBorrowerReturn: false,
+    });
+    await ctx.createBorrowerLine({
+      team: teamReturnOff.id,
+      user: actors.borrower.id,
+      status: "active",
+      source: "link",
+    });
+    await ctx.createBorrowerLine({
+      team: teamReturnOff.id,
+      user: actors.revoked.id,
+      status: "revoked",
+      source: "link",
+      revokedAt: new Date().toISOString(),
+      revokedBy: actors.owner.id,
+    });
+    const offMat = await ctx.createMateriel({
+      name: `Materiel retour off ${suffix}`,
+      teamId: teamReturnOff.id,
+      quantity: 5,
+      repairQuantity: 0,
+    });
+    const offLoanActive = await ctx.createLoan({
+      ownerId: teamReturnOff.id,
+      ownerName: teamReturnOff.name,
+      status: "accepted",
+      borrowerUser: actors.borrower.id,
+      responsibleId: actors.borrower.id,
+      responsibleName: actors.borrower.name,
+      createdBy: actors.borrower.id,
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        { materielId: offMat.id, materielName: offMat.name, quantity: 1 },
+      ],
+      notes: "",
+      modifications: [],
+    });
+    const offLoanRevoked = await ctx.createLoan({
+      ownerId: teamReturnOff.id,
+      ownerName: teamReturnOff.name,
+      status: "accepted",
+      borrowerUser: actors.revoked.id,
+      responsibleId: actors.revoked.id,
+      responsibleName: actors.revoked.name,
+      createdBy: actors.revoked.id,
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        { materielId: offMat.id, materielName: offMat.name, quantity: 1 },
+      ],
+      notes: "",
+      modifications: [],
+    });
+    const offActiveRes = await callReturn(actors.borrower.token, {
+      loanId: offLoanActive.id,
+      clientToday: today,
+      entryId: "return-off-active",
+      return: [{ materielId: offMat.id, lostQuantity: 0 }],
+    });
+    const offRevokedRes = await callReturn(actors.revoked.token, {
+      loanId: offLoanRevoked.id,
+      clientToday: today,
+      entryId: "return-off-revoked",
+      return: [{ materielId: offMat.id, lostQuantity: 0 }],
+    });
+    const offMatAfter = await adminMateriel(offMat.id);
+    check(
+      failures,
+      "retour-403-reglage-desactive-actif-et-revoque",
+      offActiveRes.status === 403 &&
+        messageOf(offActiveRes) ===
+          "Réglage de retour emprunteur désactivé pour cette équipe." &&
+        offRevokedRes.status === 403 &&
+        messageOf(offRevokedRes) ===
+          "Réglage de retour emprunteur désactivé pour cette équipe." &&
+        offMatAfter.quantity === 5 &&
+        offMatAfter.repairQuantity === 0 &&
+        modificationsOf(await adminLoan(offLoanActive.id)).length === 0 &&
+        modificationsOf(await adminLoan(offLoanRevoked.id)).length === 0,
+      `actif=${offActiveRes.status}:${messageOf(offActiveRes)}, révoqué=${offRevokedRes.status}:${messageOf(offRevokedRes)}, stock=${offMatAfter.quantity}/${offMatAfter.repairQuantity}`,
+    );
+
+    const authReturnLoan = await makeLoanA({
+      status: "accepted",
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 1,
+        },
+      ],
+    });
+    const outsiderReturn = await callReturn(actors.outsider.token, {
+      loanId: authReturnLoan.id,
+      clientToday: today,
+      entryId: "return-auth-outsider",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const memberReturn = await callReturn(actors.member.token, {
+      loanId: authReturnLoan.id,
+      clientToday: today,
+      entryId: "return-auth-member",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const otherReturn = await callReturn(otherBorrower.token, {
+      loanId: authReturnLoan.id,
+      clientToday: today,
+      entryId: "return-auth-other",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const loanNoLineReturnLoan = await ctx.createLoan({
+      ownerId: teamC.id,
+      ownerName: teamC.name,
+      status: "accepted",
+      borrowerUser: actors.borrower.id,
+      responsibleId: actors.borrower.id,
+      responsibleName: actors.borrower.name,
+      createdBy: actors.borrower.id,
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        { materielId: ballon.id, materielName: ballon.name, quantity: 1 },
+      ],
+      notes: "",
+      modifications: [],
+    });
+    const noLineReturn = await callReturn(actors.borrower.token, {
+      loanId: loanNoLineReturnLoan.id,
+      clientToday: today,
+      entryId: "return-auth-noline",
+      return: [{ materielId: ballon.id }],
+    });
+    const authReturnResponses = [
+      outsiderReturn,
+      memberReturn,
+      otherReturn,
+      noLineReturn,
+    ];
+    check(
+      failures,
+      "retour-403-autorisations-par-equipe",
+      authReturnResponses.every(
+        (res) =>
+          res.status === 403 && messageOf(res) === "Accès emprunteur requis.",
+      ) && modificationsOf(await adminLoan(authReturnLoan.id)).length === 0,
+      authReturnResponses
+        .map((res) => `${res.status}:${messageOf(res)}`)
+        .join(" | "),
+    );
+
+    const revokedReturnLoan = await makeLoanA(
+      {
+        status: "accepted",
+        startDate: day(-1),
+        endDate: day(1),
+        materiels: [
+          {
+            materielId: revokedReturnMat.id,
+            materielName: revokedReturnMat.name,
+            quantity: 2,
+          },
+        ],
+      },
+      actors.revoked,
+    );
+    const revokedReturnRes = await callReturn(actors.revoked.token, {
+      loanId: revokedReturnLoan.id,
+      clientToday: today,
+      entryId: "return-revoked-0001",
+      return: [
+        {
+          materielId: revokedReturnMat.id,
+          lostQuantity: 1,
+          brokenQuantity: 1,
+        },
+      ],
+    });
+    const revokedReturnStored = await adminLoan(revokedReturnLoan.id);
+    const revokedReturnMatAfter = await adminMateriel(revokedReturnMat.id);
+    check(
+      failures,
+      "retour-revoque-autorise-quand-reglage-actif",
+      revokedReturnRes.status === 200 &&
+        revokedReturnRes.json?.status === "completed" &&
+        revokedReturnStored.status === "completed" &&
+        revokedReturnStored.completedById === actors.revoked.id &&
+        revokedReturnStored.completedByName === actors.revoked.name &&
+        revokedReturnMatAfter.quantity === 2 &&
+        revokedReturnMatAfter.repairQuantity === 1 &&
+        modificationsOf(revokedReturnStored).length === 1 &&
+        modificationsOf(revokedReturnStored)[0]?.entryId ===
+          "return-revoked-0001",
+      `→ ${revokedReturnRes.status}:${messageOf(revokedReturnRes)} status=${revokedReturnStored.status} acteur=${revokedReturnStored.completedById} stock=${revokedReturnMatAfter.quantity}/${revokedReturnMatAfter.repairQuantity}`,
+    );
+
+    // =====================================================================
+    // 15. Idempotence, rejeu, enveloppes et validation déclaration
+    // =====================================================================
+    const replayReturnRes = await callReturn(actors.borrower.token, {
+      loanId: returnLoan.id,
+      clientToday: today,
+      entryId: returnSuccessEntry,
+      return: [
+        { materielId: returnBallon.id, lostQuantity: 2, brokenQuantity: 1 },
+        { materielId: returnTente.id, brokenQuantity: 1 },
+      ],
+      returnNotes: "Rejeu different",
+    });
+    const replayReturnStored = await adminLoan(returnLoan.id);
+    const replayBallon = await adminMateriel(returnBallon.id);
+    const replayTente = await adminMateriel(returnTente.id);
+    check(
+      failures,
+      "retour-idempotence-rejeu-sans-double-decrement",
+      replayReturnRes.status === 200 &&
+        replayReturnRes.json?.status === "completed" &&
+        replayReturnRes.json?.returnNotes === "Une perte, deux a reparer" &&
+        keysOf(replayReturnRes.json) === PROJECTED_KEYS &&
+        replayBallon.quantity === 4 &&
+        replayBallon.repairQuantity === 1 &&
+        replayTente.quantity === 2 &&
+        replayTente.repairQuantity === 2 &&
+        replayBallon.updated === afterBallon.updated &&
+        replayTente.updated === afterTente.updated &&
+        replayReturnStored.updated === afterReturnLoan.updated &&
+        replayReturnStored.returnedAt === afterReturnLoan.returnedAt &&
+        replayReturnStored.completedAt === afterReturnLoan.completedAt &&
+        replayReturnStored.returnNotes === "Une perte, deux a reparer" &&
+        modificationsOf(replayReturnStored).length === 1,
+      `rejeu=${replayReturnRes.status}:${replayReturnRes.json?.status} notes=${replayReturnRes.json?.returnNotes}, ballon=${replayBallon.quantity}/${replayBallon.repairQuantity} updated=${afterBallon.updated}→${replayBallon.updated}, tente=${replayTente.quantity}/${replayTente.repairQuantity}, pretUpdated=${replayReturnStored.updated === afterReturnLoan.updated} mods=${modificationsOf(replayReturnStored).length}`,
+    );
+
+    const entryOtherStateLoan = await makeLoanA({
+      status: "accepted",
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 1,
+        },
+      ],
+      modifications: [
+        {
+          entryId: "return-entry-other",
+          at: new Date().toISOString(),
+          actorId: actors.borrower.id,
+          actorName: actors.borrower.name,
+          action: "amended",
+        },
+      ],
+    });
+    const entryOtherStateRes = await callReturn(actors.borrower.token, {
+      loanId: entryOtherStateLoan.id,
+      clientToday: today,
+      entryId: "return-entry-other",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const terminalNoEntryLoan = await makeLoanA({
+      status: "completed",
+      startDate: day(2),
+      endDate: day(4),
+      returnedAt: `${day(0)}T09:00:00.000Z`,
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 1,
+        },
+      ],
+      modifications: [],
+    });
+    const terminalNoEntryRes = await callReturn(actors.borrower.token, {
+      loanId: terminalNoEntryLoan.id,
+      clientToday: today,
+      entryId: "return-terminal-noentry",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const askedReturnLoan = await makeLoanA({
+      status: "asked",
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 1,
+        },
+      ],
+    });
+    const askedReturnRes = await callReturn(actors.borrower.token, {
+      loanId: askedReturnLoan.id,
+      clientToday: today,
+      entryId: "return-asked-0001",
+      return: [{ materielId: returnBallon.id }],
+    });
+    check(
+      failures,
+      "retour-idempotence-autres-etats-terminal",
+      entryOtherStateRes.status === 400 &&
+        messageOf(entryOtherStateRes) ===
+          "Ce geste a déjà été enregistré dans un autre état." &&
+        terminalNoEntryRes.status === 400 &&
+        messageOf(terminalNoEntryRes) === "Prêt déjà clos." &&
+        askedReturnRes.status === 400 &&
+        messageOf(askedReturnRes) === "Ce prêt ne peut pas être retourné." &&
+        modificationsOf(await adminLoan(entryOtherStateLoan.id)).length === 1 &&
+        modificationsOf(await adminLoan(askedReturnLoan.id)).length === 0,
+      `entryAutreÉtat=${entryOtherStateRes.status}:${messageOf(entryOtherStateRes)}, terminalSansEntry=${terminalNoEntryRes.status}:${messageOf(terminalNoEntryRes)}, asked=${askedReturnRes.status}:${messageOf(askedReturnRes)}`,
+    );
+
+    const validationReturnLoan = await makeLoanA({
+      status: "accepted",
+      startDate: day(2),
+      endDate: day(4),
+      materiels: [
+        {
+          materielId: returnBallon.id,
+          materielName: returnBallon.name,
+          quantity: 2,
+        },
+      ],
+    });
+    const noAuthReturn = await callReturn(undefined, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-envelope-noauth",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const unknownReturn = await callReturn(actors.borrower.token, {
+      loanId: "loan-inconnu-0003",
+      clientToday: today,
+      entryId: "return-envelope-unknown",
+      return: [{ materielId: returnBallon.id }],
+    });
+    const noEntryReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      return: [{ materielId: returnBallon.id }],
+    });
+    const notArrayReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-envelope-notarray",
+      return: "pas un tableau",
+    });
+    const missingItemReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-val-missing",
+      return: [],
+    });
+    const unknownItemReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-val-unknown",
+      return: [{ materielId: "mat-inconnu-retour" }],
+    });
+    const overLoanedReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-val-overloaned",
+      return: [
+        { materielId: returnBallon.id, lostQuantity: 2, brokenQuantity: 1 },
+      ],
+    });
+    const negativeReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-val-negative",
+      return: [{ materielId: returnBallon.id, lostQuantity: -1 }],
+    });
+    const notesTooLongReturn = await callReturn(actors.borrower.token, {
+      loanId: validationReturnLoan.id,
+      clientToday: today,
+      entryId: "return-val-notes",
+      return: [{ materielId: returnBallon.id }],
+      returnNotes: "a".repeat(501),
+    });
+    const validationReturnStored = await adminLoan(validationReturnLoan.id);
+    const validationReturnBallon = await adminMateriel(returnBallon.id);
+    check(
+      failures,
+      "retour-enveloppes-et-validation-declaration",
+      noAuthReturn.status === 401 &&
+        unknownReturn.status === 404 &&
+        noEntryReturn.status === 400 &&
+        notArrayReturn.status === 400 &&
+        missingItemReturn.status === 400 &&
+        unknownItemReturn.status === 400 &&
+        overLoanedReturn.status === 400 &&
+        messageIncludes(overLoanedReturn, "quantité prêtée") &&
+        negativeReturn.status === 400 &&
+        notesTooLongReturn.status === 400 &&
+        messageIncludes(notesTooLongReturn, "500") &&
+        validationReturnStored.status === "accepted" &&
+        modificationsOf(validationReturnStored).length === 0 &&
+        validationReturnBallon.quantity === 4 &&
+        validationReturnBallon.repairQuantity === 1,
+      `sansAuth=${noAuthReturn.status}, inconnu=${unknownReturn.status}, sansEntry=${noEntryReturn.status}, pasTableau=${notArrayReturn.status}, manquant=${missingItemReturn.status}, inconnuItem=${unknownItemReturn.status}, surQuantité=${overLoanedReturn.status}:${messageOf(overLoanedReturn)}, négatif=${negativeReturn.status}, notes=${notesTooLongReturn.status}:${messageOf(notesTooLongReturn)}, stock=${validationReturnBallon.quantity}/${validationReturnBallon.repairQuantity}`,
+    );
   } finally {
     sse.close();
     await ctx.stop();
@@ -1420,7 +2069,7 @@ async function main(): Promise<void> {
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — edition et annulation emprunteur (fenetres, validation, journal, idempotence, multi-equipes, SSE et bump updated)"
+      ? "VERDICT global: ok — edition, annulation et retour emprunteur (fenetres, validation, stock relatif, journal, idempotence, multi-equipes, SSE et bump updated)"
       : `VERDICT global: FAIL — ${failures.length} vérification(s) en échec`,
   );
   if (failures.length > 0) {

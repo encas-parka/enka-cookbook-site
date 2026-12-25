@@ -92,13 +92,19 @@ function defaultSettings(
  * jeton et pose `rotatedAt`). Ne persiste pas en collection : la modale lit le
  * cache du store, rempli par la réponse de la route.
  */
-function installRoute(fake: FakePocketBase, initial: RouteSettings | null) {
+function installRoute(
+  fake: FakePocketBase,
+  initial: RouteSettings | null,
+  options: { ensureError?: unknown; updateError?: unknown } = {},
+) {
   let current: RouteSettings | null = initial ? { ...initial } : null;
   const calls: Array<Record<string, unknown>> = [];
-  vi.spyOn(fake, "send").mockImplementation(async (_path, options) => {
-    const body = (options?.body ?? {}) as Record<string, unknown>;
+  vi.spyOn(fake, "send").mockImplementation(async (_path, opts) => {
+    const body = (opts?.body ?? {}) as Record<string, unknown>;
     calls.push(body);
     const action = String(body.action ?? "");
+    if (action === "ensure" && options.ensureError) throw options.ensureError;
+    if (action === "update" && options.updateError) throw options.updateError;
     if (!current) {
       current = defaultSettings();
     }
@@ -169,6 +175,7 @@ beforeEach(() => {
   const fake = currentFakePb();
   fake.reset();
   vi.restoreAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => {});
   presence.reset();
   toastStub.reset();
   signIn();
@@ -421,5 +428,75 @@ describe("BorrowerLinkModal — garde d'écriture hors ligne", () => {
     expect(toastStub.warning).toHaveBeenCalledTimes(2);
     expect(route.calls).toHaveLength(callsBefore);
     expect(urlText(target)).toContain(TOKEN_A);
+  });
+});
+
+describe("BorrowerLinkModal — échecs d'action et frontière d'ouverture", () => {
+  it("refus serveur d'une bascule : toast et erreur inline avec le message métier", async () => {
+    const fake = currentFakePb();
+    installRoute(fake, defaultSettings(), {
+      updateError: Object.assign(new Error("Bad Request"), {
+        status: 400,
+        response: {
+          code: 400,
+          message: "Lien verrouillé par la politique de l'équipe.",
+          data: {},
+        },
+      }),
+    });
+
+    const target = mountModal();
+    await waitForCondition(
+      () => target.querySelector("[data-borrower-qr]") !== null,
+      "lien affiché",
+      800,
+      flushSync,
+    );
+
+    target
+      .querySelector<HTMLButtonElement>('[data-action="borrower-link-toggle"]')!
+      .click();
+
+    await waitForCondition(
+      () => target.querySelector('[data-role="borrower-link-error"]') !== null,
+      "erreur de bascule affichée",
+      800,
+      flushSync,
+    );
+    const error = target.querySelector('[data-role="borrower-link-error"]');
+    expect(error?.textContent).toContain(
+      "Lien verrouillé par la politique de l'équipe.",
+    );
+    expect(error?.textContent).not.toContain("Bad Request");
+    expect(toastStub.error).toHaveBeenCalledWith(
+      "Lien verrouillé par la politique de l'équipe.",
+    );
+  });
+
+  it("échec d'ensure à l'ouverture : erreur inline normalisée, sans toast", async () => {
+    const fake = currentFakePb();
+    installRoute(fake, null, {
+      ensureError: Object.assign(new Error("Forbidden"), {
+        status: 403,
+        response: {
+          code: 403,
+          message: "Réservé aux responsables de l'équipe.",
+          data: {},
+        },
+      }),
+    });
+
+    const target = mountModal();
+    await waitForCondition(
+      () => target.querySelector('[data-role="borrower-link-error"]') !== null,
+      "erreur d'ouverture affichée",
+      800,
+      flushSync,
+    );
+    const error = target.querySelector('[data-role="borrower-link-error"]');
+    expect(error?.textContent).toContain(
+      "Réservé aux responsables de l'équipe.",
+    );
+    expect(toastStub.error).not.toHaveBeenCalled();
   });
 });

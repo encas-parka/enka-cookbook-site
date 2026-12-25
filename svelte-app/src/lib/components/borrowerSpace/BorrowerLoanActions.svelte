@@ -8,9 +8,12 @@
    * et confirmation d'annulation.
    *
    * Chaque geste appelle `allowWrite()` avant tout appel réseau ; l'annulation
-   * porte un `entryId` stable pour la même tentative (rejeu idempotent) ; les
-   * refus serveur sont affichés inline. Un succès recharge l'espace via
-   * `onChanged`.
+   * porte un `entryId` stable pour la même tentative (rejeu idempotent). Les
+   * échecs d'action passent par `reportActionError` (message métier du serveur
+   * via `responseMessageOf`, sinon classification d'action) : toast + message
+   * rendu inline. Fermer une édition au brouillon sale demande confirmation
+   * (`ConfirmModal` warning) ; un brouillon propre replie directement. Un
+   * succès replie sans confirmation et recharge l'espace via `onChanged`.
    */
   import { AlertCircle } from "@lucide/svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
@@ -22,10 +25,8 @@
     type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
-  import {
-    describeActionError,
-    responseMessageOf,
-  } from "$lib/utils/sync-error-messages";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { newPbId } from "$lib/utils/pb-id";
   import {
@@ -54,6 +55,10 @@
 
   let editing = $state(false);
   let returning = $state(false);
+  let editDirty = $state(false);
+  let returnDirty = $state(false);
+  let confirmCloseEdit = $state(false);
+  let confirmCloseReturn = $state(false);
   let confirmCancelOpen = $state(false);
   let canceling = $state(false);
   let cancelError = $state("");
@@ -64,13 +69,78 @@
   );
   const canReturn = $derived(canReturnBorrowerLoan(loan, allowBorrowerReturn));
 
+  // Repli subi (canon EventEditPage) : droits perdus ou retour désactivé —
+  // l'état d'édition se vide sans écriture.
+  $effect(() => {
+    if (editing && !policy.canEditAny) {
+      editing = false;
+      editDirty = false;
+      confirmCloseEdit = false;
+    }
+  });
+  $effect(() => {
+    if (returning && !canReturn) {
+      returning = false;
+      returnDirty = false;
+      confirmCloseReturn = false;
+    }
+  });
+
+  function requestEditClose(): void {
+    if (editDirty) {
+      confirmCloseEdit = true;
+      return;
+    }
+    editing = false;
+    editDirty = false;
+  }
+
+  function handleEditToggle(): void {
+    if (!editing) {
+      editing = true;
+      return;
+    }
+    requestEditClose();
+  }
+
+  function confirmEditClose(): void {
+    confirmCloseEdit = false;
+    editing = false;
+    editDirty = false;
+  }
+
+  function requestReturnClose(): void {
+    if (returnDirty) {
+      confirmCloseReturn = true;
+      return;
+    }
+    returning = false;
+    returnDirty = false;
+  }
+
+  function handleReturnToggle(): void {
+    if (!returning) {
+      returning = true;
+      return;
+    }
+    requestReturnClose();
+  }
+
+  function confirmReturnClose(): void {
+    confirmCloseReturn = false;
+    returning = false;
+    returnDirty = false;
+  }
+
   async function handleSaved(updated: BorrowerSpaceLoan): Promise<void> {
     editing = false;
+    editDirty = false;
     await onChanged?.(updated);
   }
 
   async function handleReturnSaved(updated: BorrowerSpaceLoan): Promise<void> {
     returning = false;
+    returnDirty = false;
     await onChanged?.(updated);
   }
 
@@ -89,7 +159,10 @@
       toastService.success(wasAsked ? "Demande annulée" : "Emprunt annulé");
       await onChanged?.(updated);
     } catch (err) {
-      cancelError = responseMessageOf(err) ?? describeActionError(err);
+      cancelError = reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLoanActions.cancel",
+      });
       confirmCancelOpen = false;
     } finally {
       canceling = false;
@@ -106,7 +179,7 @@
           class="btn btn-ghost btn-xs"
           data-action="borrower-loan-edit"
           disabled={canceling}
-          onclick={() => (editing = !editing)}
+          onclick={handleEditToggle}
         >
           {editing ? "Fermer" : "Modifier"}
         </button>
@@ -131,7 +204,7 @@
           class="btn btn-primary btn-outline btn-xs"
           data-action="borrower-loan-return"
           disabled={canceling}
-          onclick={() => (returning = !returning)}
+          onclick={handleReturnToggle}
         >
           {returning ? "Fermer" : "Déclarer le retour"}
         </button>
@@ -144,7 +217,8 @@
       {loan}
       {policy}
       {catalogue}
-      onClose={() => (editing = false)}
+      bind:dirty={editDirty}
+      onClose={requestEditClose}
       onSaved={handleSaved}
     />
   {/if}
@@ -152,7 +226,8 @@
   {#if returning && canReturn}
     <BorrowerLoanReturnForm
       {loan}
-      onClose={() => (returning = false)}
+      bind:dirty={returnDirty}
+      onClose={requestReturnClose}
       onSaved={handleReturnSaved}
     />
   {/if}
@@ -180,4 +255,26 @@
   cancelLabel="Retour"
   onConfirm={() => void handleConfirmCancel()}
   onCancel={() => (confirmCancelOpen = false)}
+/>
+
+<ConfirmModal
+  isOpen={confirmCloseEdit}
+  title="Modifications non enregistrées"
+  message="Vos modifications non enregistrées seront perdues. Voulez-vous vraiment fermer ?"
+  variant="warning"
+  confirmLabel="Fermer sans enregistrer"
+  cancelLabel="Continuer l'édition"
+  onConfirm={confirmEditClose}
+  onCancel={() => (confirmCloseEdit = false)}
+/>
+
+<ConfirmModal
+  isOpen={confirmCloseReturn}
+  title="Déclaration de retour non enregistrée"
+  message="Votre déclaration de retour non enregistrée sera perdue. Voulez-vous vraiment fermer ?"
+  variant="warning"
+  confirmLabel="Fermer sans enregistrer"
+  cancelLabel="Continuer l'édition"
+  onConfirm={confirmReturnClose}
+  onCancel={() => (confirmCloseReturn = false)}
 />

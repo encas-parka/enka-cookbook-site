@@ -8,9 +8,10 @@
    * Le dépôt passe par le service direct `createBorrowerLoanRequest`
    * (endpoint collection `materiel_loan`, hors store de sync) ; la garde
    * d'écriture hors ligne `allowWrite()` est appelée en tête du geste, avant
-   * toute validation ou appel réseau. Les refus serveur (400/403) sont
-   * affichés tels quels (`responseMessageOf`), sinon la classification
-   * d'action prend le relais.
+   * toute validation ou appel réseau. Les échecs d'action passent par
+   * `reportActionError` (message métier du serveur via `responseMessageOf`,
+   * sinon classification d'action) : toast + message rendu inline. Les refus
+   * de validation locale gardent leurs messages propres, sans toast.
    */
   import { AlertCircle, Calendar, LoaderCircle, Package } from "@lucide/svelte";
   import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
@@ -20,10 +21,8 @@
     type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
-  import {
-    describeActionError,
-    responseMessageOf,
-  } from "$lib/utils/sync-error-messages";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
 
   interface Props {
@@ -160,7 +159,10 @@
       notes = "";
       await onCreated?.(created);
     } catch (err) {
-      errorMsg = responseMessageOf(err) ?? describeActionError(err);
+      errorMsg = reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLoanRequestForm.submit",
+      });
     } finally {
       submitting = false;
     }

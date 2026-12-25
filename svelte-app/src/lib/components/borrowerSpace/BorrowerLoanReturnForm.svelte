@@ -6,7 +6,11 @@
    *
    * Le geste appelle `allowWrite()` avant toute validation ou appel réseau,
    * porte un `entryId` stable tant que le payload soumis ne change pas
-   * (rejeu idempotent), et affiche le refus serveur tel quel.
+   * (rejeu idempotent). Les échecs d'action passent par `reportActionError`
+   * (message métier du serveur via `responseMessageOf`, sinon classification
+   * d'action) : toast + message rendu inline. Les refus de validation locale
+   * gardent leurs messages propres, sans toast. Le brouillon (`dirty`) est
+   * remonté au parent, qui porte la garde de fermeture.
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
@@ -17,10 +21,8 @@
     type BorrowerLoanReturnItemInput,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
-  import {
-    describeActionError,
-    responseMessageOf,
-  } from "$lib/utils/sync-error-messages";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { newPbId } from "$lib/utils/pb-id";
 
@@ -28,6 +30,8 @@
     loan: BorrowerSpaceLoan;
     onSaved?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
     onClose?: () => void;
+    /** Brouillon modifié — remonté au parent, qui porte la garde de fermeture. */
+    dirty?: boolean;
   }
 
   interface Declaration {
@@ -35,7 +39,7 @@
     brokenQuantity: number;
   }
 
-  let { loan, onSaved, onClose }: Props = $props();
+  let { loan, onSaved, onClose, dirty = $bindable(false) }: Props = $props();
 
   const RETURN_NOTES_MAX_LENGTH = 500;
 
@@ -55,8 +59,28 @@
   let entryId = newPbId();
   let lastPayloadKey = "";
 
+  // État initial zéro/vide = brouillon propre.
+  const isDirty = $derived(
+    returnNotes.trim() !== "" ||
+      loan.materiels.some((item) => {
+        const decl = declarationOf(item.materielId);
+        return decl.lostQuantity > 0 || decl.brokenQuantity > 0;
+      }),
+  );
+
+  $effect(() => {
+    dirty = isDirty;
+  });
+
   function declarationOf(materielId: string): Declaration {
     return declarations[materielId] ?? { lostQuantity: 0, brokenQuantity: 0 };
+  }
+
+  function resetDraft(): void {
+    for (const item of loan.materiels) {
+      declarations[item.materielId] = { lostQuantity: 0, brokenQuantity: 0 };
+    }
+    returnNotes = "";
   }
 
   function maxFor(
@@ -151,9 +175,13 @@
         returnNotes: trimmedNotes,
       });
       toastService.success("Retour déclaré");
+      resetDraft();
       await onSaved?.(updated);
     } catch (err) {
-      errorMsg = responseMessageOf(err) ?? describeActionError(err);
+      errorMsg = reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLoanReturnForm.submit",
+      });
     } finally {
       submitting = false;
     }

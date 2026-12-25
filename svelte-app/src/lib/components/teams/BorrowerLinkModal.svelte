@@ -24,6 +24,7 @@
   } from "$lib/utils/borrower-link";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import ModalContainer from "$lib/components/ui/modal/ModalContainer.svelte";
   import ModalHeader from "$lib/components/ui/modal/ModalHeader.svelte";
@@ -88,7 +89,10 @@
         linkEnabled: !settings.linkEnabled,
       });
     } catch (err) {
-      reportActionError(err, { context: "BorrowerLinkModal.toggle" });
+      reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLinkModal.toggle",
+      });
     } finally {
       busy = false;
     }
@@ -102,7 +106,10 @@
     try {
       await teamBorrowersStore.rotate(teamId);
     } catch (err) {
-      reportActionError(err, { context: "BorrowerLinkModal.rotate" });
+      reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLinkModal.rotate",
+      });
     } finally {
       busy = false;
     }
@@ -114,7 +121,7 @@
   }
 </script>
 
-<ModalContainer {isOpen} {onClose} maxWidth="md">
+<ModalContainer {isOpen} {onClose} fullscreenOnMobile={false} maxWidth="sm">
   <ModalHeader title="Lien emprunteur" presentation="dialog" {onClose} />
   <ModalContent>
     <div class="space-y-4 print:hidden">

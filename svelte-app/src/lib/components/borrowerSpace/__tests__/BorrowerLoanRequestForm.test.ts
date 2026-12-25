@@ -9,8 +9,8 @@
  * Contrats observables :
  *  - bornes UI : une quantité sélectionnée au-delà de `available` bloque la
  *    soumission avant tout appel de création ;
- *  - refus serveur : le message métier du serveur (400/403) est affiché tel
- *    quel et le succès n'est pas notifié ;
+ *  - refus serveur : le message métier du serveur (400/403) est affiché inline
+ *    et en toast, le succès n'est pas notifié ;
  *  - succès : la demande part sur l'endpoint collection `materiel_loan` en
  *    `asked`, sans aucun champ événement, avec `requestKey: null` et les
  *    items/notes attendus, puis `onCreated` est appelé ;
@@ -299,6 +299,7 @@ describe("BorrowerLoanRequestForm — refus serveur", () => {
     );
     const error = target.querySelector('[data-role="borrower-request-error"]');
     expect(error?.textContent).toContain(serverMessage);
+    expect(toastStub.error).toHaveBeenCalledWith(serverMessage);
     expect(onCreated).not.toHaveBeenCalled();
     expect(toastStub.success).not.toHaveBeenCalled();
   });

@@ -12,6 +12,9 @@
  *  - `entryId` stable réutilisé au rejeu du même payload, renouvelé si le
  *    payload change ;
  *  - annulation confirmée puis rejouée avec le même `entryId` ;
+ *  - fermeture sur brouillon sale : `ConfirmModal` warning si sale, repli
+ *    direct si propre (un cas par bouton et par bascule), repli sans
+ *    confirmation après un save réussi, repli subi quand les droits tombent ;
  *  - garde hors ligne `allowWrite()` avant tout appel réseau.
  */
 
@@ -42,6 +45,7 @@ import {
   setInputValue,
 } from "$lib/test/mount-svelte";
 import { toastStub } from "$lib/test/toast-stub";
+import { bindableProps } from "$lib/test/bindable-props.svelte";
 import { presence } from "$lib/db-sync/presence";
 import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
 import {
@@ -189,6 +193,35 @@ function submitReturn(target: HTMLElement): void {
 function confirmCancel(target: HTMLElement): void {
   const confirm = getByText(target, "button", "Annuler l'emprunt");
   confirm.click();
+  flushSync();
+}
+
+function dialogWithText(root: ParentNode, text: string): HTMLElement | null {
+  return (
+    Array.from(root.querySelectorAll<HTMLElement>('[role="dialog"]')).find(
+      (dialog) => dialog.textContent?.includes(text),
+    ) ?? null
+  );
+}
+
+function buttonByText(
+  root: ParentNode,
+  text: string,
+): HTMLButtonElement | null {
+  return (
+    Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent?.trim() === text,
+    ) ?? null
+  );
+}
+
+function clickCloseAction(
+  target: HTMLElement,
+  action: "borrower-edit-close" | "borrower-return-close",
+): void {
+  const el = button(target, action);
+  if (!el) throw new Error(`bouton ${action} introuvable`);
+  el.click();
   flushSync();
 }
 
@@ -502,6 +535,7 @@ describe("BorrowerLoanActions — entryId stable et erreurs serveur", () => {
     );
     const error = target.querySelector('[data-role="borrower-edit-error"]');
     expect(error?.textContent).toContain("Refus métier du serveur");
+    expect(toastStub.error).toHaveBeenCalledWith("Refus métier du serveur");
     expect(onChanged).not.toHaveBeenCalled();
 
     // Même payload : même entryId (rejeu idempotent).
@@ -617,6 +651,7 @@ describe("BorrowerLoanActions — entryId stable et erreurs serveur", () => {
     expect(
       target.querySelector('[data-role="borrower-cancel-error"]')?.textContent,
     ).toContain("Prêt déjà clos.");
+    expect(toastStub.error).toHaveBeenCalledWith("Prêt déjà clos.");
     expect(onChanged).not.toHaveBeenCalled();
 
     clickAction(target, "borrower-loan-cancel");
@@ -875,6 +910,9 @@ describe("BorrowerLoanActions — déclaration de retour", () => {
     expect(
       target.querySelector('[data-role="borrower-return-error"]')?.textContent,
     ).toContain("Déclaration supérieure au stock pour Ballon.");
+    expect(toastStub.error).toHaveBeenCalledWith(
+      "Déclaration supérieure au stock pour Ballon.",
+    );
     expect(onChanged).not.toHaveBeenCalled();
 
     // Même payload : même entryId (rejeu idempotent).
@@ -929,6 +967,359 @@ describe("BorrowerLoanActions — déclaration de retour", () => {
     expect(toastStub.warning).toHaveBeenCalledWith(OFFLINE_WRITE_MESSAGE, {
       autoCloseDelay: 3000,
     });
+    expect(calls.return).toEqual([]);
+  });
+});
+
+describe("BorrowerLoanActions — fermeture sur brouillon sale", () => {
+  const EDIT_DISCARD = "Vos modifications non enregistrées seront perdues.";
+  const RETURN_DISCARD =
+    "Votre déclaration de retour non enregistrée sera perdue.";
+
+  function acceptedReturnLoan(): BorrowerSpaceLoan {
+    return makeLoan({
+      status: "accepted",
+      startDate: "2026-11-10 00:00:00.000Z",
+      endDate: "2026-11-16 00:00:00.000Z",
+    });
+  }
+
+  it("formulaire d'édition, bouton Fermer : propre replie directement, sale demande confirmation", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(makeLoan({ status: "asked" }));
+
+    clickAction(target, "borrower-loan-edit");
+    expect(
+      target.querySelector('[data-role="borrower-edit-form"]'),
+    ).not.toBeNull();
+    clickCloseAction(target, "borrower-edit-close");
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+
+    // Brouillon sale : la croix/« Fermer » ouvre la confirmation.
+    clickAction(target, "borrower-loan-edit");
+    const notes = input(
+      target,
+      '[data-role="borrower-edit-notes"]',
+    ) as HTMLTextAreaElement;
+    setInputValue(notes, "Brouillon");
+    clickCloseAction(target, "borrower-edit-close");
+    const dialog = dialogWithText(target, EDIT_DISCARD);
+    expect(dialog).not.toBeNull();
+
+    // Annuler garde le brouillon.
+    buttonByText(dialog!, "Continuer l'édition")!.click();
+    flushSync();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+    expect(
+      target.querySelector('[data-role="borrower-edit-form"]'),
+    ).not.toBeNull();
+    expect(
+      (
+        input(
+          target,
+          '[data-role="borrower-edit-notes"]',
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Brouillon");
+
+    // Confirmer replie sans écrire.
+    clickCloseAction(target, "borrower-edit-close");
+    const again = dialogWithText(target, EDIT_DISCARD);
+    expect(again).not.toBeNull();
+    buttonByText(again!, "Fermer sans enregistrer")!.click();
+    flushSync();
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+    expect(calls.update).toEqual([]);
+  });
+
+  it("bascule Modifier/Fermer : propre replie directement, sale demande confirmation", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(makeLoan({ status: "asked" }));
+
+    clickAction(target, "borrower-loan-edit");
+    clickAction(target, "borrower-loan-edit");
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+
+    clickAction(target, "borrower-loan-edit");
+    setInputValue(
+      input(target, '[data-role="borrower-edit-notes"]') as HTMLTextAreaElement,
+      "Brouillon",
+    );
+    clickAction(target, "borrower-loan-edit");
+    const dialog = dialogWithText(target, EDIT_DISCARD);
+    expect(dialog).not.toBeNull();
+
+    buttonByText(dialog!, "Continuer l'édition")!.click();
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-edit-form"]'),
+    ).not.toBeNull();
+    expect(
+      (
+        input(
+          target,
+          '[data-role="borrower-edit-notes"]',
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Brouillon");
+
+    clickAction(target, "borrower-loan-edit");
+    const again = dialogWithText(target, EDIT_DISCARD);
+    expect(again).not.toBeNull();
+    buttonByText(again!, "Fermer sans enregistrer")!.click();
+    flushSync();
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(calls.update).toEqual([]);
+  });
+
+  it("formulaire de retour, bouton Fermer : zéro/vide ou espaces seuls replie directement, quantité ou note sale demande confirmation", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(acceptedReturnLoan(), {
+      allowBorrowerReturn: true,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).not.toBeNull();
+    clickCloseAction(target, "borrower-return-close");
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+
+    // Note d'espaces seuls : l'état initial zéro/vide reste propre.
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-notes"]',
+      ) as HTMLTextAreaElement,
+      "   ",
+    );
+    clickCloseAction(target, "borrower-return-close");
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+
+    // Quantité déclarée : sale.
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+      ) as HTMLInputElement,
+      "1",
+    );
+    clickCloseAction(target, "borrower-return-close");
+    let dialog = dialogWithText(target, RETURN_DISCARD);
+    expect(dialog).not.toBeNull();
+    buttonByText(dialog!, "Continuer l'édition")!.click();
+    flushSync();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).not.toBeNull();
+
+    clickCloseAction(target, "borrower-return-close");
+    dialog = dialogWithText(target, RETURN_DISCARD);
+    expect(dialog).not.toBeNull();
+    buttonByText(dialog!, "Fermer sans enregistrer")!.click();
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+
+    // Note seule (non vide) : sale.
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-notes"]',
+      ) as HTMLTextAreaElement,
+      "Tout est revenu",
+    );
+    clickCloseAction(target, "borrower-return-close");
+    const noteDialog = dialogWithText(target, RETURN_DISCARD);
+    expect(noteDialog).not.toBeNull();
+    buttonByText(noteDialog!, "Fermer sans enregistrer")!.click();
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(calls.return).toEqual([]);
+  });
+
+  it("bascule Déclarer le retour/Fermer : propre replie directement, sale demande confirmation", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(acceptedReturnLoan(), {
+      allowBorrowerReturn: true,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    clickAction(target, "borrower-loan-return");
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+      ) as HTMLInputElement,
+      "1",
+    );
+    clickAction(target, "borrower-loan-return");
+    const dialog = dialogWithText(target, RETURN_DISCARD);
+    expect(dialog).not.toBeNull();
+
+    buttonByText(dialog!, "Continuer l'édition")!.click();
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).not.toBeNull();
+
+    clickAction(target, "borrower-loan-return");
+    const again = dialogWithText(target, RETURN_DISCARD);
+    expect(again).not.toBeNull();
+    buttonByText(again!, "Fermer sans enregistrer")!.click();
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(calls.return).toEqual([]);
+  });
+
+  it("édition : un save réussi replie sans confirmation", async () => {
+    const fake = currentFakePb();
+    const loan = makeLoan({ status: "asked" });
+    interceptRoutes(fake, {
+      update: (body) => ({ ...loan, notes: body.notes }),
+    });
+    const onChanged = vi.fn();
+    const target = mountActions(loan, { onChanged });
+
+    clickAction(target, "borrower-loan-edit");
+    setInputValue(
+      input(target, '[data-role="borrower-edit-notes"]') as HTMLTextAreaElement,
+      "Nouvelle note",
+    );
+    submitEdit(target);
+
+    await waitForCondition(
+      () => onChanged.mock.calls.length > 0,
+      "onChanged appelé après édition",
+      1000,
+      flushSync,
+    );
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+  });
+
+  it("retour : un save réussi replie sans confirmation", async () => {
+    const fake = currentFakePb();
+    const loan = acceptedReturnLoan();
+    interceptRoutes(fake, {
+      return: () => ({ ...loan, status: "completed" }),
+    });
+    const onChanged = vi.fn();
+    const target = mountActions(loan, {
+      allowBorrowerReturn: true,
+      onChanged,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+      ) as HTMLInputElement,
+      "1",
+    );
+    submitReturn(target);
+
+    await waitForCondition(
+      () => onChanged.mock.calls.length > 0,
+      "onChanged appelé après retour",
+      1000,
+      flushSync,
+    );
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+  });
+
+  it("repli subi : droits perdus ou retour désactivé vident l'édition sans écriture ni confirmation", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const holder = bindableProps<{
+      loan: BorrowerSpaceLoan;
+      borrowerStatus: "active" | "revoked";
+      now: Date;
+      catalogue: null;
+      allowBorrowerReturn: boolean;
+      onChanged: () => void;
+    }>({
+      loan: makeLoan({
+        status: "accepted",
+        startDate: "2026-11-14 00:00:00.000Z",
+        endDate: "2026-11-16 00:00:00.000Z",
+      }),
+      borrowerStatus: "active",
+      now: NOW,
+      catalogue: null,
+      allowBorrowerReturn: true,
+      onChanged: vi.fn(),
+    });
+    const target = mountSvelte(BorrowerLoanActions, holder);
+
+    clickAction(target, "borrower-loan-edit");
+    setInputValue(
+      input(target, '[data-role="borrower-edit-notes"]') as HTMLTextAreaElement,
+      "Brouillon",
+    );
+    holder.borrowerStatus = "revoked";
+    flushSync();
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+    expect(dialogWithText(target, EDIT_DISCARD)).toBeNull();
+
+    // Le retour des droits ne rouvre pas l'état d'édition vidé.
+    holder.borrowerStatus = "active";
+    flushSync();
+    expect(target.querySelector('[data-role="borrower-edit-form"]')).toBeNull();
+
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+      ) as HTMLInputElement,
+      "1",
+    );
+    holder.allowBorrowerReturn = false;
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(dialogWithText(target, RETURN_DISCARD)).toBeNull();
+
+    holder.allowBorrowerReturn = true;
+    flushSync();
+    expect(
+      target.querySelector('[data-role="borrower-return-form"]'),
+    ).toBeNull();
+    expect(calls.update).toEqual([]);
     expect(calls.return).toEqual([]);
   });
 });

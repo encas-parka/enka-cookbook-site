@@ -18,6 +18,7 @@
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
+import { responseMessageOf } from "$lib/utils/sync-error-messages";
 import type {
   TeamBorrowerSettingsRecord,
   TeamBorrowersRecord,
@@ -111,6 +112,24 @@ export class BorrowerSettingsValidationError extends Error {
     super(message);
     this.name = "BorrowerSettingsValidationError";
   }
+}
+
+/**
+ * Message métier d'un échec d'écriture emprunteur : refus serveur
+ * (`response.message`), puis erreurs typées du domaine ; `undefined` sinon,
+ * la classification d'action décide (`resolveDomainMessage` de
+ * `reportActionError`). Même contrat que `resolveMaterielWriteError`.
+ */
+export function resolveBorrowerSettingsError(err: unknown): string | undefined {
+  const serverMessage = responseMessageOf(err);
+  if (serverMessage) return serverMessage;
+  if (
+    err instanceof BorrowerSettingsValidationError ||
+    err instanceof BorrowerSettingsAuthRequiredError
+  ) {
+    return err.message;
+  }
+  return undefined;
 }
 
 // ===========================================================================

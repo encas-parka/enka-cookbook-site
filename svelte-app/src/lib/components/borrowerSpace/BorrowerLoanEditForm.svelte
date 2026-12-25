@@ -4,8 +4,12 @@
    * note) selon la politique emprunteur : seuls les champs autorisés sont
    * affichés, seuls les champs modifiés sont soumis. Le geste appelle
    * `allowWrite()` avant toute validation ou appel réseau, porte un `entryId`
-   * stable tant que le payload soumis ne change pas (rejeu idempotent), et
-   * affiche le refus serveur tel quel.
+   * stable tant que le payload soumis ne change pas (rejeu idempotent). Les
+   * échecs d'action passent par `reportActionError` (message métier du serveur
+   * via `responseMessageOf`, sinon classification d'action) : toast + message
+   * rendu inline. Les refus de validation locale gardent leurs messages
+   * propres, sans toast. Le brouillon (`dirty`) est remonté au parent, qui
+   * porte la garde de fermeture.
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
@@ -16,10 +20,8 @@
     type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
-  import {
-    describeActionError,
-    responseMessageOf,
-  } from "$lib/utils/sync-error-messages";
+  import { reportActionError } from "$lib/utils/report-action-error";
+  import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { toInputDate } from "$lib/utils/date-helpers";
   import { newPbId } from "$lib/utils/pb-id";
@@ -32,9 +34,18 @@
     catalogue?: BorrowerSpaceCatalogueItem[] | null;
     onSaved?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
     onClose?: () => void;
+    /** Brouillon modifié — remonté au parent, qui porte la garde de fermeture. */
+    dirty?: boolean;
   }
 
-  let { loan, policy, catalogue = null, onSaved, onClose }: Props = $props();
+  let {
+    loan,
+    policy,
+    catalogue = null,
+    onSaved,
+    onClose,
+    dirty = $bindable(false),
+  }: Props = $props();
 
   const NOTES_MAX_LENGTH = 500;
   const initial = untrack(() => ({
@@ -113,10 +124,18 @@
     ),
   );
 
-  const dirty = $derived(
+  // La baseline se recapture après un save réussi : le brouillon redevient
+  // propre avant que le parent ne replie le formulaire.
+  let baseline = $state(initialSignature);
+
+  const isDirty = $derived(
     editSignature(startDate, endDate, notes, quantities, extraQuantities) !==
-      initialSignature,
+      baseline,
   );
+
+  $effect(() => {
+    dirty = isDirty;
+  });
 
   function isValidDay(value: string): boolean {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -243,9 +262,19 @@
         ...payload,
       });
       toastService.success("Demande modifiée");
+      baseline = editSignature(
+        startDate,
+        endDate,
+        notes,
+        quantities,
+        extraQuantities,
+      );
       await onSaved?.(updated);
     } catch (err) {
-      errorMsg = responseMessageOf(err) ?? describeActionError(err);
+      errorMsg = reportActionError(err, {
+        resolveDomainMessage: (e) => responseMessageOf(e),
+        context: "BorrowerLoanEditForm.submit",
+      });
     } finally {
       submitting = false;
     }
@@ -394,7 +423,7 @@
       type="submit"
       class="btn btn-primary btn-sm flex-1"
       data-action="borrower-edit-submit"
-      disabled={submitting || !dirty}
+      disabled={submitting || !isDirty}
     >
       {#if submitting}
         <LoaderCircle class="animate-spin" size={16} />

@@ -14,12 +14,16 @@
  */
 
 import { SvelteMap } from "svelte/reactivity";
-import { describeSyncError } from "$lib/utils/sync-error-messages";
+import {
+  describeActionError,
+  describeSyncError,
+} from "$lib/utils/sync-error-messages";
 import {
   ensureBorrowerSettings,
   getBorrowerSettings,
   inviteBorrowers,
   listBorrowers,
+  resolveBorrowerSettingsError,
   revokeBorrower,
   rotateBorrowerSettings,
   updateBorrowerSettings,
@@ -31,6 +35,14 @@ import {
 
 /** Validité du cache par équipe — court : un réglage modifié ailleurs reste frais. */
 export const BORROWER_SETTINGS_CACHE_TTL_MS = 60_000;
+
+/**
+ * Message affichable d'un échec d'écriture : message métier du domaine, sinon
+ * classification d'action ; le détail brut reste en console.
+ */
+function writeErrorMessage(err: unknown): string {
+  return resolveBorrowerSettingsError(err) ?? describeActionError(err);
+}
 
 interface BorrowerSettingsEntry {
   settings: BorrowerSettings | null;
@@ -152,10 +164,11 @@ class TeamBorrowersStore {
       }
       return saved;
     } catch (err) {
-      this.#writeError =
-        err instanceof Error
-          ? err.message
-          : "Erreur d'enregistrement des réglages emprunteur";
+      this.#writeError = writeErrorMessage(err);
+      console.error(
+        "[TeamBorrowersStore] Enregistrement des réglages emprunteur échoué:",
+        err,
+      );
       throw err;
     }
   }
@@ -235,10 +248,11 @@ class TeamBorrowersStore {
     try {
       results = await inviteBorrowers(teamId, emails);
     } catch (err) {
-      this.#writeError =
-        err instanceof Error
-          ? err.message
-          : "Erreur d'invitation des emprunteurs";
+      this.#writeError = writeErrorMessage(err);
+      console.error(
+        "[TeamBorrowersStore] Invitation des emprunteurs échouée:",
+        err,
+      );
       throw err;
     }
     if (this.#identityUserId === identityUserId) {
@@ -255,10 +269,11 @@ class TeamBorrowersStore {
     try {
       line = await revokeBorrower(borrowerId);
     } catch (err) {
-      this.#writeError =
-        err instanceof Error
-          ? err.message
-          : "Erreur de révocation de l'emprunteur";
+      this.#writeError = writeErrorMessage(err);
+      console.error(
+        "[TeamBorrowersStore] Révocation de l'emprunteur échouée:",
+        err,
+      );
       throw err;
     }
     if (this.#identityUserId === identityUserId) {

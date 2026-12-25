@@ -19,7 +19,10 @@
    *    les réglages depuis la réponse serveur et relit la liste après
    *    invitation/révocation) ;
    *  - garde d'écriture hors ligne au geste (`allowWrite()`, ADR 0016) sur
-   *    invitation, révocation et bascules.
+   *    invitation, révocation et bascules ;
+   *  - échecs d'action sur `reportActionError` (toast + message inline) ;
+   *    l'échec d'`ensure` d'ouverture reste inline et sans toast (écriture
+   *    idempotente d'ouverture, `docs/ui-conventions.md` § Écriture hors ligne).
    */
   import { untrack } from "svelte";
   import { Info, Mail, UserPlus, RefreshCw } from "@lucide/svelte";
@@ -29,17 +32,14 @@
   import {
     MAX_INVITE_EMAILS,
     normalizeBorrowerInviteEmails,
-    BorrowerSettingsValidationError,
+    resolveBorrowerSettingsError,
     type BorrowerInviteOutcome,
     type BorrowerInviteResult,
     type BorrowerLine,
   } from "$lib/services/pb-borrowers-owner";
-  import {
-    describeActionError,
-    responseMessageOf,
-  } from "$lib/utils/sync-error-messages";
   import { BORROWER_RETURN_SETTING_NAME } from "$lib/utils/borrower-accept-reminder";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { reportActionError } from "$lib/utils/report-action-error";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import BorrowerLinkModal from "./BorrowerLinkModal.svelte";
 
@@ -103,12 +103,6 @@
     }
   }
 
-  function describeWriteError(err: unknown): string {
-    if (responseMessageOf(err)) return responseMessageOf(err)!;
-    if (err instanceof BorrowerSettingsValidationError) return err.message;
-    return describeActionError(err);
-  }
-
   async function toggleLink(): Promise<void> {
     if (!settings || actionBusy) return;
     if (!allowWrite()) return;
@@ -119,7 +113,10 @@
         linkEnabled: !settings.linkEnabled,
       });
     } catch (err) {
-      actionError = describeWriteError(err);
+      actionError = reportActionError(err, {
+        resolveDomainMessage: resolveBorrowerSettingsError,
+        context: "TeamBorrowersPanel.toggleLink",
+      });
     } finally {
       actionBusy = false;
     }
@@ -135,7 +132,10 @@
         allowBorrowerReturn: !settings.allowBorrowerReturn,
       });
     } catch (err) {
-      actionError = describeWriteError(err);
+      actionError = reportActionError(err, {
+        resolveDomainMessage: resolveBorrowerSettingsError,
+        context: "TeamBorrowersPanel.toggleAllowBorrowerReturn",
+      });
     } finally {
       actionBusy = false;
     }
@@ -160,7 +160,10 @@
       inviteResults = await teamBorrowersStore.invite(team.id, emails);
       inviteInput = "";
     } catch (err) {
-      inviteError = describeWriteError(err);
+      inviteError = reportActionError(err, {
+        resolveDomainMessage: resolveBorrowerSettingsError,
+        context: "TeamBorrowersPanel.submitInvite",
+      });
     } finally {
       inviting = false;
     }
@@ -176,7 +179,10 @@
     try {
       await teamBorrowersStore.revoke(team.id, target.id);
     } catch (err) {
-      actionError = describeWriteError(err);
+      actionError = reportActionError(err, {
+        resolveDomainMessage: resolveBorrowerSettingsError,
+        context: "TeamBorrowersPanel.confirmRevoke",
+      });
     } finally {
       revoking = false;
     }

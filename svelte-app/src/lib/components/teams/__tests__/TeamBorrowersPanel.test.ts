@@ -102,6 +102,7 @@ let currentSettings: MockSettings;
 let calls: RouteCall[];
 let inviteResponse: InviteResponseItem[];
 let inviteError: unknown;
+let updateError: unknown;
 let onInvite: ((body: Record<string, any>) => void) | null;
 
 function borrowerRecord(overrides: Record<string, unknown> = {}) {
@@ -133,12 +134,14 @@ function installRoutes(fake: FakePocketBase): void {
   };
   calls = [];
   inviteError = null;
+  updateError = null;
   onInvite = null;
   vi.spyOn(fake, "send").mockImplementation(async (path, options) => {
     const body = (options?.body ?? {}) as Record<string, any>;
     calls.push({ path, body });
     if (path === "/api/enka/borrower-settings") {
       if (body.action === "update") {
+        if (updateError) throw updateError;
         if (typeof body.linkEnabled === "boolean") {
           currentSettings = {
             ...currentSettings,
@@ -232,10 +235,13 @@ async function waitForLoaded(target: HTMLElement): Promise<void> {
   );
 }
 
+let consoleError: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   const fake = currentFakePb();
   fake.reset();
   vi.restoreAllMocks();
+  consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   presence.reset();
   toastStub.reset();
   fake.authStore.token = "test-token";
@@ -251,6 +257,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanupSvelte();
   presence.reset();
+  consoleError.mockRestore();
 });
 
 describe("TeamBorrowersPanel — ouverture, liste et réglages", () => {
@@ -471,6 +478,9 @@ describe("TeamBorrowersPanel — invitation", () => {
       800,
       flushSync,
     );
+    expect(toastStub.error).toHaveBeenCalledWith(
+      "Réservé aux responsables de l'équipe.",
+    );
   });
 });
 
@@ -592,6 +602,30 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
         '[data-role="allow-borrower-return-status"]',
       )?.dataset.allowBorrowerReturn,
     ).toBe("true");
+  });
+
+  it("refus d'une bascule : toast et message inline classifié, jamais le texto brut", async () => {
+    const target = mountPanel();
+    await waitForLoaded(target);
+    updateError = Object.assign(new Error("SQLITE_BUSY"), { status: 500 });
+
+    target
+      .querySelector<HTMLButtonElement>('[data-action="borrower-link-toggle"]')!
+      .click();
+
+    const serverMessage =
+      "Erreur serveur — l'opération n'a pas abouti. Réessayez plus tard.";
+    await waitForCondition(
+      () =>
+        target.querySelector('[data-role="borrower-action-error"]') !== null,
+      "erreur de bascule affichée",
+      800,
+      flushSync,
+    );
+    const error = target.querySelector('[data-role="borrower-action-error"]');
+    expect(error?.textContent).toContain(serverMessage);
+    expect(error?.textContent).not.toContain("SQLITE_BUSY");
+    expect(toastStub.error).toHaveBeenCalledWith(serverMessage);
   });
 
   it("le bouton Lien emprunteur ouvre la modale (URL complète et QR)", async () => {

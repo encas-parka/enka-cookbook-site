@@ -91,10 +91,13 @@ function interceptSend(
   return sent;
 }
 
+let consoleError: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   const fake = currentFakePb();
   fake.reset();
   vi.restoreAllMocks();
+  consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   signIn();
   teamBorrowersStore.softReset();
   teamBorrowersStore.setIdentity(USER_ID);
@@ -102,6 +105,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  consoleError.mockRestore();
 });
 
 describe("TeamBorrowersStore — lecture et TTL", () => {
@@ -277,19 +281,25 @@ describe("TeamBorrowersStore — écritures owner et cache", () => {
     });
   });
 
-  it("échec d'écriture : writeError posé, exception relancée, cache inchangé", async () => {
+  it("échec d'écriture : writeError classifié, exception relancée, cache inchangé, détail brut en console", async () => {
     const fake = currentFakePb();
     fake.seed("team_borrower_settings", [settingsRecord()]);
     await teamBorrowersStore.load(TEAM_ID);
-    vi.spyOn(fake, "send").mockRejectedValue(
-      new TypeError("réseau indisponible"),
-    );
+    const networkError = new TypeError("réseau indisponible");
+    vi.spyOn(fake, "send").mockRejectedValue(networkError);
 
     await expect(
       teamBorrowersStore.update(TEAM_ID, { linkEnabled: false }),
     ).rejects.toThrow("réseau indisponible");
 
-    expect(teamBorrowersStore.writeError).toContain("réseau indisponible");
+    expect(teamBorrowersStore.writeError).toBe(
+      "Serveur injoignable — rien n'a été enregistré.",
+    );
+    expect(teamBorrowersStore.writeError).not.toContain("réseau indisponible");
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining("TeamBorrowersStore"),
+      networkError,
+    );
     expect(teamBorrowersStore.readError(TEAM_ID)).toBeNull();
     expect(teamBorrowersStore.settings(TEAM_ID)?.linkEnabled).toBe(true);
   });
@@ -618,22 +628,50 @@ describe("TeamBorrowersStore — invitation et révocation", () => {
     expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("revoked");
   });
 
-  it("échec d'invitation/révocation : writeError posé, liste inchangée", async () => {
+  it("échec d'invitation/révocation : message métier rendu, liste inchangée", async () => {
     const fake = currentFakePb();
     fake.seed("team_borrowers", [borrowerRecord()]);
     await teamBorrowersStore.loadBorrowers(TEAM_ID);
-    vi.spyOn(fake, "send").mockRejectedValue(
-      new Error("Réservé aux responsables de l'équipe."),
-    );
+    const refusal = Object.assign(new Error("Forbidden"), {
+      status: 403,
+      response: {
+        code: 403,
+        message: "Réservé aux responsables de l'équipe.",
+        data: {},
+      },
+    });
+    vi.spyOn(fake, "send").mockRejectedValue(refusal);
 
     await expect(
       teamBorrowersStore.invite(TEAM_ID, ["a@example.test"]),
-    ).rejects.toThrow("Réservé aux responsables de l'équipe.");
+    ).rejects.toThrow("Forbidden");
     expect(teamBorrowersStore.writeError).toBe(
       "Réservé aux responsables de l'équipe.",
     );
     await expect(teamBorrowersStore.revoke(TEAM_ID, LINE_ID)).rejects.toThrow();
-    expect(teamBorrowersStore.writeError).toBeTruthy();
+    expect(teamBorrowersStore.writeError).toBe(
+      "Réservé aux responsables de l'équipe.",
+    );
     expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("active");
+  });
+
+  it("échec métier typé : le message du domaine est rendu, jamais le texto brut", async () => {
+    const fake = currentFakePb();
+    // Liste vide : refus local du service (BorrowerSettingsValidationError).
+    await expect(teamBorrowersStore.invite(TEAM_ID, [])).rejects.toThrow(
+      "Au moins une adresse email requise.",
+    );
+    expect(teamBorrowersStore.writeError).toBe(
+      "Au moins une adresse email requise.",
+    );
+
+    // Sans session : BorrowerSettingsAuthRequiredError.
+    fake.authStore.record = null as never;
+    await expect(
+      teamBorrowersStore.invite(TEAM_ID, ["a@example.test"]),
+    ).rejects.toThrow("Authentification requise");
+    expect(teamBorrowersStore.writeError).toBe(
+      "Authentification requise pour gérer le lien emprunteur",
+    );
   });
 });

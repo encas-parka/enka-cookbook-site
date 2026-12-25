@@ -380,6 +380,14 @@ Un composant, posé au-dessus du titre de la page :
   La convergence est assumée aux points de resynchronisation (boot, login,
   refresh du jeton, TTL), sans signal UI intermédiaire. Il ne s'étend à aucune
   entité partagée (recette, event, matériel, emprunt).
+- **Exception : initialisation idempotente d'ouverture.** Un appel d'ouverture
+  qui ne fait que lire-ou-créer la ligne de réglages par défaut de l'appelant,
+  sans contenu utilisateur et sans écriture si elle existe, n'appelle pas
+  `allowWrite()` ; hors ligne il échoue et l'erreur reste inline (état +
+  relance), sans toast de refus d'écriture. Instance :
+  `TeamBorrowersStore::ensure` (POST `borrower-settings` `ensure`, idempotent
+  sur ligne existante) via `TeamBorrowersPanel::refreshAll` et
+  `BorrowerLinkModal::runEnsure`.
 - **« Hors ligne » = le réseau local, pas le serveur.** `isOnline()` lit
   l'évidence réseau de `presence` (propriétaire unique de la connectivité,
   cf. [GLOSSARY.md](../GLOSSARY.md) § Connectivité). Un serveur injoignable ne

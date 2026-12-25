@@ -63,6 +63,13 @@ import {
   setInputValue,
 } from "$lib/test/mount-svelte";
 
+// Budget propre au fichier : sous la suite complète (pool threads), les cas
+// de création et le filtre Inventorié (montage + recherches catalogue
+// synchrones) passent de ~1,8 s isolé à ~6,1 s (mesuré 12-2026) ; le watchdog
+// de 5 s coupait un corps pourtant synchrone. Même borne que
+// AddMaterielNeedsModal.
+vi.setConfig({ testTimeout: 12_000 });
+
 type StoredMateriel = Record<string, unknown> & { quantity: number };
 
 async function seedAndInit(records: object[] = []): Promise<void> {

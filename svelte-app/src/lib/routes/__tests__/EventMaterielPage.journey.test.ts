@@ -99,6 +99,12 @@ import type { EventMaterielSortField } from "$lib/types/event-materiel.types";
 import EventMaterielPage from "../EventMaterielPage.svelte";
 import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
 
+// Budget propre au fichier : sous la suite complète (pool threads), le cas
+// « chaque tri… » (montage de la page + ouverture de la modale unifiée) passe
+// de ~1,2 s isolé à ~5,3 s (mesuré 12-2026) ; le watchdog de 5 s coupait le
+// cas sans échec métier. Même borne que AddMaterielNeedsModal.
+vi.setConfig({ testTimeout: 12_000 });
+
 /** Sème l'événement côté serveur ET dans Dexie (bridge liveQuery → store). */
 async function seedEvent(): Promise<void> {
   const record = makeEvent({

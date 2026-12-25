@@ -417,6 +417,316 @@ function buildContactReplyEmail(options) {
   return { subject: subject, html: html };
 }
 
+/**
+ * Base URL requise par les constructeurs d'emails emprunteur (sans slash
+ * final). Les hooks passent `getBaseUrl()` (repli bruyant vers la prod) ; la
+ * lib de notifications saute l'envoi si la chaine est vide avant d'appeler
+ * un constructeur.
+ */
+function requireTemplateBaseUrl(baseUrl, builderName) {
+  var value = String(baseUrl || "").replace(/\/+$/, "");
+  if (!value) {
+    throw new Error(builderName + ": options.baseUrl est requis");
+  }
+  return value;
+}
+
+/**
+ * Sujet d'email : retire les retours ligne d'un libelle dynamique.
+ */
+function subjectLabel(value) {
+  return String(value || "")
+    .replace(/[\r\n]+/g, " ")
+    .trim();
+}
+
+/**
+ * Coquille commune des emails emprunteur : titre, lignes, bouton CTA et lien
+ * de repli. Toutes les valeurs dynamiques sont deja echappees par l'appelant.
+ */
+function wrapBorrowerEmailHtml(heading, linesHtml, ctaText, link) {
+  return (
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
+    '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">' +
+    heading +
+    "</h1>" +
+    linesHtml +
+    '<div style="margin:32px 0;">' +
+    '<a href="' +
+    link +
+    '" style="background-color:#4299e1;color:white;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:16px;">' +
+    ctaText +
+    "</a>" +
+    "</div>" +
+    '<p style="color:#a0aec0;font-size:13px;margin-top:32px;">' +
+    "Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :<br/>" +
+    '<a href="' +
+    link +
+    '" style="color:#4299e1;">' +
+    link +
+    "</a>" +
+    "</p>" +
+    "</div>"
+  );
+}
+
+/**
+ * Construit le sujet, le HTML et le lien de l'email « nouvel emprunteur »
+ * envoye aux responsables d'equipe quand un compte rejoint leur equipe par le
+ * Lien emprunteur. Seuls le nom du compte et le nom de l'equipe sont
+ * mentionnes (jamais d'adresse email) ; le lien mene au tableau de bord.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.borrowerName nom du compte (jamais son email)
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string, link: string }}
+ */
+function buildNewBorrowerEmail(options) {
+  var opts = options || {};
+  var baseUrl = requireTemplateBaseUrl(opts.baseUrl, "buildNewBorrowerEmail");
+  var teamName = subjectLabel(opts.teamName);
+  var borrowerName = subjectLabel(opts.borrowerName);
+  var link = baseUrl + "/dashboard";
+
+  var subject =
+    "Nouvel emprunteur" +
+    (borrowerName ? " : " + borrowerName : "") +
+    (teamName ? " — " + teamName : "");
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+  var who = borrowerName
+    ? "<strong>" + escapeHtml(borrowerName) + "</strong>"
+    : "Un nouveau compte";
+  var body =
+    '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+    who +
+    " a rejoint l&#39;équipe" +
+    (teamName ? " " + escapeHtml(teamName) : "") +
+    " comme Emprunteur d&#39;équipe par le Lien emprunteur." +
+    "</p>" +
+    '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+    "Ses demandes d&#39;emprunt apparaîtront dans les réservations de l&#39;équipe." +
+    "</p>";
+  var html = wrapBorrowerEmailHtml(
+    "Nouvel emprunteur",
+    teamLine + body,
+    "Voir le tableau de bord",
+    link,
+  );
+  return { subject: subject, html: html, link: link };
+}
+
+/**
+ * Construit le sujet, le HTML et le lien de l'email « nouvelle Demande
+ * d'emprunt » envoye aux responsables quand un Emprunteur d'equipe cree une
+ * demande `asked`. Le demandeur est nomme par son nom de compte (jamais son
+ * email) ; le lien mene au detail du pret dans les reservations.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.borrowerName nom du compte (jamais son email)
+ * @param {string} options.teamId
+ * @param {string} options.loanId
+ * @param {string} [options.startDate] jour `YYYY-MM-DD` ou date PocketBase
+ * @param {string} [options.endDate]
+ * @param {Array<{materielName?: string, quantity?: number}>} [options.materiels]
+ * @param {string} [options.notes]
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string, link: string }}
+ */
+function buildBorrowerLoanRequestEmail(options) {
+  var opts = options || {};
+  var baseUrl = requireTemplateBaseUrl(
+    opts.baseUrl,
+    "buildBorrowerLoanRequestEmail",
+  );
+  var teamName = subjectLabel(opts.teamName);
+  var borrowerName = subjectLabel(opts.borrowerName);
+  var teamId = String(opts.teamId || "");
+  var loanId = String(opts.loanId || "");
+  var link =
+    baseUrl +
+    "/dashboard/loans/" +
+    encodeURIComponent(teamId) +
+    "/loan/" +
+    encodeURIComponent(loanId);
+
+  var subject =
+    "Nouvelle demande d'emprunt" +
+    (borrowerName ? " : " + borrowerName : "") +
+    (teamName ? " — " + teamName : "");
+
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 8px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+  var borrowerLine =
+    '<p style="color:#555;font-size:15px;margin:0 0 16px;">Demandeur : <strong>' +
+    escapeHtml(borrowerName || "Emprunteur d&#39;équipe") +
+    "</strong></p>";
+
+  var startDay = formatContactEventDate(opts.startDate);
+  var endDay = formatContactEventDate(opts.endDate);
+  var periodLine = "";
+  if (startDay && endDay) {
+    periodLine =
+      '<p style="color:#555;font-size:15px;margin:0 0 8px;">Période : <strong>du ' +
+      escapeHtml(startDay) +
+      " au " +
+      escapeHtml(endDay) +
+      "</strong></p>";
+  } else if (startDay) {
+    periodLine =
+      '<p style="color:#555;font-size:15px;margin:0 0 8px;">Période : <strong>à partir du ' +
+      escapeHtml(startDay) +
+      "</strong></p>";
+  }
+
+  var items = Array.isArray(opts.materiels) ? opts.materiels : [];
+  var itemsHtml = "";
+  if (items.length > 0) {
+    var rows = [];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i] && typeof items[i] === "object" ? items[i] : {};
+      var itemName = String(item.materielName || "").trim();
+      var quantity = Number(item.quantity);
+      if (!itemName) continue;
+      var quantityText =
+        isFinite(quantity) && quantity > 0 ? String(Math.floor(quantity)) : "?";
+      rows.push(
+        '<li style="margin:4px 0;"><strong>' +
+          escapeHtml(quantityText) +
+          " ×</strong> " +
+          escapeHtml(itemName) +
+          "</li>",
+      );
+    }
+    if (rows.length > 0) {
+      itemsHtml =
+        '<p style="color:#555;font-size:15px;margin:0 0 8px;">Matériel demandé :</p>' +
+        '<ul style="color:#1f1a17;font-size:15px;margin:0 0 16px;padding-left:20px;">' +
+        rows.join("") +
+        "</ul>";
+    }
+  }
+
+  var notes = String(opts.notes || "").trim();
+  var notesHtml = notes
+    ? '<div style="background-color:#f8f2eb;border-left:4px solid #b81742;padding:12px 16px;margin:16px 0;">' +
+      '<p style="color:#1f1a17;font-size:15px;margin:0;">' +
+      escapeHtml(notes).replace(/\n/g, "<br>") +
+      "</p>" +
+      "</div>"
+    : "";
+
+  var html = wrapBorrowerEmailHtml(
+    "Nouvelle demande d'emprunt",
+    teamLine + borrowerLine + periodLine + itemsHtml + notesHtml,
+    "Voir la demande",
+    link,
+  );
+  return { subject: subject, html: html, link: link };
+}
+
+/**
+ * Construit le sujet, le HTML et le lien de l'email « Invitation
+ * d'emprunteur » envoye au compte invite ou reactive comme Emprunteur
+ * d'equipe. Le lien mene a l'Espace emprunteur de l'equipe.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.teamId
+ * @param {boolean} [options.reactivated] true pour une reactivation
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string, link: string }}
+ */
+function buildBorrowerInvitationEmail(options) {
+  var opts = options || {};
+  var baseUrl = requireTemplateBaseUrl(
+    opts.baseUrl,
+    "buildBorrowerInvitationEmail",
+  );
+  var teamName = subjectLabel(opts.teamName);
+  var teamId = String(opts.teamId || "");
+  var reactivated = opts.reactivated === true;
+  var link = baseUrl + "/emprunter/" + encodeURIComponent(teamId);
+
+  var heading = reactivated
+    ? "Accès emprunteur réactivé"
+    : "Invitation emprunteur";
+  var subject =
+    (reactivated ? "Accès emprunteur réactivé" : "Invitation emprunteur") +
+    (teamName ? " — " + teamName : "");
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+  var bodyText = reactivated
+    ? "Votre accès comme Emprunteur d&#39;équipe" +
+      (teamName ? " de " + escapeHtml(teamName) : "") +
+      " a été réactivé. Vous pouvez de nouveau consulter la disponibilité du matériel et déposer des demandes d&#39;emprunt."
+    : "Un responsable vous a ajouté comme Emprunteur d&#39;équipe" +
+      (teamName ? " de " + escapeHtml(teamName) : "") +
+      ". Depuis l&#39;Espace emprunteur, vous pouvez consulter la disponibilité du matériel et déposer des demandes d&#39;emprunt.";
+  var body =
+    '<p style="color:#555;font-size:15px;margin:16px 0;">' + bodyText + "</p>";
+  var html = wrapBorrowerEmailHtml(
+    heading,
+    teamLine + body,
+    "Ouvrir l'Espace emprunteur",
+    link,
+  );
+  return { subject: subject, html: html, link: link };
+}
+
+/**
+ * Construit le sujet, le HTML et le lien de l'email « Révocation d'accès
+ * emprunteur » envoye a l'emprunteur revoque. Le lien mene a l'Espace
+ * emprunteur, qui affiche « Accès retiré » et ses emprunts en cours.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.teamId
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string, link: string }}
+ */
+function buildBorrowerRevocationEmail(options) {
+  var opts = options || {};
+  var baseUrl = requireTemplateBaseUrl(
+    opts.baseUrl,
+    "buildBorrowerRevocationEmail",
+  );
+  var teamName = subjectLabel(opts.teamName);
+  var teamId = String(opts.teamId || "");
+  var link = baseUrl + "/emprunter/" + encodeURIComponent(teamId);
+
+  var subject = "Accès emprunteur retiré" + (teamName ? " — " + teamName : "");
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+  var body =
+    '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+    "Votre accès comme Emprunteur d&#39;équipe" +
+    (teamName ? " de " + escapeHtml(teamName) : "") +
+    " a été retiré. Vous pouvez encore clore vos emprunts en cours depuis l&#39;Espace emprunteur." +
+    "</p>";
+  var html = wrapBorrowerEmailHtml(
+    "Accès emprunteur retiré",
+    teamLine + body,
+    "Ouvrir l'Espace emprunteur",
+    link,
+  );
+  return { subject: subject, html: html, link: link };
+}
+
 // CommonJS export
 module.exports = {
   getBaseUrl: getBaseUrl,
@@ -425,5 +735,9 @@ module.exports = {
   buildContactRequestEmail: buildContactRequestEmail,
   formatContactEventDate: formatContactEventDate,
   buildContactReplyEmail: buildContactReplyEmail,
+  buildNewBorrowerEmail: buildNewBorrowerEmail,
+  buildBorrowerLoanRequestEmail: buildBorrowerLoanRequestEmail,
+  buildBorrowerInvitationEmail: buildBorrowerInvitationEmail,
+  buildBorrowerRevocationEmail: buildBorrowerRevocationEmail,
   escapeHtml: escapeHtml,
 };

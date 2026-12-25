@@ -30,6 +30,22 @@ export function formatDay(value: string): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
 
+export function lineDates(line: BorrowerLine): string {
+  const parts = [`Depuis le ${formatDay(line.created)}`];
+  if (line.status === "revoked" && line.revokedAt) {
+    parts.push(`révoqué le ${formatDay(line.revokedAt)}`);
+  }
+  return parts.join(" — ");
+}
+
+export function outcomeBadgeClass(outcome: BorrowerInviteOutcome): string {
+  return outcome === "invited" || outcome === "reactivated"
+    ? "badge-success"
+    : outcome === "not_found"
+      ? "badge-error"
+      : "badge-ghost";
+}
+
 export function sourceLabel(line: BorrowerLine): string {
   return line.source === "invitation"
     ? "Invitation d'un responsable"

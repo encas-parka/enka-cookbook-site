@@ -33,14 +33,14 @@
     MAX_INVITE_EMAILS,
     normalizeBorrowerInviteEmails,
     resolveBorrowerSettingsError,
-    type BorrowerInviteOutcome,
     type BorrowerInviteResult,
     type BorrowerLine,
   } from "$lib/services/pb-borrowers-owner";
   import { BORROWER_RETURN_SETTING_NAME } from "$lib/utils/borrower-accept-reminder";
   import {
-    formatDay,
+    lineDates,
     lineName,
+    outcomeBadgeClass,
     outcomeLabel,
     sourceLabel,
   } from "$lib/utils/borrower-presentation";
@@ -191,22 +191,6 @@
     } finally {
       revoking = false;
     }
-  }
-
-  function lineDates(line: BorrowerLine): string {
-    const parts = [`Depuis le ${formatDay(line.created)}`];
-    if (line.status === "revoked" && line.revokedAt) {
-      parts.push(`révoqué le ${formatDay(line.revokedAt)}`);
-    }
-    return parts.join(" — ");
-  }
-
-  function outcomeBadgeClass(outcome: BorrowerInviteOutcome): string {
-    return outcome === "invited" || outcome === "reactivated"
-      ? "badge-success"
-      : outcome === "not_found"
-        ? "badge-error"
-        : "badge-ghost";
   }
 </script>
 

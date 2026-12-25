@@ -6,9 +6,11 @@
 import { describe, it, expect } from "vitest";
 import {
   formatDay,
+  lineDates,
   loanItemsLabel,
   loanPhaseLabel,
   lineName,
+  outcomeBadgeClass,
   outcomeLabel,
   sourceLabel,
 } from "../borrower-presentation";
@@ -106,6 +108,33 @@ describe("borrower-presentation — lignes et sources", () => {
     expect(outcomeLabel("already_borrower")).toBe("Déjà emprunteur");
     expect(outcomeLabel("reactivated")).toBe("Réactivé");
     expect(outcomeLabel("invited")).toBe("Invité");
+  });
+
+  it("lineDates : ligne active sans date de révocation, ligne révoquée avec revokedAt", () => {
+    expect(
+      lineDates(
+        line({
+          created: "2026-12-24 09:00:00.000Z",
+        }),
+      ),
+    ).toBe("Depuis le 24/12/2026");
+    expect(
+      lineDates(
+        line({
+          status: "revoked",
+          created: "2026-12-24 09:00:00.000Z",
+          revokedAt: "2026-12-25 08:00:00.000Z",
+        }),
+      ),
+    ).toBe("Depuis le 24/12/2026 — révoqué le 25/12/2026");
+  });
+
+  it("outcomeBadgeClass : succès, introuvable, autre issue", () => {
+    expect(outcomeBadgeClass("invited")).toBe("badge-success");
+    expect(outcomeBadgeClass("reactivated")).toBe("badge-success");
+    expect(outcomeBadgeClass("not_found")).toBe("badge-error");
+    expect(outcomeBadgeClass("already_member")).toBe("badge-ghost");
+    expect(outcomeBadgeClass("already_borrower")).toBe("badge-ghost");
   });
 });
 

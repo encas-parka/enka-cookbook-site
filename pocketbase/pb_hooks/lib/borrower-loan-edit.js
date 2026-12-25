@@ -29,7 +29,13 @@
  *   - `decideBorrowerLoanCancel` : idempotence `entryId` + statut `canceled`,
  *     prêt terminal sans `entryId` refusé « Prêt déjà clos. », passage
  *     `canceled` avec tampon de clôture (`decideLoanClosure`), entrée
- *     `amended` fusionnée ; aucune projection d'événement.
+ *     `amended` fusionnée ; aucune projection d'événement ;
+ *   - `validateReturnPayload` / `decideBorrowerLoanReturn` : déclaration de
+ *     retour (`lostQuantity`/`brokenQuantity` par item du prêt, note ≤ 500),
+ *     réglage `allowBorrowerReturn` requis, prêt `accepted` seulement,
+ *     idempotence `entryId` + statut `completed`, plan de stock relatif
+ *     (refus perte > stock frais, `quantity -= lost`, `repairQuantity +=
+ *     broken`) et clôture `completed` tamponnée avec journal `amended`.
  *
  * Fonctions pures : faits frais et helpers de la lib de traçabilité injectés
  * par le handler (ou les tests). Style local `var`/function conservé par
@@ -87,6 +93,18 @@ var MESSAGES = {
   invalidNotes: "Note invalide.",
   askedCapReached:
     "Limite de 5 demandes d'emprunt en attente atteinte pour cette équipe.",
+  returnDisabled: "Réglage de retour emprunteur désactivé pour cette équipe.",
+  notReturnable: "Ce prêt ne peut pas être retourné.",
+  invalidReturnDeclaration: "Déclaration de retour invalide.",
+  duplicateReturnItem: "Matériel en double dans la déclaration de retour.",
+  unknownReturnItem: "Matériel inconnu dans ce prêt.",
+  missingReturnItem: "Tous les matériels du prêt doivent être déclarés.",
+  invalidReturnQuantity: "Quantité déclarée invalide pour {{name}}.",
+  returnQuantityExceeds:
+    "Quantité déclarée supérieure à la quantité prêtée pour {{name}}.",
+  invalidReturnNotes: "Note de retour invalide.",
+  returnNotesTooLong: "Note de retour trop longue (500 caractères maximum).",
+  stockExceeded: "Déclaration supérieure au stock pour {{name}}.",
 };
 
 function hasOwn(value, key) {
@@ -367,6 +385,63 @@ function validateCancelPayload(body) {
     return { ok: false, message: MESSAGES.entryIdRequired };
   }
   return { ok: true, loanId: loanId, entryId: entryId };
+}
+
+/**
+ * Valide l'enveloppe de `borrower-loan-return` : `loanId` et `entryId`
+ * requis, `return` un tableau, `returnNotes` optionnel ≤ 500 points de code.
+ *
+ * @param {*} body
+ * @returns {{ok: true, loanId: string, entryId: string,
+ *   returnItems: Array<*>, returnNotes: string}
+ *   | {ok: false, message: string}}
+ */
+function validateReturnPayload(body) {
+  var input = body && typeof body === "object" ? body : {};
+  var loanId = typeof input.loanId === "string" ? input.loanId.trim() : "";
+  if (!loanId) return { ok: false, message: MESSAGES.loanIdRequired };
+  var entryId = typeof input.entryId === "string" ? input.entryId.trim() : "";
+  if (!isValidEntryId(entryId)) {
+    return { ok: false, message: MESSAGES.entryIdRequired };
+  }
+
+  var returnNotes = "";
+  if (hasOwn(input, "returnNotes") && input.returnNotes !== undefined) {
+    if (typeof input.returnNotes !== "string") {
+      return { ok: false, message: MESSAGES.invalidReturnNotes };
+    }
+    if (codePointLength(input.returnNotes) > NOTES_MAX_LENGTH) {
+      return { ok: false, message: MESSAGES.returnNotesTooLong };
+    }
+    returnNotes = input.returnNotes;
+  }
+
+  if (!hasOwn(input, "return") || !Array.isArray(input.return)) {
+    return { ok: false, message: MESSAGES.invalidReturnDeclaration };
+  }
+
+  return {
+    ok: true,
+    loanId: loanId,
+    entryId: entryId,
+    returnItems: input.return,
+    returnNotes: returnNotes,
+  };
+}
+
+/**
+ * Retour autorisé pour ce prêt et ce statut de ligne emprunteur : actif ou
+ * révoqué, prêt `accepted` non retourné, réglage `allowBorrowerReturn` actif.
+ *
+ * @param {object} loan
+ * @param {string} borrowerStatus `"active"` | `"revoked"` | autre
+ * @param {*} allowBorrowerReturn
+ * @returns {boolean}
+ */
+function canReturnLoan(loan, borrowerStatus, allowBorrowerReturn) {
+  if (borrowerStatus !== "active" && borrowerStatus !== "revoked") return false;
+  if (!loan || loan.status !== "accepted" || isClosedLoan(loan)) return false;
+  return allowBorrowerReturn === true;
 }
 
 function validateItems(submittedItems, catalogueRaw) {
@@ -658,6 +733,242 @@ function decideBorrowerLoanCancel(facts) {
   return { action: "cancel", fields: fields };
 }
 
+function finiteNumber(value) {
+  return typeof value === "number" && isFinite(value) ? value : 0;
+}
+
+function isNonNegativeInteger(value) {
+  return isInteger(value) && value >= 0;
+}
+
+/**
+ * Décision de déclaration de retour d'un prêt par son Emprunteur d'équipe
+ * (actif ou révoqué, réglage `allowBorrowerReturn` requis).
+ *
+ * @param {object} facts faits frais collectés par le handler
+ * @param {object} facts.loan prêt relu frais
+ * @param {string} facts.borrowerStatus statut de la ligne `team_borrowers`
+ * @param {boolean} facts.allowBorrowerReturn réglage de l'équipe du prêt
+ * @param {object} facts.actor `{id, name}` du compte de session
+ * @param {string} facts.entryId clé d'idempotence du geste
+ * @param {Array<*>} facts.returnItems déclarations `{materielId,
+ *   lostQuantity?, brokenQuantity?}`
+ * @param {string} [facts.returnNotes]
+ * @param {Array<{id: string, name?: string, quantity?: number,
+ *   repairQuantity?: number}>} [facts.stocks] stocks frais des matériels
+ * @param {string} facts.nowIso horodatage serveur
+ * @param {Function} [facts.mergeModifications] fusion du journal
+ * @param {Function} [facts.decideLoanClosure] tampon de clôture
+ * @returns {{action: "noop"}
+ *   | {action: "return", fields: Object,
+ *      stockUpdates: Array<{id: string, quantity: number,
+ *        repairQuantity: number}>}
+ *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
+ */
+function decideBorrowerLoanReturn(facts) {
+  var input = facts || {};
+  var actor = input.actor || {};
+  var loan = input.loan || {};
+
+  if (input.borrowerStatus !== "active" && input.borrowerStatus !== "revoked") {
+    return refuse("forbidden", FORBIDDEN_MESSAGE);
+  }
+  if (loan.borrowerUser !== actor.id) {
+    return refuse("forbidden", FORBIDDEN_MESSAGE);
+  }
+  if (input.allowBorrowerReturn !== true) {
+    return refuse("forbidden", MESSAGES.returnDisabled);
+  }
+
+  var entryId = typeof input.entryId === "string" ? input.entryId.trim() : "";
+  if (!isValidEntryId(entryId)) {
+    return refuse("bad_request", MESSAGES.entryIdRequired);
+  }
+
+  if (hasEntryId(loan, entryId)) {
+    if (loan.status === "completed") return { action: "noop" };
+    return refuse("bad_request", MESSAGES.entryAlreadyUsed);
+  }
+
+  if (isTerminalStatus(loan.status) || isClosedLoan(loan)) {
+    return refuse("bad_request", MESSAGES.alreadyClosed);
+  }
+  if (loan.status !== "accepted") {
+    return refuse("bad_request", MESSAGES.notReturnable);
+  }
+
+  var returnNotes = "";
+  if (
+    hasOwn(input, "returnNotes") &&
+    input.returnNotes !== undefined &&
+    input.returnNotes !== null
+  ) {
+    if (typeof input.returnNotes !== "string") {
+      return refuse("bad_request", MESSAGES.invalidReturnNotes);
+    }
+    if (codePointLength(input.returnNotes) > NOTES_MAX_LENGTH) {
+      return refuse("bad_request", MESSAGES.returnNotesTooLong);
+    }
+    returnNotes = input.returnNotes;
+  }
+
+  var loanItems = readEntries(loan.materiels);
+  var itemById = {};
+  var itemOrder = [];
+  for (var i = 0; i < loanItems.length; i++) {
+    var li = loanItems[i];
+    if (!li || typeof li !== "object") continue;
+    var lid = typeof li.materielId === "string" ? li.materielId : "";
+    if (!lid || hasOwn(itemById, lid)) continue;
+    itemById[lid] = li;
+    itemOrder.push(lid);
+  }
+
+  if (!Array.isArray(input.returnItems)) {
+    return refuse("bad_request", MESSAGES.invalidReturnDeclaration);
+  }
+
+  var declared = {};
+  for (var s = 0; s < input.returnItems.length; s++) {
+    var sub = input.returnItems[s];
+    if (!sub || typeof sub !== "object" || Array.isArray(sub)) {
+      return refuse("bad_request", MESSAGES.invalidReturnDeclaration);
+    }
+    var sid = typeof sub.materielId === "string" ? sub.materielId.trim() : "";
+    if (!sid) return refuse("bad_request", MESSAGES.invalidReturnDeclaration);
+    if (hasOwn(declared, sid)) {
+      return refuse("bad_request", MESSAGES.duplicateReturnItem);
+    }
+    if (!hasOwn(itemById, sid)) {
+      return refuse("bad_request", MESSAGES.unknownReturnItem);
+    }
+    var loanItem = itemById[sid];
+    var loanQuantity = isNonNegativeInteger(loanItem.quantity)
+      ? loanItem.quantity
+      : 0;
+    var name =
+      typeof loanItem.materielName === "string" && loanItem.materielName
+        ? loanItem.materielName
+        : sid;
+    var lost = 0;
+    if (hasOwn(sub, "lostQuantity") && sub.lostQuantity !== undefined) {
+      if (!isNonNegativeInteger(sub.lostQuantity)) {
+        return refuse(
+          "bad_request",
+          messageFor(MESSAGES.invalidReturnQuantity, name),
+        );
+      }
+      lost = sub.lostQuantity;
+    }
+    var broken = 0;
+    if (hasOwn(sub, "brokenQuantity") && sub.brokenQuantity !== undefined) {
+      if (!isNonNegativeInteger(sub.brokenQuantity)) {
+        return refuse(
+          "bad_request",
+          messageFor(MESSAGES.invalidReturnQuantity, name),
+        );
+      }
+      broken = sub.brokenQuantity;
+    }
+    if (lost + broken > loanQuantity) {
+      return refuse(
+        "bad_request",
+        messageFor(MESSAGES.returnQuantityExceeds, name),
+      );
+    }
+    declared[sid] = { lostQuantity: lost, brokenQuantity: broken };
+  }
+
+  for (var m = 0; m < itemOrder.length; m++) {
+    if (!hasOwn(declared, itemOrder[m])) {
+      return refuse("bad_request", MESSAGES.missingReturnItem);
+    }
+  }
+
+  var stocks = Array.isArray(input.stocks) ? input.stocks : [];
+  var stockById = {};
+  for (var st = 0; st < stocks.length; st++) {
+    var stock = stocks[st];
+    if (!stock || typeof stock.id !== "string" || !stock.id) continue;
+    stockById[stock.id] = {
+      name: typeof stock.name === "string" ? stock.name : "",
+      quantity: finiteNumber(stock.quantity),
+      repairQuantity: finiteNumber(stock.repairQuantity),
+    };
+  }
+
+  var stockUpdates = [];
+  var outItems = [];
+  for (var k = 0; k < itemOrder.length; k++) {
+    var mid = itemOrder[k];
+    var loanItemFact = itemById[mid];
+    var declaration = declared[mid];
+    var itemName =
+      typeof loanItemFact.materielName === "string"
+        ? loanItemFact.materielName
+        : "";
+    if (declaration.lostQuantity > 0 || declaration.brokenQuantity > 0) {
+      var fresh = hasOwn(stockById, mid) ? stockById[mid] : null;
+      var freshQuantity = fresh ? fresh.quantity : 0;
+      var freshRepair = fresh ? fresh.repairQuantity : 0;
+      var displayName = fresh && fresh.name ? fresh.name : itemName || mid;
+      if (declaration.lostQuantity > freshQuantity) {
+        return refuse(
+          "bad_request",
+          messageFor(MESSAGES.stockExceeded, displayName),
+        );
+      }
+      if (fresh) {
+        stockUpdates.push({
+          id: mid,
+          quantity: freshQuantity - declaration.lostQuantity,
+          repairQuantity: freshRepair + declaration.brokenQuantity,
+        });
+      }
+    }
+    outItems.push({
+      materielId: mid,
+      materielName: itemName,
+      quantity: finiteNumber(loanItemFact.quantity),
+      lostQuantity: declaration.lostQuantity,
+      brokenQuantity: declaration.brokenQuantity,
+    });
+  }
+
+  var closure =
+    typeof input.decideLoanClosure === "function"
+      ? input.decideLoanClosure({
+          storedStatus: loan.status,
+          requestedStatus: "completed",
+        })
+      : "stamp";
+
+  var fields = {
+    status: "completed",
+    returnedAt: input.nowIso || "",
+    returnNotes: returnNotes,
+    materiels: JSON.stringify(outItems),
+    modifications: JSON.stringify(appendAmendedEntry(input, entryId)),
+  };
+  if (closure === "stamp") {
+    fields.completedAt = input.nowIso || "";
+    fields.completedById = typeof actor.id === "string" ? actor.id : "";
+    fields.completedByName = typeof actor.name === "string" ? actor.name : "";
+  } else if (closure === "keep") {
+    fields.completedAt =
+      typeof loan.completedAt === "string" ? loan.completedAt : "";
+    fields.completedById =
+      typeof loan.completedById === "string" ? loan.completedById : "";
+    fields.completedByName =
+      typeof loan.completedByName === "string" ? loan.completedByName : "";
+  } else {
+    fields.completedAt = "";
+    fields.completedById = "";
+    fields.completedByName = "";
+  }
+  return { action: "return", fields: fields, stockUpdates: stockUpdates };
+}
+
 // CommonJS export
 module.exports = {
   FORBIDDEN_MESSAGE: FORBIDDEN_MESSAGE,
@@ -676,6 +987,9 @@ module.exports = {
   canCancelLoan: canCancelLoan,
   validateUpdatePayload: validateUpdatePayload,
   validateCancelPayload: validateCancelPayload,
+  validateReturnPayload: validateReturnPayload,
+  canReturnLoan: canReturnLoan,
   decideBorrowerLoanUpdate: decideBorrowerLoanUpdate,
   decideBorrowerLoanCancel: decideBorrowerLoanCancel,
+  decideBorrowerLoanReturn: decideBorrowerLoanReturn,
 };

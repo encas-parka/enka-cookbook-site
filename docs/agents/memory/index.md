@@ -22,7 +22,8 @@ adjacents ci-dessous (créer `architecture.md`, `pitfalls.md` ou
 - `docs/adr/` — arbitrages ; en particulier 0014 (suppression de compte),
   0016 (garde d'écriture au geste), 0027 (pages publiques hors sync), 0029
   (emprunteurs d'équipe hors sync), 0030 (duplication emprunteur : primitives
-  extraites, parité ciblée, double-runtime réaffirmé).
+  extraites, parité ciblée, double-runtime réaffirmé), 0032 (primitive de
+  cache mémoire par clé et identité).
 - `docs/pocketbase_collections.md` — schéma des collections, règles API, hooks
   et routes serveur ; source opérante du backend.
 - `docs/pocketbase-flux-metier.md` — flux métier (stock, emprunts, parts,

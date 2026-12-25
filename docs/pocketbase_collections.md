@@ -600,8 +600,11 @@ données explicite, `subject`, `replyToken` caché backfillé sur l'existant, in
 unique ; arbitrage [ADR 0031](adr/0031-conversation-contact-lien-jeton.md)).
 **Hors moteur de sync** (ADR 0027) : service direct
 `svelte-app/src/lib/services/pb-contact-requests.ts` + store mémoire TTL 60 s
-(`ContactRequestsStore.svelte.ts`, vidé au changement d'identité) ; aucun email
-de visiteur dans Dexie ; aucune tombstone (suppression réelle). La suppression
+(`ContactRequestsStore.svelte.ts`, primitive `utils/keyed-cache.svelte.ts` —
+ADR 0032, vidé au changement d'identité) ; aucun email de visiteur dans Dexie ;
+aucune tombstone (suppression réelle). Le store porte une **déclaration SSE de
+session** sur `team_contact_requests/*` (signal de refetch — `load(force)` si
+l'équipe est en cache —, pas de réplication ; ADR 0027 amendé). La suppression
 d'une équipe purge ses demandes (`cascade-delete-teams.pb.js`).
 
 | Champ           | Type          | Rôle / contrainte                                                                                     |

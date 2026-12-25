@@ -108,3 +108,25 @@ inchangée : collection hors moteur de sync, aucune règle API modifiée. Ces
 quatre champs sont écrits par la route publique et ne figurent pas dans la
 clause `:changed` de l'`updateRule` — contrairement aux champs du visiteur
 antérieurs, un update API par un membre peut les modifier.
+
+## Amendement 25-12-2026 — SSE « signal de refetch » sur les demandes de contact
+
+La condition de réouverture n°1 est honorée pour les demandes de contact : un
+signal SSE est ajouté, sans réplication ni table locale.
+
+- Une **déclaration de session** au superviseur unique (ADR 0011) sur le topic
+  `team_contact_requests/*`, armée depuis `ContactRequestsStore.load` (chemin
+  de données du store, pas un participant du registre), écoutant `create` **et**
+  `update` (le visiteur et l'équipe ajoutent des messages au fil `messages`,
+  ADR 0031).
+- Le handler ne traite pas le payload : il lit l'équipe du record et appelle
+  `contactRequestsStore.load(teamId, { force: true })`, uniquement si l'équipe
+  a déjà une entrée en cache (`isLoaded`). Une équipe jamais consultée reste au
+  TTL de son premier `load`. La déclaration est retirée à la fermeture de
+  session par `resetSessionRealtime`.
+- La minimisation de l'ADR est préservée : aucun message visiteur en Dexie,
+  aucune tombstone, aucun participant au registre.
+- Alternatives rejetées : la réplication via le moteur de sync (Dexie +
+  tombstones, réouvre la minimisation) et le polling.
+
+Le reste de la décision — hors sync, pas de lecture hors ligne — est inchangé.

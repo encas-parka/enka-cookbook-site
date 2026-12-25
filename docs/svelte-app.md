@@ -29,7 +29,7 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - Détail des flux : `src/lib/db-sync/README.md`. Séquence de démarrage d'une session (boot authentifié, boot visiteur, login), déclencheurs et seuils de resync, contrat de statut : [flux-session.md](flux-session.md).
 - Canaux d'erreur (ADR 0009) : transport → StatusBar + bannière de fraîcheur (`SyncFreshnessBanner`, alimentée par le verdict de passe de l'orchestrateur et par les issues de lecture de `runFetch`) ; action → toast/inline ; page non rendable → `#error` scopé ; boot fatal → écran `ERROR` avec `describeBootError` (message de démarrage, sans mention du cache). `describeSyncError` (`utils/sync-error-messages.ts`) traduit les échecs de sync ; la garde d'écriture hors ligne est unique (`utils/write-guard.svelte.ts`). Un échec réseau de session n'est jamais une erreur d'authentification : l'issue se lit sur le verdict d'hydratation (`globalState.hydration`).
 - État vide vs non chargé : les stores de session exposent `syncFailed` (`null` avant la première passe, `false` après une passe réussie, `true` après un échec) et `retry()`. Une page ou une carte n'affirme « Aucun … » qu'après `false` ; sinon elle montre le chargement ou `RetryNotice`. Le cache Dexie n'est pas masqué par `isInitialized`.
-- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`), l'historique des recettes (`pb-recipe-revisions`) et les emprunteurs d'équipe (`pb-borrowers-owner`, `pb-borrowers-space`, `TeamBorrowersStore` — voir § Espace emprunteur d'équipe) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement. **Emprunteurs d'équipe** (ADR 0029) : `services/pb-borrowers-owner.ts` et `services/pb-borrowers-space.ts`, store mémoire `TeamBorrowersStore` (réglages et liste `team_borrowers` par équipe, TTL 60 s), même modèle hors sync, aucune table Dexie ni tombstone ; l'identité est injectée dans le store (`setIdentity`/`clearIdentity`). **Lectures concurrentes hors sync** : le SDK 0.29 auto-annule deux requêtes concurrentes de même méthode et même chemin (la query n'entre pas dans la clé : `requestKey` par défaut = `METHODE + chemin`) — toute lecture susceptible de courir (une par équipe) passe `requestKey: null` (patron `services/pb-locks.ts`), et ces stores portent erreur et chargement **par entité** (l'échec d'une équipe ne s'affiche pas sur les autres, et la relance d'une carte n'efface que sa propre erreur).
+- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`), l'historique des recettes (`pb-recipe-revisions`) et les emprunteurs d'équipe (`pb-borrowers-owner`, `pb-borrowers-space`, `TeamBorrowersStore` — voir § Espace emprunteur d'équipe) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, caches mémoire portés par la primitive `utils/keyed-cache.svelte.ts::createKeyedCache` (ADR 0032 : TTL 60 s, `readError` par clé, garde d'identité), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement ; **demandes de contact** : déclaration SSE de session sur `team_contact_requests/*` (signal de refetch — `load(force)` si l'équipe est en cache — ADR 0027 amendé). **Emprunteurs d'équipe** (ADR 0029) : `services/pb-borrowers-owner.ts` et `services/pb-borrowers-space.ts`, store mémoire `TeamBorrowersStore` (deux instances de `createKeyedCache` : réglages et liste `team_borrowers` par équipe, TTL 60 s), même modèle hors sync, aucune table Dexie ni tombstone ; l'identité est injectée dans le store (`setIdentity`/`clearIdentity`). **Lectures concurrentes hors sync** : le SDK 0.29 auto-annule deux requêtes concurrentes de même méthode et même chemin (la query n'entre pas dans la clé : `requestKey` par défaut = `METHODE + chemin`) — toute lecture susceptible de courir (une par équipe) passe `requestKey: null` (patron `services/pb-locks.ts`), et ces stores portent erreur et chargement **par entité** (l'échec d'une équipe ne s'affiche pas sur les autres, et la relance d'une carte n'efface que sa propre erreur).
 
 ### GlobalState : façade et modules
 
@@ -395,14 +395,18 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `EVENT_PUBLIC_LOCATION_MAX`, validation des dates publiques) entre la page
   et la modale ; le hook serveur `events-public-fields.pb.js` reste
   autoritaire.
-- **Stores hors sync** : `TeamPageStore.svelte.ts` et
-  `ContactRequestsStore.svelte.ts` — cache `SvelteMap` par `teamId` (TTL 60 s,
-  `readError`/`writeError` distincts, lecture traduite par `describeSyncError`,
-  mutation du cache sans refetch sauf relecture fraîche après réponse),
-  identité notifiée par les composants
+- **Stores hors sync** : `TeamPageStore.svelte.ts`, `ContactRequestsStore.svelte.ts`
+  et `TeamBorrowersStore.svelte.ts` — cache mémoire par clé porté par la
+  primitive `utils/keyed-cache.svelte.ts::createKeyedCache` (ADR 0032 : TTL
+  60 s, compteur en vol, `readError` par clé, garde d'identité au retour d'un
+  `await`, `setEntry` remplace et efface l'erreur de lecture, `invalidate`
+  retire l'entrée) ; chaque store garde son `writeError` unique et sa logique
+  métier ; identité notifiée par les composants
   (`setIdentity(userId)`/`clearIdentity`), jamais par lecture de
-  `globalState`/`pb.authStore` dans le store ; aucun `subscribe`, aucune
-  écriture Dexie, aucune table de registre.
+  `globalState`/`pb.authStore` dans un store ; aucune écriture Dexie, aucune
+  table de registre. Les demandes de contact portent en plus une déclaration
+  SSE de session (`team_contact_requests/*`, signal de refetch — ADR 0027
+  amendé).
 
 ## Espace emprunteur d'équipe (hors sync)
 
@@ -429,11 +433,11 @@ tombstone ni SSE :
 - **Service et store côté responsable** `services/pb-borrowers-owner.ts`
   (`getBorrowerSettings`, `ensureBorrowerSettings`, `updateBorrowerSettings`,
   `rotateBorrowerSettings`, `listBorrowers`, `inviteBorrowers`,
-  `revokeBorrower`) et `stores/TeamBorrowersStore.svelte.ts` (caches mémoire par
-  équipe `settings` et `borrowers`, TTL 60 s, vidés au changement d'identité
-  via `setIdentity`/`clearIdentity` notifiés par les composants, invalidés après
-  écriture — les réglages sont remplacés depuis la réponse serveur, la liste
-  relue en force après invitation/révocation).
+  `revokeBorrower`) et `stores/TeamBorrowersStore.svelte.ts` (deux caches
+  `createKeyedCache` par équipe — `settings` et `borrowers` —, TTL 60 s, vidés
+  au changement d'identité via `setIdentity`/`clearIdentity` notifiés par les
+  composants, mis à jour après écriture — les réglages sont remplacés depuis la
+  réponse serveur, la liste relue en force après invitation/révocation).
 - **Route `/emprunter/:teamId`** (publique, sans `authGuard` — connexion en
   place) : `routes/BorrowerSpacePage.svelte`. Le paramètre `?token=` déclenche
   l'adhésion au montage ; un visiteur non authentifié voit le jeton mémorisé
@@ -490,10 +494,12 @@ tombstone ni SSE :
   console).
 - **Lien emprunteur, QR et impression** :
   `components/teams/BorrowerLinkModal.svelte`, ouverte depuis l'onglet
-  Emprunteurs et depuis un
-  bouton `data-action="open-borrower-link"` de la navbar des pages matériel
+  Emprunteurs et depuis le bouton `components/teams/BorrowerLinkButton.svelte`
+  (`data-action="open-borrower-link"`) de la navbar des pages matériel
   (`MaterielPage.svelte`) et réservations (`LoansPage.svelte`), visible du
-  seul owner (`globalState.isTeamOwner`). À l'ouverture : `ensure`. Dialogue
+  seul owner (`globalState.isTeamOwner`). Le bouton est seul dans le chrome ;
+  la modale est rendue au niveau de la page ou du panneau, hors header/dock
+  (`docs/ui-conventions.md` § Chrome bas). À l'ouverture : `ensure`. Dialogue
   centré (`fullscreenOnMobile={false}`, `maxWidth="sm"`, en-tête
   `presentation="dialog"` — invariant 13 de `docs/ui-conventions.md`). Affiche
   l'URL complète `/emprunter/{teamId}?token={token}` et un QR SVG généré côté
@@ -519,7 +525,10 @@ tombstone ni SSE :
 - **Présentation** : l'Espace emprunteur et l'onglet Emprunteurs réemploient
   les libellés de phase existants (`getLoanPhaseLabel`), `ModalContainer`,
   `ConfirmModal`, les classes daisyUI et le mécanisme `print:*` (isolation de
-  la planche QR). Les aides, notes et lignes de prêt restent des textes inline
+  la planche QR). Les libellés et dates partagés vivent dans
+  `utils/borrower-presentation.ts` (`lineName`, `formatDay`, `sourceLabel`,
+  `outcomeLabel`, `lineDates`, `outcomeBadgeClass`, `loanPhaseLabel`,
+  `loanItemsLabel`). Les aides, notes et lignes de prêt restent des textes inline
   (`<p>`, `<li>`) plutôt que `HelpAction`/`InfoCollapse`/`LoanItemReadRow`, et
   l'impression utilise un bouton d'action de modale plutôt que le bouton
   circulaire `PrintButton` du header : choix de présentation sans effet de

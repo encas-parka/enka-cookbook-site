@@ -23,7 +23,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { toInputDate } from "$lib/utils/date-helpers";
+  import { isValidInputDay, toInputDate } from "$lib/utils/date-helpers";
   import { newPbId } from "$lib/utils/pb-id";
   import type { BorrowerLoanPolicy } from "$lib/utils/borrower-loan-policy";
 
@@ -137,20 +137,6 @@
     dirty = isDirty;
   });
 
-  function isValidDay(value: string): boolean {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return false;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const parsed = new Date(Date.UTC(year, month - 1, day));
-    return (
-      parsed.getUTCFullYear() === year &&
-      parsed.getUTCMonth() === month - 1 &&
-      parsed.getUTCDate() === day
-    );
-  }
-
   function setQuantity(
     materielId: string,
     raw: string,
@@ -208,17 +194,21 @@
 
     try {
       if (policy.canEditStartDate && startDate !== initialStart) {
-        if (!isValidDay(startDate)) throw new Error("Date de début invalide.");
+        if (!isValidInputDay(startDate))
+          throw new Error("Date de début invalide.");
         payload.startDate = startDate;
       }
       if (policy.canEditEndDate && endDate !== initialEnd) {
-        if (!isValidDay(endDate)) throw new Error("Date de fin invalide.");
+        if (!isValidInputDay(endDate)) throw new Error("Date de fin invalide.");
         payload.endDate = endDate;
       }
       if (payload.startDate !== undefined || payload.endDate !== undefined) {
         const effectiveStart = payload.startDate ?? initialStart;
         const effectiveEnd = payload.endDate ?? initialEnd;
-        if (!isValidDay(effectiveStart) || !isValidDay(effectiveEnd)) {
+        if (
+          !isValidInputDay(effectiveStart) ||
+          !isValidInputDay(effectiveEnd)
+        ) {
           throw new Error("Date de début ou de fin invalide.");
         }
         if (!(effectiveStart < effectiveEnd)) {

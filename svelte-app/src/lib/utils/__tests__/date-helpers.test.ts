@@ -5,6 +5,8 @@ import {
   formatDateDayMonthShort,
   formatDateRange,
   formatDateRelativeShort,
+  isValidInputDay,
+  normalizeInputDay,
   toInputDate,
   todayInputDate,
 } from "../date-helpers";
@@ -39,6 +41,46 @@ describe("extractDate", () => {
 
   it("extrait aussi la date des records PocketBase (espace)", () => {
     expect(extractDate("2026-05-08 00:00:00.000Z")).toBe("2026-05-08");
+  });
+});
+
+describe("isValidInputDay", () => {
+  it("valide un jour calendaire réel, bissextile compris", () => {
+    expect(isValidInputDay("2024-02-29")).toBe(true);
+    expect(isValidInputDay("2026-12-25")).toBe(true);
+  });
+
+  it("rejette un jour qui déborde du calendrier", () => {
+    expect(isValidInputDay("2026-02-29")).toBe(false);
+    expect(isValidInputDay("2026-13-01")).toBe(false);
+  });
+
+  it("rejette une forme incomplète ou vide", () => {
+    expect(isValidInputDay("2026-1-1")).toBe(false);
+    expect(isValidInputDay("")).toBe(false);
+    expect(isValidInputDay("pas-une-date")).toBe(false);
+  });
+
+  it("accepte un datetime ISO en préfixe", () => {
+    expect(isValidInputDay("2026-12-25T10:00")).toBe(true);
+    expect(isValidInputDay("2026-02-29T10:00")).toBe(false);
+  });
+});
+
+describe("normalizeInputDay", () => {
+  it("rend le jour canonique d'un préfixe valide", () => {
+    expect(normalizeInputDay("2026-12-25")).toBe("2026-12-25");
+    expect(normalizeInputDay("2026-12-25T10:00")).toBe("2026-12-25");
+    expect(normalizeInputDay("2026-12-25 08:00:00.000Z")).toBe("2026-12-25");
+  });
+
+  it("rend une chaîne vide pour une date invalide ou absente", () => {
+    expect(normalizeInputDay("2026-02-29")).toBe("");
+    expect(normalizeInputDay("2026-13-01")).toBe("");
+    expect(normalizeInputDay("2026-1-1")).toBe("");
+    expect(normalizeInputDay("")).toBe("");
+    expect(normalizeInputDay(null)).toBe("");
+    expect(normalizeInputDay(undefined)).toBe("");
   });
 });
 

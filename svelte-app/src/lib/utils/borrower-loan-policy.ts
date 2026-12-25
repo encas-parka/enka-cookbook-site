@@ -17,7 +17,7 @@
  * l'autorité.
  */
 import { isTerminalLoanStatus } from "$lib/utils/loan-lifecycle";
-import { todayInputDate } from "$lib/utils/date-helpers";
+import { normalizeInputDay, todayInputDate } from "$lib/utils/date-helpers";
 
 export interface BorrowerLoanPolicyInput {
   status?: string | null;
@@ -59,24 +59,6 @@ function fullPolicy(): BorrowerLoanPolicy {
   };
 }
 
-function validDay(value: string | null | undefined): string {
-  if (typeof value !== "string") return "";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return "";
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    return "";
-  }
-  return `${match[1]}-${match[2]}-${match[3]}`;
-}
-
 function isClosedLoan(loan: BorrowerLoanPolicyInput): boolean {
   if (isTerminalLoanStatus(loan.status ?? null)) return true;
   return typeof loan.returnedAt === "string" && loan.returnedAt !== "";
@@ -96,8 +78,8 @@ export function getBorrowerLoanEditPolicy(
   if (status === "asked") return fullPolicy();
   if (status !== "accepted") return emptyPolicy();
 
-  const start = validDay(loan.startDate);
-  const end = validDay(loan.endDate);
+  const start = normalizeInputDay(loan.startDate);
+  const end = normalizeInputDay(loan.endDate);
   if (!start) {
     const late = !!end && today > end;
     return late ? emptyPolicy() : fullPolicy();

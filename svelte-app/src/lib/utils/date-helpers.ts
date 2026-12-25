@@ -39,6 +39,42 @@ function parseInputDay(day: string): Date | null {
 }
 
 /**
+ * Validation calendaire d'un préfixe `YYYY-MM-DD` : aller-retour `Date.UTC`
+ * pour rejeter les jours qui débordent (ex. `2026-02-30`). Rend le jour
+ * canonique, ou `""` si le préfixe est absent ou invalide. Le suffixe est
+ * ignoré : un datetime ISO (`2026-12-25T10:00`) est accepté.
+ */
+function canonicalInputDay(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return "";
+  }
+  return `${match[1]}-${match[2]}-${match[3]}`;
+}
+
+/** Vrai si `value` commence par un jour calendaire `YYYY-MM-DD` valide. */
+export function isValidInputDay(value: string): boolean {
+  return canonicalInputDay(value) !== "";
+}
+
+/**
+ * Jour canonique `YYYY-MM-DD` si `value` commence par une date valide, `""`
+ * sinon. Préfixe accepté, suffixe ignoré.
+ */
+export function normalizeInputDay(value: string | null | undefined): string {
+  return typeof value === "string" ? canonicalInputDay(value) : "";
+}
+
+/**
  * Date locale du jour au format `YYYY-MM-DD`.
  *
  * `toISOString()` bascule en UTC et décale la journée près de minuit :

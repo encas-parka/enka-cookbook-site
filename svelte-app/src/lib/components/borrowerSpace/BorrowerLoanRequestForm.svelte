@@ -24,6 +24,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import { responseMessageOf } from "$lib/utils/sync-error-messages";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { isValidInputDay } from "$lib/utils/date-helpers";
 
   interface Props {
     teamId: string;
@@ -53,22 +54,10 @@
   let errorMsg = $state("");
   let submitting = $state(false);
 
-  function isValidDay(value: string): boolean {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return false;
-    const year = Number(match[1]);
-    const month = Number(match[2]);
-    const day = Number(match[3]);
-    const parsed = new Date(Date.UTC(year, month - 1, day));
-    return (
-      parsed.getUTCFullYear() === year &&
-      parsed.getUTCMonth() === month - 1 &&
-      parsed.getUTCDate() === day
-    );
-  }
-
   const periodValid = $derived(
-    isValidDay(startDate) && isValidDay(endDate) && startDate < endDate,
+    isValidInputDay(startDate) &&
+      isValidInputDay(endDate) &&
+      startDate < endDate,
   );
 
   /** Disponibilité affichable : seulement pour une période valide. */

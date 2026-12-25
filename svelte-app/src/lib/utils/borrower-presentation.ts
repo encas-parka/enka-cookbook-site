@@ -38,12 +38,23 @@ export function lineDates(line: BorrowerLine): string {
   return parts.join(" — ");
 }
 
+/**
+ * Présentation unique de chaque issue d'invitation : libellé affiché et
+ * classe de badge. La table est exhaustive sur `BorrowerInviteOutcome`.
+ */
+const OUTCOME_PRESENTATION: Record<
+  BorrowerInviteOutcome,
+  { label: string; badgeClass: string }
+> = {
+  not_found: { label: "Compte introuvable", badgeClass: "badge-error" },
+  already_member: { label: "Déjà membre", badgeClass: "badge-ghost" },
+  already_borrower: { label: "Déjà emprunteur", badgeClass: "badge-ghost" },
+  reactivated: { label: "Réactivé", badgeClass: "badge-success" },
+  invited: { label: "Invité", badgeClass: "badge-success" },
+};
+
 export function outcomeBadgeClass(outcome: BorrowerInviteOutcome): string {
-  return outcome === "invited" || outcome === "reactivated"
-    ? "badge-success"
-    : outcome === "not_found"
-      ? "badge-error"
-      : "badge-ghost";
+  return OUTCOME_PRESENTATION[outcome].badgeClass;
 }
 
 export function sourceLabel(line: BorrowerLine): string {
@@ -53,18 +64,7 @@ export function sourceLabel(line: BorrowerLine): string {
 }
 
 export function outcomeLabel(outcome: BorrowerInviteOutcome): string {
-  switch (outcome) {
-    case "not_found":
-      return "Compte introuvable";
-    case "already_member":
-      return "Déjà membre";
-    case "already_borrower":
-      return "Déjà emprunteur";
-    case "reactivated":
-      return "Réactivé";
-    case "invited":
-      return "Invité";
-  }
+  return OUTCOME_PRESENTATION[outcome].label;
 }
 
 export function loanPhaseLabel(

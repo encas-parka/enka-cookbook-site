@@ -13,7 +13,7 @@
    *    retour par destinataire (introuvable, déjà membre, déjà emprunteur,
    *    réactivé, invité) ;
    *  - réglages : bascule du lien, ouverture de la modale du Lien emprunteur
-   *    (`BorrowerLinkButton` : URL, QR, impression, régénération) et bascule
+   *    (`BorrowerLinkModal` : URL, QR, impression, régénération) et bascule
    *    « Autoriser les emprunteurs à déclarer un retour » expliquée ;
    *  - liste et réglages rafraîchis après chaque écriture (le store remplace
    *    les réglages depuis la réponse serveur et relit la liste après
@@ -48,6 +48,7 @@
   import { reportActionError } from "$lib/utils/report-action-error";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import BorrowerLinkButton from "./BorrowerLinkButton.svelte";
+  import BorrowerLinkModal from "./BorrowerLinkModal.svelte";
 
   interface Props {
     team: EnrichedTeam;
@@ -60,6 +61,7 @@
   let actionBusy = $state(false);
   let revoking = $state(false);
   let revokeTarget = $state<BorrowerLine | null>(null);
+  let borrowerLinkOpen = $state(false);
 
   let inviteInput = $state("");
   let inviting = $state(false);
@@ -248,10 +250,9 @@
             </button>
           </div>
           <BorrowerLinkButton
-            teamId={team.id}
-            teamName={team.name}
             label="Lien emprunteur (QR, impression)"
             icon={UserPlus}
+            onopen={() => (borrowerLinkOpen = true)}
           />
         </div>
         <p class="text-xs opacity-70">
@@ -475,6 +476,13 @@
     {/if}
   </section>
 </div>
+
+<BorrowerLinkModal
+  teamId={team.id}
+  teamName={team.name}
+  isOpen={borrowerLinkOpen}
+  onClose={() => (borrowerLinkOpen = false)}
+/>
 
 <ConfirmModal
   isOpen={revokeTarget !== null}

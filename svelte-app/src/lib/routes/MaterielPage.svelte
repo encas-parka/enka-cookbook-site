@@ -15,6 +15,7 @@
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import BorrowerLinkButton from "$lib/components/teams/BorrowerLinkButton.svelte";
+  import BorrowerLinkModal from "$lib/components/teams/BorrowerLinkModal.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -34,6 +35,7 @@
   let materielModalOpen = $state(false);
   let materielModalEditId = $state<string | null>(null);
   let catalogModalOpen = $state(false);
+  let borrowerLinkOpen = $state(false);
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
 
@@ -214,10 +216,7 @@
 
 {#snippet navActions()}
   {#if isOwner && activeTeamId}
-    <BorrowerLinkButton
-      teamId={activeTeamId}
-      teamName={activeTeam?.name ?? ""}
-    />
+    <BorrowerLinkButton onopen={() => (borrowerLinkOpen = true)} />
   {/if}
   <button
     class="btn btn-primary btn-sm gap-2"
@@ -244,6 +243,12 @@
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
+  <BorrowerLinkModal
+    teamId={activeTeamId}
+    teamName={activeTeam?.name ?? ""}
+    isOpen={borrowerLinkOpen}
+    onClose={() => (borrowerLinkOpen = false)}
+  />
 {/if}
 
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />

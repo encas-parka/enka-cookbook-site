@@ -14,6 +14,7 @@
   import LoanFilters from "$lib/components/teamMatos/loan/LoanFilters.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
   import BorrowerLinkButton from "$lib/components/teams/BorrowerLinkButton.svelte";
+  import BorrowerLinkModal from "$lib/components/teams/BorrowerLinkModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
@@ -45,6 +46,7 @@
 
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
+  let borrowerLinkOpen = $state(false);
   let filters = $state<LoanFiltersState>(resetLoanFilters());
   let pendingAcceptId = $state<string | null>(null);
   let pendingCancelId = $state<string | null>(null);
@@ -241,10 +243,7 @@
 
 {#snippet navActions()}
   {#if isOwner && activeTeamId}
-    <BorrowerLinkButton
-      teamId={activeTeamId}
-      teamName={activeTeam?.name ?? ""}
-    />
+    <BorrowerLinkButton onopen={() => (borrowerLinkOpen = true)} />
   {/if}
   <button
     class="btn btn-primary btn-sm gap-2"
@@ -258,6 +257,12 @@
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
+  <BorrowerLinkModal
+    teamId={activeTeamId}
+    teamName={activeTeam?.name ?? ""}
+    isOpen={borrowerLinkOpen}
+    onClose={() => (borrowerLinkOpen = false)}
+  />
 {/if}
 
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />

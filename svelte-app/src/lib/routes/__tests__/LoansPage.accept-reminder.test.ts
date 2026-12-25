@@ -102,6 +102,7 @@ import {
   makeMaterielRecord,
 } from "$lib/stores/__tests__/harness/fixtures";
 import { addCalendarDays, todayInputDate } from "$lib/utils/date-helpers";
+import { buildBorrowerAcceptReminder } from "$lib/utils/borrower-accept-reminder";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import type { MaterielLoan } from "$lib/types/pb";
 import LoansPage from "../LoansPage.svelte";
@@ -172,13 +173,7 @@ describe("LoansPage — rappel d'acceptation d'un emprunt emprunteur", () => {
     const dialog = await openAcceptConfirm(loan);
 
     expect(dialog.textContent).toContain("Confirmer la réservation");
-    expect(dialog.textContent).toContain(
-      "Autoriser les emprunteurs à déclarer un retour",
-    );
-    expect(dialog.textContent).toContain(
-      "seul un membre de l'équipe peut enregistrer le retour",
-    );
-    expect(dialog.textContent).toContain("onglet « Emprunteurs »");
+    expect(dialog.textContent).toContain(buildBorrowerAcceptReminder());
   });
 
   it("prêt d'un membre : la confirmation n'affiche aucun rappel", async () => {
@@ -191,9 +186,6 @@ describe("LoansPage — rappel d'acceptation d'un emprunt emprunteur", () => {
     const dialog = await openAcceptConfirm(loan);
 
     expect(dialog.textContent).toContain("Confirmer la réservation");
-    expect(dialog.textContent).not.toContain(
-      "Autoriser les emprunteurs à déclarer un retour",
-    );
-    expect(dialog.textContent).not.toContain("onglet « Emprunteurs »");
+    expect(dialog.textContent).not.toContain(buildBorrowerAcceptReminder());
   });
 });

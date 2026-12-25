@@ -221,7 +221,7 @@
       data-action="open-borrower-link"
       onclick={() => (borrowerLinkOpen = true)}
     >
-      <QrCode class="h-4 w-4" />
+      <QrCode size={16} />
       <span>Lien emprunteur</span>
     </button>
   {/if}

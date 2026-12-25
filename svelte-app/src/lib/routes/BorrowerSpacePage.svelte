@@ -47,11 +47,10 @@
     describeActionError,
     describeSyncError,
   } from "$lib/utils/sync-error-messages";
+  import { reportReadError } from "$lib/utils/report-read-error";
   import { toInputDate } from "$lib/utils/date-helpers";
   import { getLoanPhase } from "$lib/utils/loan-lifecycle";
   import { getLoanPhaseLabel } from "$lib/utils/materiel.utils";
-
-  const SESSION_STORAGE_KEY = "pending_borrower_join_token";
 
   type Step =
     | "loading"
@@ -61,6 +60,8 @@
     | "space"
     | "redirect"
     | "error";
+
+  const SESSION_STORAGE_KEY = "pending_borrower_join_token";
 
   let step = $state<Step>("loading");
   let errorMsg = $state("");
@@ -179,7 +180,9 @@
     } catch (err) {
       if (seq !== spaceRequestSeq) return;
       catalogue = null;
-      console.error("[BorrowerSpacePage] chargement du catalogue", err);
+      reportReadError(err, {
+        context: "BorrowerSpacePage.handlePeriodChange",
+      });
     } finally {
       if (seq === spaceRequestSeq) catalogueLoading = false;
     }
@@ -200,7 +203,9 @@
         catalogue = response.catalogue ?? (hasPeriod ? [] : null);
       }
     } catch (err) {
-      console.error("[BorrowerSpacePage] rafraîchissement après demande", err);
+      reportReadError(err, {
+        context: "BorrowerSpacePage.handleRequestCreated",
+      });
     }
   }
 
@@ -372,7 +377,7 @@
           class="flex flex-col items-center gap-2 text-center"
           data-role="borrower-space-invalid"
         >
-          <TriangleAlert class="text-warning size-10" />
+          <TriangleAlert class="text-warning" size={40} />
           <h1 class="card-title">Lien invalide</h1>
           <p class="text-base-content/60 text-sm">
             Ce lien emprunteur n'est pas valide ou a été remplacé. Demandez un
@@ -384,7 +389,7 @@
           class="flex flex-col items-center gap-2 text-center"
           data-role="borrower-space-disabled"
         >
-          <TriangleAlert class="text-warning size-10" />
+          <TriangleAlert class="text-warning" size={40} />
           <h1 class="card-title">Lien désactivé</h1>
           <p class="text-base-content/60 text-sm">
             {#if joinTeamName}
@@ -410,7 +415,7 @@
           class="flex flex-col items-center gap-2 text-center"
           data-role="borrower-space-error"
         >
-          <TriangleAlert class="text-error size-10" />
+          <TriangleAlert class="text-error" size={40} />
           <h1 class="card-title">Impossible de charger l'espace emprunteur</h1>
           <p
             class="text-base-content/60 text-sm"
@@ -432,7 +437,7 @@
           class="flex flex-col items-center gap-2 text-center"
           data-role="borrower-space-none"
         >
-          <TriangleAlert class="text-warning size-10" />
+          <TriangleAlert class="text-warning" size={40} />
           <h1 class="card-title">Accès non accordé</h1>
           <p class="text-base-content/60 text-sm">
             Ce compte n'a pas d'accès emprunteur à cette équipe. Demandez un
@@ -526,7 +531,7 @@
       {:else if space?.status === "revoked"}
         <div class="space-y-4" data-role="borrower-space-revoked">
           <div class="flex flex-col items-center gap-2 text-center">
-            <TriangleAlert class="text-warning size-10" />
+            <TriangleAlert class="text-warning" size={40} />
             <h1 class="card-title">Accès retiré</h1>
             <p class="text-base-content/60 text-sm">
               Votre accès emprunteur à l'équipe {space.team?.name || ""} a été retiré.

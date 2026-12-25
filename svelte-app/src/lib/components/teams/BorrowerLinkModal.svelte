@@ -199,7 +199,7 @@
               onclick={handlePrint}
               disabled={busy}
             >
-              <Printer class="h-4 w-4" />
+              <Printer size={16} />
               Imprimer
             </button>
           {/if}
@@ -210,7 +210,7 @@
             onclick={toggleLink}
             disabled={busy}
           >
-            <Power class="h-4 w-4" />
+            <Power size={16} />
             {settings.linkEnabled ? "Désactiver le lien" : "Activer le lien"}
           </button>
           <button
@@ -220,7 +220,7 @@
             onclick={() => (confirmRotate = true)}
             disabled={busy}
           >
-            <RefreshCw class="h-4 w-4" />
+            <RefreshCw size={16} />
             Régénérer le jeton
           </button>
         </div>

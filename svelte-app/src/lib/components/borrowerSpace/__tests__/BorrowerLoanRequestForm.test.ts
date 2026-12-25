@@ -163,6 +163,30 @@ afterEach(() => {
   consoleError.mockRestore();
 });
 
+describe("BorrowerLoanRequestForm — état du bouton d'envoi", () => {
+  it("désactivé tant que période, catalogue ou quantité ne sont pas valides, actif quand ils le sont", () => {
+    const target = mountForm();
+    const submit = () =>
+      target.querySelector<HTMLButtonElement>(
+        '[data-action="borrower-request-submit"]',
+      )!;
+
+    expect(submit().disabled).toBe(true);
+
+    setPeriod(target, "2099-01-10", "2099-01-12");
+    expect(submit().disabled).toBe(true);
+
+    setInputValue(quantityInput(target, "mat1"), "1");
+    expect(submit().disabled).toBe(false);
+
+    setInputValue(quantityInput(target, "mat1"), "3");
+    expect(submit().disabled).toBe(true);
+
+    setInputValue(quantityInput(target, "mat1"), "0");
+    expect(submit().disabled).toBe(true);
+  });
+});
+
 describe("BorrowerLoanRequestForm — bornes UI", () => {
   it("une quantité au-delà de available bloque la soumission avant tout appel", async () => {
     const fake = currentFakePb();

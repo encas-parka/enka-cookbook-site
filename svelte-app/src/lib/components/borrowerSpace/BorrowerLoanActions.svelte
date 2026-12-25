@@ -80,12 +80,13 @@
     canceling = true;
     cancelError = "";
     if (!cancelEntryId) cancelEntryId = newPbId();
+    const wasAsked = loan.status === "asked";
     try {
       const updated = await cancelBorrowerLoan(loan.id, {
         entryId: cancelEntryId,
       });
       confirmCancelOpen = false;
-      toastService.success("Demande annulée");
+      toastService.success(wasAsked ? "Demande annulée" : "Emprunt annulé");
       await onChanged?.(updated);
     } catch (err) {
       cancelError = responseMessageOf(err) ?? describeActionError(err);
@@ -162,7 +163,7 @@
       role="alert"
       data-role="borrower-cancel-error"
     >
-      <AlertCircle class="h-4 w-4 shrink-0" />
+      <AlertCircle class="shrink-0" size={16} />
       <span>{cancelError}</span>
     </p>
   {/if}

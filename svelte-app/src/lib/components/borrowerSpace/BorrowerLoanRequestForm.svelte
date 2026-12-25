@@ -13,6 +13,7 @@
    * d'action prend le relais.
    */
   import { AlertCircle, Calendar, LoaderCircle, Package } from "@lucide/svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     createBorrowerLoanRequest,
@@ -74,6 +75,28 @@
   /** Disponibilité affichable : seulement pour une période valide. */
   const visibleCatalogue = $derived(
     periodValid && catalogue !== null ? catalogue : null,
+  );
+
+  const selectedQuantities = $derived.by(() => {
+    if (visibleCatalogue === null) return [];
+    return visibleCatalogue
+      .map((item) => ({ item, quantity: quantities[item.id] ?? 0 }))
+      .filter(({ quantity }) => Number.isFinite(quantity) && quantity > 0);
+  });
+
+  const quantitiesValid = $derived(
+    selectedQuantities.every(
+      ({ item, quantity }) =>
+        Number.isInteger(quantity) && quantity <= item.available,
+    ),
+  );
+
+  const formValid = $derived(
+    periodValid &&
+      visibleCatalogue !== null &&
+      selectedQuantities.length > 0 &&
+      quantitiesValid &&
+      Array.from(notes).length <= NOTES_MAX_LENGTH,
   );
 
   function handleDateChange(): void {
@@ -154,7 +177,7 @@
 >
   <div class="flex flex-wrap gap-3">
     <label class="input min-w-44 flex-1">
-      <span class="label"><Calendar class="h-4 w-4" /> Date de début *</span>
+      <span class="label"><Calendar size={16} /> Date de début *</span>
       <input
         type="date"
         class="grow"
@@ -170,7 +193,7 @@
     </label>
 
     <label class="input min-w-44 flex-1">
-      <span class="label"><Calendar class="h-4 w-4" /> Date de fin *</span>
+      <span class="label"><Calendar size={16} /> Date de fin *</span>
       <input
         type="date"
         class="grow"
@@ -192,7 +215,7 @@
       class="flex items-center gap-2 text-sm"
       data-role="borrower-catalogue-loading"
     >
-      <LoaderCircle class="text-primary h-4 w-4 animate-spin" />
+      <LoaderCircle class="text-primary animate-spin" size={16} />
       <span>Chargement de la disponibilité…</span>
     </div>
   {:else if !periodValid || visibleCatalogue === null}
@@ -200,7 +223,7 @@
       class="text-base-content/60 flex items-start gap-2 text-sm"
       data-role="borrower-catalogue-hint"
     >
-      <Calendar class="mt-0.5 h-4 w-4 shrink-0" />
+      <Calendar class="mt-0.5 shrink-0" size={16} />
       <span>
         Choisissez une période (date de début avant la date de fin) pour voir le
         matériel disponible sur cette période.
@@ -223,7 +246,7 @@
           data-available={item.available}
         >
           <span class="flex min-w-0 flex-1 items-center gap-2">
-            <Package class="text-base-content/50 h-4 w-4 shrink-0" />
+            <Package class="text-base-content/50 shrink-0" size={16} />
             <span class="truncate font-medium">{item.name}</span>
           </span>
           <span class="text-base-content/60 text-sm">
@@ -239,6 +262,7 @@
             step="1"
             value={quantities[item.id] ?? 0}
             disabled={submitting}
+            {@attach selectOnFocus}
             oninput={(event) =>
               handleQuantityInput(
                 item.id,
@@ -273,7 +297,7 @@
       role="alert"
       data-role="borrower-request-error"
     >
-      <AlertCircle class="h-4 w-4 shrink-0" />
+      <AlertCircle class="shrink-0" size={16} />
       <span>{errorMsg}</span>
     </p>
   {/if}
@@ -282,13 +306,13 @@
     type="submit"
     class="btn btn-primary w-full"
     data-action="borrower-request-submit"
-    disabled={submitting || catalogueLoading}
+    disabled={submitting || catalogueLoading || !formValid}
   >
     {#if submitting}
-      <LoaderCircle class="h-4 w-4 animate-spin" />
+      <LoaderCircle class="animate-spin" size={16} />
       Envoi de la demande…
     {:else}
-      <Package class="h-4 w-4" />
+      <Package size={16} />
       Envoyer la demande d'emprunt
     {/if}
   </button>

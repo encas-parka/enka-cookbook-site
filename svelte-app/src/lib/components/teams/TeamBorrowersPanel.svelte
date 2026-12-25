@@ -38,6 +38,7 @@
     describeActionError,
     responseMessageOf,
   } from "$lib/utils/sync-error-messages";
+  import { BORROWER_RETURN_SETTING_NAME } from "$lib/utils/borrower-accept-reminder";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import BorrowerLinkModal from "./BorrowerLinkModal.svelte";
@@ -246,7 +247,7 @@
           data-action="borrower-settings-retry"
           onclick={() => refreshAll(team.id)}
         >
-          <RefreshCw class="h-4 w-4" />
+          <RefreshCw size={16} />
           Réessayer
         </button>
       </div>
@@ -286,7 +287,7 @@
             data-action="open-borrower-link"
             onclick={() => (linkModalOpen = true)}
           >
-            <UserPlus class="h-4 w-4" />
+            <UserPlus size={16} />
             Lien emprunteur (QR, impression)
           </button>
         </div>
@@ -309,7 +310,7 @@
               {settings.allowBorrowerReturn ? "Autorisé" : "Désactivé"}
             </span>
             <span class="text-sm font-medium">
-              Autoriser les emprunteurs à déclarer un retour
+              {BORROWER_RETURN_SETTING_NAME}
             </span>
           </div>
           <button
@@ -353,7 +354,7 @@
     </p>
     <div class="flex flex-wrap items-start gap-2">
       <label class="textarea textarea-bordered min-w-56 flex-1 gap-2">
-        <Mail class="mt-1 h-4 w-4 opacity-50" />
+        <Mail class="mt-1 opacity-50" size={16} />
         <textarea
           data-role="borrower-invite-input"
           bind:value={inviteInput}
@@ -372,7 +373,7 @@
         {#if inviting}
           <span class="loading loading-sm loading-spinner"></span>
         {:else}
-          <UserPlus class="h-4 w-4" />
+          <UserPlus size={16} />
         {/if}
         Inviter
       </button>
@@ -427,7 +428,7 @@
           onclick={() =>
             teamBorrowersStore.loadBorrowers(team.id, { force: true })}
         >
-          <RefreshCw class="h-4 w-4" />
+          <RefreshCw size={16} />
           Réessayer
         </button>
       </div>
@@ -446,7 +447,7 @@
         class="py-6 text-center text-sm opacity-60"
         data-role="borrowers-empty"
       >
-        <Info class="mx-auto mb-1 h-6 w-6" />
+        <Info class="mx-auto mb-1" size={24} />
         Aucun emprunteur pour le moment.
       </div>
     {:else}

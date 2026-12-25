@@ -10,6 +10,7 @@
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     returnBorrowerLoan,
@@ -29,14 +30,14 @@
     onClose?: () => void;
   }
 
-  let { loan, onSaved, onClose }: Props = $props();
-
-  const RETURN_NOTES_MAX_LENGTH = 500;
-
   interface Declaration {
     lostQuantity: number;
     brokenQuantity: number;
   }
+
+  let { loan, onSaved, onClose }: Props = $props();
+
+  const RETURN_NOTES_MAX_LENGTH = 500;
 
   let declarations = $state<Record<string, Declaration>>(
     untrack(() =>
@@ -179,7 +180,7 @@
           <span class="text-base-content/60">×{item.quantity}</span>
         </span>
         <label class="input input-sm w-24">
-          <span class="label text-xs">Manquants</span>
+          <span class="label">Manquants</span>
           <input
             type="number"
             class="grow"
@@ -190,6 +191,7 @@
             step="1"
             value={declarationOf(item.materielId).lostQuantity}
             disabled={submitting}
+            {@attach selectOnFocus}
             oninput={(event) => {
               const el = event.currentTarget as HTMLInputElement;
               setQuantity(item.materielId, "lost", el.value);
@@ -198,7 +200,7 @@
           />
         </label>
         <label class="input input-sm w-24">
-          <span class="label text-xs">À réparer</span>
+          <span class="label">À réparer</span>
           <input
             type="number"
             class="grow"
@@ -209,6 +211,7 @@
             step="1"
             value={declarationOf(item.materielId).brokenQuantity}
             disabled={submitting}
+            {@attach selectOnFocus}
             oninput={(event) => {
               const el = event.currentTarget as HTMLInputElement;
               setQuantity(item.materielId, "broken", el.value);
@@ -221,7 +224,7 @@
   </ul>
 
   <label class="block">
-    <span class="text-xs">Note de retour (optionnel)</span>
+    <span class="text-sm">Note de retour (optionnel)</span>
     <textarea
       class="textarea textarea-sm mt-1 w-full"
       rows="2"
@@ -242,7 +245,7 @@
       role="alert"
       data-role="borrower-return-error"
     >
-      <AlertCircle class="h-4 w-4 shrink-0" />
+      <AlertCircle class="shrink-0" size={16} />
       <span>{errorMsg}</span>
     </p>
   {/if}
@@ -255,7 +258,7 @@
       disabled={submitting}
     >
       {#if submitting}
-        <LoaderCircle class="h-4 w-4 animate-spin" />
+        <LoaderCircle class="animate-spin" size={16} />
         Enregistrement…
       {:else}
         Déclarer le retour

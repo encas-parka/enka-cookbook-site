@@ -435,12 +435,30 @@ describe("BorrowerLoanEditForm — champs par fenêtre et payload partiel", () =
     const target = mountActions(makeLoan({ status: "asked" }));
 
     clickAction(target, "borrower-loan-edit");
+    expect(button(target, "borrower-edit-submit")?.disabled).toBe(true);
     submitEdit(target);
 
     expect(calls.update).toEqual([]);
     expect(
       target.querySelector('[data-role="borrower-edit-error"]')?.textContent,
     ).toContain("Aucune modification");
+  });
+
+  it("Save désactivé sans changement, actif dès qu'un champ change, désactivé s'il revient à l'état initial", () => {
+    const target = mountActions(makeLoan({ status: "asked" }));
+    clickAction(target, "borrower-loan-edit");
+
+    expect(button(target, "borrower-edit-submit")?.disabled).toBe(true);
+
+    const notes = input(
+      target,
+      '[data-role="borrower-edit-notes"]',
+    ) as HTMLTextAreaElement;
+    setInputValue(notes, "Nouvelle note");
+    expect(button(target, "borrower-edit-submit")?.disabled).toBe(false);
+
+    setInputValue(notes, "Note initiale");
+    expect(button(target, "borrower-edit-submit")?.disabled).toBe(true);
   });
 });
 
@@ -613,7 +631,7 @@ describe("BorrowerLoanActions — entryId stable et erreurs serveur", () => {
     expect(calls.cancel[0]).toMatchObject({ loanId: loan.id });
     expect(calls.cancel[0]?.entryId).toEqual(expect.any(String));
     expect(calls.cancel[1]?.entryId).toBe(calls.cancel[0]?.entryId);
-    expect(toastStub.success).toHaveBeenCalledWith("Demande annulée");
+    expect(toastStub.success).toHaveBeenCalledWith("Emprunt annulé");
   });
 });
 

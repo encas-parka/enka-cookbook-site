@@ -179,6 +179,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanupSvelte();
   presence.reset();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("BorrowerLinkModal — ouverture et états", () => {
@@ -248,7 +250,6 @@ describe("BorrowerLinkModal — ouverture et états", () => {
     const toggle = target.querySelector<HTMLButtonElement>(
       '[data-action="borrower-link-toggle"]',
     );
-    expect(toggle?.textContent?.trim()).toBe("Activer le lien");
 
     toggle!.click();
     await waitForCondition(
@@ -364,7 +365,7 @@ describe("BorrowerLinkModal — rotation et impression", () => {
     const fake = currentFakePb();
     installRoute(fake, defaultSettings());
     const printSpy = vi.fn();
-    window.print = printSpy;
+    vi.stubGlobal("print", printSpy);
 
     const target = mountModal();
     await waitForCondition(

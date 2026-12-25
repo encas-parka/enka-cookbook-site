@@ -9,6 +9,7 @@
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
+  import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     updateBorrowerLoan,
@@ -77,6 +78,46 @@
       : [],
   );
 
+  function editSignature(
+    start: string,
+    end: string,
+    noteText: string,
+    quantitiesMap: Record<string, number>,
+    extrasMap: Record<string, number>,
+  ): string {
+    const loanQuantities: Record<string, number> = {};
+    for (const item of loan.materiels) {
+      loanQuantities[item.materielId] = quantitiesMap[item.materielId] ?? 0;
+    }
+    const extras: Record<string, number> = {};
+    for (const item of extraCatalogue) {
+      const quantity = extrasMap[item.id] ?? 0;
+      if (quantity !== 0) extras[item.id] = quantity;
+    }
+    return JSON.stringify({
+      startDate: start,
+      endDate: end,
+      notes: noteText,
+      quantities: loanQuantities,
+      extras,
+    });
+  }
+
+  const initialSignature = untrack(() =>
+    editSignature(
+      initialStart,
+      initialEnd,
+      initialNotes,
+      initialQuantities(),
+      {},
+    ),
+  );
+
+  const dirty = $derived(
+    editSignature(startDate, endDate, notes, quantities, extraQuantities) !==
+      initialSignature,
+  );
+
   function isValidDay(value: string): boolean {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     if (!match) return false;
@@ -89,13 +130,6 @@
       parsed.getUTCMonth() === month - 1 &&
       parsed.getUTCDate() === day
     );
-  }
-
-  function quantityFor(materielId: string, isExtra: boolean): number {
-    const value = isExtra
-      ? (extraQuantities[materielId] ?? 0)
-      : (quantities[materielId] ?? 0);
-    return Number.isFinite(value) ? value : 0;
   }
 
   function setQuantity(
@@ -229,7 +263,7 @@
   <div class="flex flex-wrap gap-2">
     {#if policy.canEditStartDate}
       <label class="input input-sm min-w-36 flex-1">
-        <span class="label text-xs">Début</span>
+        <span class="label">Début</span>
         <input
           type="date"
           class="grow"
@@ -250,7 +284,7 @@
     {/if}
     {#if policy.canEditEndDate}
       <label class="input input-sm min-w-36 flex-1">
-        <span class="label text-xs">Fin</span>
+        <span class="label">Fin</span>
         <input
           type="date"
           class="grow"
@@ -285,6 +319,7 @@
             min="0"
             step="1"
             value={quantities[item.materielId] ?? 0}
+            {@attach selectOnFocus}
             disabled={submitting}
             oninput={(event) =>
               setQuantity(
@@ -311,6 +346,7 @@
             max={item.available}
             step="1"
             value={extraQuantities[item.id] ?? 0}
+            {@attach selectOnFocus}
             disabled={submitting}
             oninput={(event) =>
               setQuantity(
@@ -326,7 +362,7 @@
 
   {#if policy.canEditNotes}
     <label class="block">
-      <span class="text-xs">Note</span>
+      <span class="text-sm">Note</span>
       <textarea
         class="textarea textarea-sm mt-1 w-full"
         rows="2"
@@ -348,7 +384,7 @@
       role="alert"
       data-role="borrower-edit-error"
     >
-      <AlertCircle class="h-4 w-4 shrink-0" />
+      <AlertCircle class="shrink-0" size={16} />
       <span>{errorMsg}</span>
     </p>
   {/if}
@@ -358,10 +394,10 @@
       type="submit"
       class="btn btn-primary btn-sm flex-1"
       data-action="borrower-edit-submit"
-      disabled={submitting}
+      disabled={submitting || !dirty}
     >
       {#if submitting}
-        <LoaderCircle class="h-4 w-4 animate-spin" />
+        <LoaderCircle class="animate-spin" size={16} />
         Enregistrement…
       {:else}
         Enregistrer

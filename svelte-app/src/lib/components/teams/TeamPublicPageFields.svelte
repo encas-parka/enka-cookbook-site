@@ -28,6 +28,7 @@
     contactFormEnabled: boolean;
     contactEmail: string;
     publicEventsEnabled: boolean;
+    replyViaContactEmail: boolean;
     slug?: string;
     disabled?: boolean;
     fieldError?: FieldError | null;
@@ -44,6 +45,7 @@
     contactFormEnabled = $bindable(true),
     contactEmail = $bindable(""),
     publicEventsEnabled = $bindable(true),
+    replyViaContactEmail = $bindable(false),
     slug = "",
     disabled = false,
     fieldError = null,
@@ -299,6 +301,26 @@
         affichée sur la page, mais visible par le visiteur à qui vous répondez —
         préférez une adresse d'équipe. Requise pour publier si le formulaire est
         activé.</span
+      >
+    </fieldset>
+
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Réponses des visiteurs</legend>
+      <label class="flex cursor-pointer items-center gap-3">
+        <input
+          type="checkbox"
+          class="toggle toggle-primary"
+          bind:checked={replyViaContactEmail}
+          {disabled}
+          data-role="public-page-reply-via-email-toggle"
+        />
+        <span>Recevoir les réponses par email</span>
+      </label>
+      <span class="fieldset-label text-xs"
+        >Par défaut, les visiteurs répondent par un lien vers une page dédiée et
+        la conversation reste visible par toute l'équipe. Activé, leurs réponses
+        arrivent à l'adresse email ci-dessus et n'apparaissent plus dans
+        l'application.</span
       >
     </fieldset>
   </section>

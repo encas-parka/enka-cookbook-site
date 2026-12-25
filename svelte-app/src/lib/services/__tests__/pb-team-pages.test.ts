@@ -65,6 +65,7 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
     contactEmail: "",
     contactFormEnabled: true,
     publicEventsEnabled: true,
+    replyViaContactEmail: false,
     ...overrides,
   };
 }
@@ -80,6 +81,7 @@ const INPUT: TeamPageInput = {
   contactEmail: "equipe@example.test",
   contactFormEnabled: true,
   publicEventsEnabled: true,
+  replyViaContactEmail: false,
 };
 
 function signIn(): void {
@@ -212,6 +214,7 @@ describe("pb-team-pages — CRUD", () => {
         contactEmail: "equipe@example.test",
         contactFormEnabled: true,
         publicEventsEnabled: true,
+        replyViaContactEmail: false,
       },
     });
     expect(fake.records("team_pages")).toHaveLength(1);
@@ -230,6 +233,7 @@ describe("pb-team-pages — CRUD", () => {
       annonces: "Fermé en août.",
       contactFormEnabled: false,
       publicEventsEnabled: false,
+      replyViaContactEmail: true,
       region: "corse",
     });
 
@@ -248,6 +252,7 @@ describe("pb-team-pages — CRUD", () => {
           contactEmail: "equipe@example.test",
           contactFormEnabled: false,
           publicEventsEnabled: false,
+          replyViaContactEmail: true,
         },
       },
     ]);
@@ -259,6 +264,7 @@ describe("pb-team-pages — CRUD", () => {
       department: "Morbihan",
       annonces: "Fermé en août.",
       contactFormEnabled: false,
+      replyViaContactEmail: true,
     });
   });
 

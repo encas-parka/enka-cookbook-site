@@ -357,19 +357,21 @@ export type ShareLinks = PbDoc & {
 // =============================================================================
 
 /**
- * Entrée append-only du fil de réponses d'une demande de contact
- * (`team_contact_requests.replies`).
+ * Entrée append-only du fil à deux voix d'une demande de contact
+ * (`team_contact_requests.messages`) : `author` absent ou inconnu vaut
+ * `team`, `emailOk` ne vaut que pour un message d'équipe.
  */
-export type TeamContactReplyEntry = {
+export type TeamContactMessageEntry = {
   at: string;
+  author: "team" | "visitor";
   byName: string;
   body: string;
   emailOk: boolean;
 };
 
-/** Record `team_contact_requests` avec `replies` typé par la shape métier. */
+/** Record `team_contact_requests` avec `messages` typé par la shape métier. */
 export type TeamContactRequestRecord = TeamContactRequestsRecord<
-  TeamContactReplyEntry[]
+  TeamContactMessageEntry[]
 >;
 
 // =============================================================================

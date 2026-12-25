@@ -41,6 +41,7 @@ function mountFields(overrides: Record<string, unknown> = {}) {
     contactFormEnabled: true,
     contactEmail: "",
     publicEventsEnabled: true,
+    replyViaContactEmail: false,
     slug: "",
     disabled: false,
     fieldError: null,
@@ -165,6 +166,20 @@ describe("TeamPublicPageFields — présentation, localisation et événements",
     flushSync();
 
     expect(holder.publicEventsEnabled).toBe(false);
+  });
+
+  it("le toggle opt-out email est rendu et pilote la prop bindée", () => {
+    const { target, holder } = mountFields({ replyViaContactEmail: false });
+    const toggle = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-reply-via-email-toggle"]',
+    );
+    if (!toggle) throw new Error("Toggle opt-out email introuvable");
+
+    expect(toggle.checked).toBe(false);
+    toggle.click();
+    flushSync();
+
+    expect(holder.replyViaContactEmail).toBe(true);
   });
 
   it("fieldError : aria-invalid et message en role alert sur le bon champ", () => {

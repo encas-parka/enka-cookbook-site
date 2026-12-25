@@ -242,10 +242,11 @@ describe("TeamDashboardCard", () => {
       senderName: `Visiteur ${index + 1}`,
       senderEmail: `visiteur${index + 1}@example.test`,
       message: "Bonjour",
+      subject: "",
       status: index < 2 ? "new" : "read",
       created: "2026-12-24 09:00:00.000Z",
       updated: `2026-12-${String(24 - index).padStart(2, "0")} 09:00:00.000Z`,
-      replies: [],
+      messages: [],
     }));
     contactRequestsStoreMock.items.mockReturnValue(items);
     contactRequestsStoreMock.newCount.mockReturnValue(2);

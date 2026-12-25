@@ -8,7 +8,7 @@ import type { ContactRequestStatus } from "$lib/services/pb-contact-requests";
 import { formatDateDayMonthShort, toInputDate } from "$lib/utils/date-helpers";
 
 const STATUS_LABELS: Record<ContactRequestStatus, string> = {
-  new: "Nouvelle",
+  new: "À traiter",
   read: "Lue",
   answered: "Répondue",
   archived: "Archivée",

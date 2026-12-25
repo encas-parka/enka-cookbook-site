@@ -76,8 +76,9 @@ function requestRecord(index: number, overrides: Record<string, unknown> = {}) {
     senderName: `Visiteur ${index + 1}`,
     senderEmail: `visiteur${index + 1}@example.test`,
     message: "Bonjour, pouvez-vous cuisiner samedi ?",
+    subject: "",
     status: "new",
-    replies: [],
+    messages: [],
     created: stamp,
     updated: stamp,
     ...overrides,
@@ -275,6 +276,61 @@ describe("ContactRequestsPage — liste et pagination", () => {
       flushSync,
     );
     expect(rows(target)[0]?.getAttribute("data-request-id")).toBe("req-ete");
+  });
+
+  it("affiche l'objet de chaque demande et la recherche le trouve", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [
+      requestRecord(0, {
+        id: "req-objet",
+        senderName: "Alice",
+        senderEmail: "alice@example.test",
+        subject: "Repas anniversaire",
+        message: "Bonjour, une question.",
+      }),
+      requestRecord(1, {
+        id: "req-sans-objet",
+        senderName: "Bertrand",
+        senderEmail: "bertrand@example.test",
+        subject: "",
+        message: "Une autre demande.",
+      }),
+    ]);
+
+    const target = mountSvelte(ContactRequestsPage);
+    await waitForCondition(
+      () => rows(target).length === 2,
+      "les deux demandes sont rendues",
+      100,
+      flushSync,
+    );
+
+    const rowWithSubject = rows(target).find(
+      (row) => row.getAttribute("data-request-id") === "req-objet",
+    )!;
+    expect(
+      rowWithSubject
+        .querySelector('[data-role="contact-subject"]')
+        ?.textContent?.trim(),
+    ).toBe("Repas anniversaire");
+    const rowWithoutSubject = rows(target).find(
+      (row) => row.getAttribute("data-request-id") === "req-sans-objet",
+    )!;
+    expect(
+      rowWithoutSubject.querySelector('[data-role="contact-subject"]'),
+    ).toBeNull();
+
+    const searchInput = target.querySelector<HTMLInputElement>(
+      'input[aria-label="Rechercher dans les demandes de contact"]',
+    )!;
+    setInputValue(searchInput, "anniversaire");
+    await waitForCondition(
+      () => rows(target).length === 1,
+      "la recherche trouve l'objet",
+      100,
+      flushSync,
+    );
+    expect(rows(target)[0]?.getAttribute("data-request-id")).toBe("req-objet");
   });
 
   it("signale une proposition d'événement par un badge, les autres demandes sans badge", async () => {

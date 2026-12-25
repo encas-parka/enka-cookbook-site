@@ -11,7 +11,10 @@
  *  - `published` est forcé à faux à la création (la publication est une
  *    écriture explicite) ;
  *  - `contactFormEnabled` et `publicEventsEnabled` sont posés à vrai par
- *    défaut, envoyés explicitement ici ;
+ *    défaut, envoyés explicitement ici ; `replyViaContactEmail` (opt-out du
+ *    lien de conversation, défaut faux) est envoyé explicitement : activé,
+ *    la réponse de l'équipe part avec `Reply-To = contactEmail` et sans
+ *    bouton de lien ;
  *  - `region` est facultative, y compris à la publication ; le résumé public
  *    est borné à 250 caractères ;
  *  - l'aperçu `GET /api/enka/team-page-preview/{slug}` rend du HTML : le SDK
@@ -77,6 +80,7 @@ export interface TeamPageInput {
   contactEmail: string;
   contactFormEnabled: boolean;
   publicEventsEnabled: boolean;
+  replyViaContactEmail: boolean;
 }
 
 // ===========================================================================
@@ -155,6 +159,7 @@ function editableFields(input: TeamPageInput): Record<string, unknown> {
     contactEmail: input.contactEmail,
     contactFormEnabled: input.contactFormEnabled,
     publicEventsEnabled: input.publicEventsEnabled,
+    replyViaContactEmail: input.replyViaContactEmail,
   };
 }
 

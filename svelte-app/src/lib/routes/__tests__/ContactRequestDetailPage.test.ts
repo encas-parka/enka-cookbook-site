@@ -3,16 +3,18 @@
  */
 
 /**
- * ContactRequestDetailPage — détail, fil de réponses, réponse, archivage,
- * suppression owners.
+ * ContactRequestDetailPage — détail, objet, fil à deux voix, réponse,
+ * archivage, suppression owners.
  *
  * Seam : page réelle, vrai `contactRequestsStore` + service sur
  * `FakePocketBase`, routeur et `teamsStore` simulés, toasts doublés.
  * Contrats épinglés : passage `new → read` à l'ouverture par update partiel
- * (une tentative), réponse `pb.send` qui ajoute la réponse et passe
- * `answered`, échec d'envoi sans écriture avec erreur visible (saisie
- * conservée), archivage membres, suppression définitive owners avec
- * confirmation (absente pour un non-owner), refus hors ligne sans écriture.
+ * (une tentative), objet et fil à deux voix (visiteur / équipe, mention
+ * « email non envoyé » côté équipe seulement), réponse `pb.send` qui ajoute
+ * l'entrée et passe `answered`, échec d'envoi sans écriture avec erreur
+ * visible (saisie conservée), archivage membres, suppression définitive owners
+ * avec confirmation (absente pour un non-owner), refus hors ligne sans
+ * écriture.
  */
 
 const navigateMock = vi.hoisted(() => vi.fn());
@@ -104,8 +106,9 @@ function requestRecord(overrides: Record<string, unknown> = {}) {
     senderName: "Camille Dupont",
     senderEmail: "camille@example.test",
     message: "Bonjour !\n\nPouvez-vous cuisiner samedi ?",
+    subject: "",
     status: "new",
-    replies: [],
+    messages: [],
     created: now,
     updated: now,
     ...overrides,
@@ -211,20 +214,36 @@ describe("ContactRequestDetailPage — ouverture", () => {
       target.querySelector('[data-role="contact-message"]')?.textContent,
     ).toContain("Pouvez-vous cuisiner samedi ?");
     expect(
-      target.querySelector('[data-role="contact-no-replies"]')?.textContent,
-    ).toContain("Aucune réponse");
+      target.querySelector('[data-role="contact-no-messages"]')?.textContent,
+    ).toContain("Aucun échange");
   });
 
-  it("affiche le fil des réponses existantes", async () => {
+  it("affiche l'objet et le fil à deux voix (visiteur et équipe)", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [
       requestRecord({
         status: "read",
-        replies: [
+        subject: "Menu de fête",
+        messages: [
           {
             at: pbDate(new Date(Date.UTC(2026, 11, 24, 10))),
+            author: "team",
             byName: "Marion",
             body: "Oui, samedi dès 9 h.",
+            emailOk: false,
+          },
+          {
+            at: pbDate(new Date(Date.UTC(2026, 11, 24, 11))),
+            author: "visitor",
+            byName: "",
+            body: "Parfait, merci !",
+            emailOk: false,
+          },
+          {
+            at: pbDate(new Date(Date.UTC(2026, 11, 24, 12))),
+            author: "team",
+            byName: "",
+            body: "À samedi.",
             emailOk: true,
           },
         ],
@@ -234,14 +253,28 @@ describe("ContactRequestDetailPage — ouverture", () => {
     const target = mountSvelte(ContactRequestDetailPage);
 
     await waitForCondition(
-      () => target.querySelectorAll('[data-role="contact-reply"]').length === 1,
-      "la réponse existante est rendue",
+      () =>
+        target.querySelectorAll('[data-role="contact-message-entry"]')
+          .length === 3,
+      "les entrées du fil sont rendues",
       100,
       flushSync,
     );
-    const reply = target.querySelector('[data-role="contact-reply"]');
-    expect(reply?.textContent).toContain("Marion");
-    expect(reply?.textContent).toContain("Oui, samedi dès 9 h.");
+    expect(
+      target.querySelector('[data-role="contact-subject"]')?.textContent,
+    ).toContain("Menu de fête");
+    const entries = Array.from(
+      target.querySelectorAll('[data-role="contact-message-entry"]'),
+    );
+    expect(entries[0]?.textContent).toContain("Marion");
+    expect(entries[0]?.textContent).toContain("email non envoyé");
+    expect(entries[0]?.textContent).toContain("Oui, samedi dès 9 h.");
+    expect(entries[1]?.textContent).toContain("Visiteur");
+    expect(entries[1]?.textContent).not.toContain("email non envoyé");
+    expect(entries[1]?.textContent).toContain("Parfait, merci !");
+    expect(entries[2]?.textContent).toContain("Équipe");
+    expect(entries[2]?.textContent).not.toContain("email non envoyé");
+    expect(entries[2]?.textContent).toContain("À samedi.");
   });
 
   it("affiche la section Proposition d'événement avec date, couverts et lieu", async () => {
@@ -334,13 +367,14 @@ describe("ContactRequestDetailPage — réponse", () => {
       sent.push(options?.body);
       const reply = {
         at: pbDate(new Date(Date.UTC(2026, 11, 24, 11))),
+        author: "team",
         byName: "Test User",
         body: "Oui, samedi !",
         emailOk: true,
       };
       await fake.collection("team_contact_requests").update(REQUEST_ID, {
         status: "answered",
-        replies: [reply],
+        messages: [reply],
       });
       return { ok: true } as never;
     });
@@ -362,7 +396,8 @@ describe("ContactRequestDetailPage — réponse", () => {
     await waitForCondition(
       () =>
         fake.records("team_contact_requests")[0]?.status === "answered" &&
-        target.querySelectorAll('[data-role="contact-reply"]').length === 1,
+        target.querySelectorAll('[data-role="contact-message-entry"]')
+          .length === 1,
       "la réponse est ajoutée et le statut answered",
       100,
       flushSync,
@@ -373,7 +408,7 @@ describe("ContactRequestDetailPage — réponse", () => {
       target.querySelector('[data-role="contact-status"]')?.textContent?.trim(),
     ).toBe("Répondue");
     expect(
-      target.querySelector('[data-role="contact-reply"]')?.textContent,
+      target.querySelector('[data-role="contact-message-entry"]')?.textContent,
     ).toContain("Oui, samedi !");
     expect(replyTextarea(target).value).toBe("");
   });
@@ -411,10 +446,10 @@ describe("ContactRequestDetailPage — réponse", () => {
     expect(replyTextarea(target).value).toBe("Ma réponse conservée");
     const record = fake.records("team_contact_requests")[0];
     expect(record?.status).toBe("read");
-    expect(record?.replies).toEqual([]);
-    expect(target.querySelectorAll('[data-role="contact-reply"]').length).toBe(
-      0,
-    );
+    expect(record?.messages).toEqual([]);
+    expect(
+      target.querySelectorAll('[data-role="contact-message-entry"]').length,
+    ).toBe(0);
   });
 
   it("hors ligne : le geste de réponse est refusé sans écriture", async () => {

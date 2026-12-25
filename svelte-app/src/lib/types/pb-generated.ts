@@ -721,7 +721,7 @@ export const TeamContactRequestsRequestTypeOptions = {
 	"other": "other",
 } as const
 export type TeamContactRequestsRequestTypeOptions = typeof TeamContactRequestsRequestTypeOptions[keyof typeof TeamContactRequestsRequestTypeOptions]
-export type TeamContactRequestsRecord<Treplies = unknown> = {
+export type TeamContactRequestsRecord<Tmessages = unknown> = {
 	created: IsoAutoDateString
 	/** Nombre de couverts prevus (entier, 0 ou absent = non renseigne). */
 	eventCovers?: number
@@ -732,8 +732,10 @@ export type TeamContactRequestsRecord<Treplies = unknown> = {
 	id: string
 	/** Message du visiteur (texte simple). */
 	message: string
-	/** Reponses append-only { at, byName, body, emailOk } ; pose a [] a la creation. */
-	replies?: null | Treplies
+	/** Messages du fil append-only { at, author, byName, body, emailOk } ; pose a [] a la creation. */
+	messages?: null | Tmessages
+	/** Jeton du lien de conversation envoye au visiteur (aleatoire serveur, jamais expose par l API). */
+	replyToken?: string
 	/** Type de demande : event (proposition d'evenement) ou other (autre demande, defaut effectif si absent). */
 	requestType?: TeamContactRequestsRequestTypeOptions
 	/** Adresse email du visiteur (reponse par email ; borne 254 en validation de route). */
@@ -742,6 +744,8 @@ export type TeamContactRequestsRecord<Treplies = unknown> = {
 	senderName: string
 	/** Statut de la demande : new a la reception, answered par la route de reponse, archived par un membre. */
 	status: TeamContactRequestsStatusOptions
+	/** Objet du message du visiteur (formulaire public, max 150). */
+	subject?: string
 	/** Equipe destinataire de la demande de contact. */
 	team: RecordIdString
 	updated: IsoAutoDateString
@@ -791,6 +795,8 @@ export type TeamPagesRecord = {
 	published?: boolean
 	/** Region francaise (slug), facultative ; sert au filtre par region de l'annuaire. */
 	region?: TeamPagesRegionOptions
+	/** Recevoir les reponses des visiteurs par email a contactEmail (defaut faux : lien vers la page de conversation). */
+	replyViaContactEmail?: boolean
 	/** Slug public de la page, genere cote serveur a la creation et immuable ensuite. */
 	slug: string
 	/** Votre cantine, en quelques mots ; resume public (meta description et carte d'annuaire) */
@@ -878,7 +884,7 @@ export type RecipesResponse<Tastuces = unknown, Tcategories = unknown, Tingredie
 export type ShareLinksResponse<Texpand = unknown> = Required<ShareLinksRecord> & BaseSystemFields<Texpand>
 export type TeamBorrowerSettingsResponse<Texpand = unknown> = Required<TeamBorrowerSettingsRecord> & BaseSystemFields<Texpand>
 export type TeamBorrowersResponse<Texpand = unknown> = Required<TeamBorrowersRecord> & BaseSystemFields<Texpand>
-export type TeamContactRequestsResponse<Treplies = unknown, Texpand = unknown> = Required<TeamContactRequestsRecord<Treplies>> & BaseSystemFields<Texpand>
+export type TeamContactRequestsResponse<Tmessages = unknown, Texpand = unknown> = Required<TeamContactRequestsRecord<Tmessages>> & BaseSystemFields<Texpand>
 export type TeamPagesResponse<Texpand = unknown> = Required<TeamPagesRecord> & BaseSystemFields<Texpand>
 export type TeamdocsResponse<Ttags = unknown, Texpand = unknown> = Required<TeamdocsRecord<Ttags>> & BaseSystemFields<Texpand>
 export type TeamsResponse<Texpand = unknown> = Required<TeamsRecord> & BaseSystemFields<Texpand>

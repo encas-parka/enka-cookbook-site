@@ -116,7 +116,7 @@
       if (statusFilter !== "all" && item.status !== statusFilter) return false;
       if (!searchActive) return true;
       const haystack = normalizeText(
-        `${item.senderName} ${item.senderEmail} ${item.message}`,
+        `${item.senderName} ${item.senderEmail} ${item.subject ?? ""} ${item.message}`,
       );
       return haystack.includes(query);
     });
@@ -286,6 +286,14 @@
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div class="min-w-0">
                 <p class="font-semibold">{request.senderName}</p>
+                {#if request.subject}
+                  <p
+                    class="text-base-content/80 text-sm"
+                    data-role="contact-subject"
+                  >
+                    {request.subject}
+                  </p>
+                {/if}
                 <p class="text-base-content/70 text-xs break-all">
                   {request.senderEmail}
                 </p>

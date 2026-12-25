@@ -146,6 +146,7 @@ function pageRecord(
     contactEmail: "equipe@example.test",
     contactFormEnabled: true,
     publicEventsEnabled: true,
+    replyViaContactEmail: false,
     ...overrides,
   };
 }
@@ -397,6 +398,7 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
       contactEmail: "equipe@example.test",
       contactFormEnabled: true,
       publicEventsEnabled: true,
+      replyViaContactEmail: false,
     });
     expect(action(actions, "public-page-save").disabled).toBe(true);
 
@@ -469,6 +471,7 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
         contactEmail: "equipe@example.test",
         contactFormEnabled: true,
         publicEventsEnabled: true,
+        replyViaContactEmail: false,
       },
     });
     expect(updates[0]!.data).not.toHaveProperty("slug");
@@ -657,6 +660,49 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
       expect(updates).toHaveLength(1);
     });
     expect(updates[0]!.data.publicEventsEnabled).toBe(false);
+  });
+
+  it("opt-out email : préfillé depuis le record, dirty suit, payload le transmet", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord({ replyViaContactEmail: true })]);
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: Record<string, unknown>) => {
+          updates.push({ id, data });
+          return api.update(id, data);
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const toggle = field<HTMLInputElement>(
+      target,
+      "public-page-reply-via-email-toggle",
+    );
+    expect(toggle.checked).toBe(true);
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+
+    toggle.click();
+    flushSync();
+    expect(toggle.checked).toBe(false);
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      expect(updates).toHaveLength(1);
+    });
+    expect(updates[0]!.data.replyViaContactEmail).toBe(false);
+    await vi.waitFor(() => {
+      expect(action(actions, "public-page-save").disabled).toBe(true);
+    });
   });
 });
 

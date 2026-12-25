@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * Détail d'une demande de contact (page drill-in) : expéditeur, message,
-   * fil des réponses de l'équipe, formulaire de réponse par email, archivage
-   * (membres) et suppression définitive (owners).
+   * Détail d'une demande de contact (page drill-in) : expéditeur, objet,
+   * message initial, fil à deux voix (`messages`, auteurs visiteur/équipe),
+   * formulaire de réponse par email, archivage (membres) et suppression
+   * définitive (owners).
    *
    * À l'ouverture d'une demande encore `new`, la page pose `status = "read"`
    * par update partiel `{ status: "read" }` (seule transition permise par la
@@ -18,7 +19,7 @@
   import { contactRequestsStore } from "$lib/stores/ContactRequestsStore.svelte";
   import {
     CONTACT_REPLY_MAX,
-    parseContactReplies,
+    parseContactMessages,
   } from "$lib/services/pb-contact-requests";
   import {
     contactRequestStatusBadgeClass,
@@ -82,7 +83,7 @@
       ? contactRequestsStore.findRequest(teamId, requestId)
       : null,
   );
-  const replies = $derived(parseContactReplies(request?.replies));
+  const messages = $derived(parseContactMessages(request?.messages));
   const eventDate = $derived(
     request && request.requestType === "event"
       ? formatContactRequestEventDate(request.eventDate)
@@ -248,6 +249,9 @@
           <span class="text-base-content/60" data-role="contact-date">
             Reçue le {formatContactRequestDate(request.created, true)}
           </span>
+          {#if request.subject}
+            <span data-role="contact-subject">Objet : {request.subject}</span>
+          {/if}
           {#if team}
             <span class="text-base-content/60">Équipe {team.name}</span>
           {/if}
@@ -289,6 +293,9 @@
       data-section="contact-message"
     >
       <h2 class="mb-2 text-base font-semibold">Message</h2>
+      <p class="text-base-content/60 mb-1 text-xs">
+        Visiteur — {formatContactRequestDate(request.created, true)}
+      </p>
       <p class="text-sm whitespace-pre-line" data-role="contact-message">
         {request.message}
       </p>
@@ -327,30 +334,32 @@
 
     <section
       class="rounded-box border-line bg-base-100 mb-6 border p-4 shadow-sm"
-      data-section="contact-replies"
+      data-section="contact-messages"
     >
-      <h2 class="mb-3 text-base font-semibold">Réponses</h2>
-      {#if replies.length === 0}
-        <p class="text-base-content/60 text-sm" data-role="contact-no-replies">
-          Aucune réponse pour le moment.
+      <h2 class="mb-3 text-base font-semibold">Échanges</h2>
+      {#if messages.length === 0}
+        <p class="text-base-content/60 text-sm" data-role="contact-no-messages">
+          Aucun échange pour le moment.
         </p>
       {:else}
         <ol class="space-y-3">
-          {#each replies as reply, index (index)}
+          {#each messages as entry, index (index)}
             <li
               class="border-line bg-base-200/60 rounded-lg border p-3"
-              data-role="contact-reply"
+              data-role="contact-message-entry"
             >
               <p class="text-base-content/60 text-xs">
-                {reply.byName || "Équipe"} — {formatContactRequestDate(
-                  reply.at,
+                {entry.author === "visitor"
+                  ? "Visiteur"
+                  : entry.byName || "Équipe"} — {formatContactRequestDate(
+                  entry.at,
                   true,
                 )}
-                {#if !reply.emailOk}
+                {#if entry.author === "team" && !entry.emailOk}
                   <span>· email non envoyé</span>
                 {/if}
               </p>
-              <p class="mt-1 text-sm whitespace-pre-line">{reply.body}</p>
+              <p class="mt-1 text-sm whitespace-pre-line">{entry.body}</p>
             </li>
           {/each}
         </ol>
@@ -364,7 +373,8 @@
       <h2 class="mb-2 text-base font-semibold">Répondre au visiteur</h2>
       <p class="text-base-content/70 mb-3 text-sm">
         La réponse est envoyée par email au visiteur et conservée dans
-        l'historique de la demande.
+        l'historique de la demande. Le visiteur peut poursuivre l'échange par le
+        lien présent dans cet email.
       </p>
 
       <form onsubmit={handleReplySubmit}>

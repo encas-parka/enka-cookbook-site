@@ -9,7 +9,7 @@
  * Faux client PocketBase : aucun réseau. Contrats : lecture filtrée par
  * équipe et triée par dernière activité, update partiel de statut, suppression
  * owners, envoi de réponse par `pb.send` avec corps normalisé et borné,
- * lecture défensive de `replies`.
+ * lecture défensive de `messages` (fil à deux voix).
  */
 
 vi.mock("pocketbase", async () => {
@@ -32,7 +32,7 @@ import {
   listTeamContactRequests,
   markContactRequestRead,
   normalizeContactReplyBody,
-  parseContactReplies,
+  parseContactMessages,
   removeContactRequest,
   replyToContactRequest,
   sortContactRequests,
@@ -59,8 +59,9 @@ function requestRecord(
     senderName: "Camille Dupont",
     senderEmail: "camille@example.test",
     message: "Bonjour, pouvez-vous cuisiner samedi ?",
+    subject: "",
     status: "new",
-    replies: [],
+    messages: [],
     ...overrides,
   } as TeamContactRequestsRecord;
 }
@@ -284,22 +285,53 @@ describe("pb-contact-requests — réponse", () => {
 });
 
 describe("pb-contact-requests — helpers purs", () => {
-  it("parseContactReplies lit tableau, chaîne JSON et absence, sans exception", () => {
+  it("parseContactMessages lit tableau, chaîne JSON et absence, sans exception", () => {
     const entries = [
       {
         at: "2026-12-24 09:00:00.000Z",
+        author: "team",
         byName: "Owner",
         body: "Oui",
         emailOk: true,
       },
+      {
+        at: "2026-12-24 10:00:00.000Z",
+        author: "visitor",
+        byName: "",
+        body: "Merci !",
+        emailOk: true,
+      },
     ];
-    expect(parseContactReplies(entries)).toEqual(entries);
-    expect(parseContactReplies(JSON.stringify(entries))).toEqual(entries);
-    expect(parseContactReplies(null)).toEqual([]);
-    expect(parseContactReplies("pas-du-json")).toEqual([]);
-    expect(parseContactReplies({})).toEqual([]);
-    expect(parseContactReplies([{ body: "seul" }])).toEqual([
-      { at: "", byName: "", body: "seul", emailOk: false },
+    expect(parseContactMessages(entries)).toEqual([
+      entries[0],
+      { ...entries[1], emailOk: false },
+    ]);
+    expect(parseContactMessages(JSON.stringify(entries))).toEqual([
+      entries[0],
+      { ...entries[1], emailOk: false },
+    ]);
+    expect(parseContactMessages(null)).toEqual([]);
+    expect(parseContactMessages("")).toEqual([]);
+    expect(parseContactMessages("pas-du-json")).toEqual([]);
+    expect(parseContactMessages({})).toEqual([]);
+  });
+
+  it("parseContactMessages : author absent ou inconnu vaut team, emailOk vrai seulement pour team", () => {
+    expect(parseContactMessages([{ body: "seul" }])).toEqual([
+      { at: "", author: "team", byName: "", body: "seul", emailOk: false },
+    ]);
+    expect(
+      parseContactMessages([
+        { author: "inconnu", body: "a", emailOk: true },
+        { author: "team", body: "b", emailOk: true },
+        { author: "team", body: "c", emailOk: false },
+        { author: "visitor", body: "d", emailOk: false },
+      ]),
+    ).toEqual([
+      { at: "", author: "team", byName: "", body: "a", emailOk: true },
+      { at: "", author: "team", byName: "", body: "b", emailOk: true },
+      { at: "", author: "team", byName: "", body: "c", emailOk: false },
+      { at: "", author: "visitor", byName: "", body: "d", emailOk: false },
     ]);
   });
 

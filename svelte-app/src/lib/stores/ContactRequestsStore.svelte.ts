@@ -160,7 +160,7 @@ class ContactRequestsStore {
 
   /**
    * Répond à une demande par la route serveur, puis relit la demande fraîche
-   * (entrée `replies` ajoutée et statut `answered` posés côté serveur). La
+   * (entrée `messages` ajoutée et statut `answered` posés côté serveur). La
    * relecture qui échoue après une réponse acceptée vide l'entrée de cache et
    * rend `null` : l'écriture n'a pas échoué.
    */

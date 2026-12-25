@@ -13,17 +13,20 @@
  *    (`createRule: null`) ;
  *  - le statut avance par update partiel `{ status }` uniquement (`new → read`,
  *    `archived` depuis tout état non archivé, `answered` réservé à la route de
- *    réponse qui contourne les règles) ; les champs du visiteur et `replies`
+ *    réponse qui contourne les règles) ; les champs du visiteur et `messages`
  *    sont figés côté API ;
- *  - la réponse passe par `POST /api/enka/contact-reply` (session requise,
- *    membre de l'équipe) : email au visiteur puis entrée append-only dans
- *    `replies`, statut `answered`.
+ *  - la réponse de l'équipe passe par `POST /api/enka/contact-reply` (session
+ *    requise, membre de l'équipe) : email au visiteur puis entrée append-only
+ *    `{ author: "team", … }` dans `messages`, statut `answered` ;
+ *  - une réponse du visiteur par le lien de conversation ajoute une entrée
+ *    `{ author: "visitor", … }` et repasse le statut à `new` (rouvre
+ *    `archived`).
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
 import type { TeamContactRequestsStatusOptions } from "$lib/types/pb-generated";
 import type {
-  TeamContactReplyEntry,
+  TeamContactMessageEntry,
   TeamContactRequestRecord,
 } from "$lib/types/pb";
 
@@ -36,8 +39,8 @@ export type ContactRequest = TeamContactRequestRecord;
 
 export type ContactRequestStatus = TeamContactRequestsStatusOptions;
 
-/** Entrée append-only du fil de réponses (`replies`) — shape dans `pb.d.ts`. */
-export type ContactReply = TeamContactReplyEntry;
+/** Entrée append-only du fil à deux voix (`messages`) — shape dans `pb.d.ts`. */
+export type ContactMessage = TeamContactMessageEntry;
 
 /** Borne serveur du corps d'une réponse (caractères). */
 export const CONTACT_REPLY_MAX = 2000;
@@ -88,12 +91,16 @@ export function normalizeContactReplyBody(value: unknown): string {
 }
 
 /**
- * Lit `replies` de façon défensive : tableau déjà parsé (API REST), chaîne
- * JSON (record JSVM) ou absence → tableau d'entrées normalisées.
+ * Lit `messages` de façon défensive : tableau déjà parsé (API REST), chaîne
+ * JSON (record JSVM) ou absence → tableau d'entrées normalisées. Miroir de
+ * `lib/team-conversation.js` : `author` absent ou inconnu vaut `team`,
+ * `emailOk` ne vaut que pour un message d'équipe (toujours faux pour un
+ * visiteur).
  */
-export function parseContactReplies(raw: unknown): ContactReply[] {
+export function parseContactMessages(raw: unknown): ContactMessage[] {
   let value = raw;
   if (typeof value === "string") {
+    if (!value) return [];
     try {
       value = JSON.parse(value);
     } catch {
@@ -102,18 +109,20 @@ export function parseContactReplies(raw: unknown): ContactReply[] {
   }
   if (!Array.isArray(value)) return [];
 
-  const replies: ContactReply[] = [];
+  const messages: ContactMessage[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== "object") continue;
     const item = entry as Record<string, unknown>;
-    replies.push({
+    const author = item.author === "visitor" ? "visitor" : "team";
+    messages.push({
       at: String(item.at ?? ""),
+      author,
       byName: String(item.byName ?? ""),
       body: String(item.body ?? ""),
-      emailOk: item.emailOk === true,
+      emailOk: author === "team" && item.emailOk === true,
     });
   }
-  return replies;
+  return messages;
 }
 
 /** Tri d'affichage : dernière activité décroissante, création en départage. */

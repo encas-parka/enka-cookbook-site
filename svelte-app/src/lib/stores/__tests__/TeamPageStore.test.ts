@@ -64,6 +64,8 @@ const INPUT: TeamPageInput = {
   region: "bretagne",
   contactEmail: "equipe@example.test",
   contactFormEnabled: true,
+  publicEventsEnabled: true,
+  replyViaContactEmail: false,
 };
 
 function signIn(userId = USER_ID): void {

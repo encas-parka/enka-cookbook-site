@@ -51,6 +51,7 @@
   let contactFormEnabled = $state(true);
   let contactEmail = $state("");
   let publicEventsEnabled = $state(true);
+  let replyViaContactEmail = $state(false);
   // Baseline d'ouverture : signature des champs au remplissage puis après
   // save. Le dirty est dérivé, jamais recalculé par un effet (canon
   // LoanReturnForm, docs/ui-conventions.md § Formulaires d'édition).
@@ -152,6 +153,7 @@
       contactFormEnabled,
       contactEmail,
       publicEventsEnabled,
+      replyViaContactEmail,
     ]);
   }
 
@@ -167,6 +169,7 @@
     contactFormEnabled = source?.contactFormEnabled ?? true;
     contactEmail = source?.contactEmail ?? "";
     publicEventsEnabled = source?.publicEventsEnabled ?? true;
+    replyViaContactEmail = source?.replyViaContactEmail ?? false;
   }
 
   function currentPageInput(): TeamPageInput {
@@ -181,6 +184,7 @@
       contactEmail: contactEmail.trim(),
       contactFormEnabled,
       publicEventsEnabled,
+      replyViaContactEmail,
     };
   }
 
@@ -438,6 +442,7 @@
         bind:contactFormEnabled
         bind:contactEmail
         bind:publicEventsEnabled
+        bind:replyViaContactEmail
         slug={page?.slug ?? ""}
         disabled={saving || publishBusy}
         fieldError={visibleValidationError}

@@ -1,10 +1,20 @@
 import { describe, it, expect } from "vitest";
 import {
+  contactRequestStatusLabel,
   contactRequestTypeLabel,
   formatContactRequestDate,
   formatContactRequestEventDate,
 } from "../contact-request-status";
 import { formatDateDayMonthShort } from "../date-helpers";
+
+describe("contactRequestStatusLabel", () => {
+  it("new vaut À traiter, les autres libellés restent inchangés", () => {
+    expect(contactRequestStatusLabel("new")).toBe("À traiter");
+    expect(contactRequestStatusLabel("read")).toBe("Lue");
+    expect(contactRequestStatusLabel("answered")).toBe("Répondue");
+    expect(contactRequestStatusLabel("archived")).toBe("Archivée");
+  });
+});
 
 describe("formatContactRequestDate", () => {
   it("rend une chaîne vide pour une valeur vide ou invalide", () => {

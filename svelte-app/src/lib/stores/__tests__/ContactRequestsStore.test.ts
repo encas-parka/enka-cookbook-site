@@ -51,8 +51,9 @@ function requestRecord(
     senderName: "Camille Dupont",
     senderEmail: "camille@example.test",
     message: "Bonjour !",
+    subject: "",
     status: "new",
-    replies: [],
+    messages: [],
     ...overrides,
   } as TeamContactRequestsRecord;
 }
@@ -278,7 +279,7 @@ describe("ContactRequestsStore — écriture et cache", () => {
     );
   });
 
-  it("reply : envoie la réponse puis relit la demande fraîche (replies + answered)", async () => {
+  it("reply : envoie la réponse puis relit la demande fraîche (messages + answered)", async () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord({ status: "read" })]);
     await contactRequestsStore.load(TEAM_ID);
@@ -289,13 +290,14 @@ describe("ContactRequestsStore — écriture et cache", () => {
         ?.requestId;
       const reply = {
         at: pbDate(new Date()),
+        author: "team",
         byName: "Owner",
         body: "Oui, samedi !",
         emailOk: true,
       };
       await fake.collection("team_contact_requests").update(requestId!, {
         status: "answered",
-        replies: [reply],
+        messages: [reply],
       });
       return { ok: true } as never;
     });
@@ -315,8 +317,8 @@ describe("ContactRequestsStore — écriture et cache", () => {
     expect(fresh?.status).toBe("answered");
     const cached = contactRequestsStore.findRequest(TEAM_ID, REQUEST_ID);
     expect(cached?.status).toBe("answered");
-    expect(Array.isArray(cached?.replies)).toBe(true);
-    expect((cached?.replies as unknown[]).length).toBe(1);
+    expect(Array.isArray(cached?.messages)).toBe(true);
+    expect((cached?.messages as unknown[]).length).toBe(1);
   });
 
   it("reply en échec : writeError posé, exception relancée, aucune relecture", async () => {

@@ -6,18 +6,18 @@
  * garde les réglages lus par équipe pendant un TTL court (60 s), les remplace
  * à chaque écriture acceptée du responsable (ensure / update / rotate) et vide
  * tout son cache au changement d'identité. Le store ne lit ni `globalState` ni
- * `pb.authStore` : l'identité lui est notifiée (`setIdentity` / `clearIdentity`).
+ * `pb.authStore` : l'identité lui est notifiée (`setIdentity` / `clearIdentity`),
+ * et la primitive `createKeyedCache` porte les deux caches (réglages et liste
+ * des emprunteurs) avec leurs TTL, compteurs en vol, erreurs de lecture et
+ * garde d'identité.
  *
  * Aucun temps réel, aucun abonnement, aucun accès Dexie. Le jeton reste une
  * donnée owner : rien ne survit à une sortie de session ou à un changement de
  * compte.
  */
 
-import { SvelteMap } from "svelte/reactivity";
-import {
-  describeActionError,
-  describeSyncError,
-} from "$lib/utils/sync-error-messages";
+import { describeActionError } from "$lib/utils/sync-error-messages";
+import { createKeyedCache } from "$lib/utils/keyed-cache.svelte";
 import {
   ensureBorrowerSettings,
   getBorrowerSettings,
@@ -44,26 +44,15 @@ function writeErrorMessage(err: unknown): string {
   return resolveBorrowerSettingsError(err) ?? describeActionError(err);
 }
 
-interface BorrowerSettingsEntry {
-  settings: BorrowerSettings | null;
-  fetchedAt: number;
-}
-
-interface BorrowerListEntry {
-  borrowers: BorrowerLine[];
-  fetchedAt: number;
-}
-
 class TeamBorrowersStore {
-  #entries = new SvelteMap<string, BorrowerSettingsEntry>();
-  #borrowerEntries = new SvelteMap<string, BorrowerListEntry>();
-  #borrowerReadErrors = new SvelteMap<string, string>();
-  #borrowerPendingLoads = new SvelteMap<string, number>();
-  #identityUserId: string | null = null;
-  /** Échec de lecture **par équipe** — seul `load` l'écrit. */
-  #readErrors = new SvelteMap<string, string>();
-  /** Lectures en vol par équipe (compteur : deux `load` d'une même équipe). */
-  #pendingLoads = new SvelteMap<string, number>();
+  #settingsCache = createKeyedCache<BorrowerSettings | null>({
+    ttlMs: BORROWER_SETTINGS_CACHE_TTL_MS,
+    fetch: (teamId) => getBorrowerSettings(teamId),
+  });
+  #borrowersCache = createKeyedCache<BorrowerLine[]>({
+    ttlMs: BORROWER_SETTINGS_CACHE_TTL_MS,
+    fetch: (teamId) => listBorrowers(teamId),
+  });
   /** Échec d'écriture — seules les mutations l'écrivent. */
   #writeError = $state<string | null>(null);
 
@@ -73,22 +62,22 @@ class TeamBorrowersStore {
 
   /** Erreur de la dernière lecture de l'équipe, `null` sinon. */
   readError(teamId: string): string | null {
-    return this.#readErrors.get(teamId) ?? null;
+    return this.#settingsCache.readError(teamId);
   }
 
   /** Une lecture de l'équipe est-elle en vol ? */
   isLoading(teamId: string): boolean {
-    return (this.#pendingLoads.get(teamId) ?? 0) > 0;
+    return this.#settingsCache.isLoading(teamId);
   }
 
   /** L'équipe a-t-elle déjà été lue (ligne présente ou absence confirmée) ? */
   isLoaded(teamId: string): boolean {
-    return this.#entries.has(teamId);
+    return this.#settingsCache.has(teamId);
   }
 
   /** Réglages en cache de l'équipe, ou `null` (absents ou pas encore chargés). */
   settings(teamId: string): BorrowerSettings | null {
-    return this.#entries.get(teamId)?.settings ?? null;
+    return this.#settingsCache.value(teamId) ?? null;
   }
 
   /**
@@ -97,37 +86,8 @@ class TeamBorrowersStore {
    * Échec de lecture : erreur de l'équipe (`readError(teamId)`), cache
    * précédent conservé, pas d'exception.
    */
-  async load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
-    const entry = this.#entries.get(teamId);
-    const fresh =
-      entry !== undefined &&
-      Date.now() - entry.fetchedAt < BORROWER_SETTINGS_CACHE_TTL_MS;
-    if (fresh && !options.force) return;
-
-    const identityUserId = this.#identityUserId;
-    this.#pendingLoads.set(teamId, (this.#pendingLoads.get(teamId) ?? 0) + 1);
-    this.#readErrors.delete(teamId);
-    try {
-      const settings = await getBorrowerSettings(teamId);
-      // Une identité changée pendant le fetch rend le résultat caduc.
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.set(teamId, { settings, fetchedAt: Date.now() });
-      }
-    } catch (err) {
-      // Même règle : une erreur tardive d'une identité quittée ne s'affiche
-      // pas sous la nouvelle session.
-      if (this.#identityUserId === identityUserId) {
-        this.#readErrors.set(teamId, describeSyncError(err));
-      }
-      console.error(
-        "[TeamBorrowersStore] Chargement des réglages emprunteur échoué:",
-        err,
-      );
-    } finally {
-      const pending = (this.#pendingLoads.get(teamId) ?? 1) - 1;
-      if (pending > 0) this.#pendingLoads.set(teamId, pending);
-      else this.#pendingLoads.delete(teamId);
-    }
+  load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
+    return this.#settingsCache.load(teamId, options);
   }
 
   /** Assure la ligne de réglages (crée la ligne par défaut si absente) et met le cache à jour. */
@@ -152,15 +112,14 @@ class TeamBorrowersStore {
     teamId: string,
     run: () => Promise<BorrowerSettings>,
   ): Promise<BorrowerSettings> {
-    const identityUserId = this.#identityUserId;
+    const capturedIdentity = this.#settingsCache.captureIdentity();
     this.#writeError = null;
     try {
       const saved = await run();
       // Même règle que la lecture : une identité changée pendant l'écriture
       // ne doit pas réécrire le cache de la nouvelle session.
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.set(teamId, { settings: saved, fetchedAt: Date.now() });
-        this.#readErrors.delete(teamId);
+      if (this.#settingsCache.isSameIdentity(capturedIdentity)) {
+        this.#settingsCache.setEntry(teamId, saved);
       }
       return saved;
     } catch (err) {
@@ -175,22 +134,22 @@ class TeamBorrowersStore {
 
   /** Emprunteurs en cache de l'équipe (liste vide si absente ou pas encore lue). */
   borrowers(teamId: string): BorrowerLine[] {
-    return this.#borrowerEntries.get(teamId)?.borrowers ?? [];
+    return this.#borrowersCache.value(teamId) ?? [];
   }
 
   /** La liste des emprunteurs de l'équipe a-t-elle déjà été lue ? */
   areBorrowersLoaded(teamId: string): boolean {
-    return this.#borrowerEntries.has(teamId);
+    return this.#borrowersCache.has(teamId);
   }
 
   /** Une lecture de la liste des emprunteurs est-elle en vol ? */
   isLoadingBorrowers(teamId: string): boolean {
-    return (this.#borrowerPendingLoads.get(teamId) ?? 0) > 0;
+    return this.#borrowersCache.isLoading(teamId);
   }
 
   /** Erreur de la dernière lecture de la liste, `null` sinon. */
   borrowersReadError(teamId: string): string | null {
-    return this.#borrowerReadErrors.get(teamId) ?? null;
+    return this.#borrowersCache.readError(teamId);
   }
 
   /**
@@ -198,88 +157,58 @@ class TeamBorrowersStore {
    * réglages ; `force` contourne). Échec : erreur de l'équipe, cache
    * précédent conservé, pas d'exception.
    */
-  async loadBorrowers(
+  loadBorrowers(
     teamId: string,
     options: { force?: boolean } = {},
   ): Promise<void> {
-    const entry = this.#borrowerEntries.get(teamId);
-    const fresh =
-      entry !== undefined &&
-      Date.now() - entry.fetchedAt < BORROWER_SETTINGS_CACHE_TTL_MS;
-    if (fresh && !options.force) return;
-
-    const identityUserId = this.#identityUserId;
-    this.#borrowerPendingLoads.set(
-      teamId,
-      (this.#borrowerPendingLoads.get(teamId) ?? 0) + 1,
-    );
-    this.#borrowerReadErrors.delete(teamId);
-    try {
-      const borrowers = await listBorrowers(teamId);
-      if (this.#identityUserId === identityUserId) {
-        this.#borrowerEntries.set(teamId, { borrowers, fetchedAt: Date.now() });
-      }
-    } catch (err) {
-      if (this.#identityUserId === identityUserId) {
-        this.#borrowerReadErrors.set(teamId, describeSyncError(err));
-      }
-      console.error(
-        "[TeamBorrowersStore] Chargement des emprunteurs échoué:",
-        err,
-      );
-    } finally {
-      const pending = (this.#borrowerPendingLoads.get(teamId) ?? 1) - 1;
-      if (pending > 0) this.#borrowerPendingLoads.set(teamId, pending);
-      else this.#borrowerPendingLoads.delete(teamId);
-    }
+    return this.#borrowersCache.load(teamId, options);
   }
 
   /**
    * Invite des emails (ou réactive les lignes révoquées) puis rafraîchit la
    * liste par une relecture forcée. Renvoie les résultats par destinataire.
    */
-  async invite(
-    teamId: string,
-    emails: string[],
-  ): Promise<BorrowerInviteResult[]> {
-    const identityUserId = this.#identityUserId;
-    this.#writeError = null;
-    let results: BorrowerInviteResult[];
-    try {
-      results = await inviteBorrowers(teamId, emails);
-    } catch (err) {
-      this.#writeError = writeErrorMessage(err);
-      console.error(
-        "[TeamBorrowersStore] Invitation des emprunteurs échouée:",
-        err,
-      );
-      throw err;
-    }
-    if (this.#identityUserId === identityUserId) {
-      await this.loadBorrowers(teamId, { force: true });
-    }
-    return results;
+  invite(teamId: string, emails: string[]): Promise<BorrowerInviteResult[]> {
+    return this.#writeBorrowers(
+      teamId,
+      "Invitation des emprunteurs échouée",
+      () => inviteBorrowers(teamId, emails),
+    );
   }
 
   /** Révoque un emprunteur puis rafraîchit la liste (relecture forcée). */
-  async revoke(teamId: string, borrowerId: string): Promise<BorrowerLine> {
-    const identityUserId = this.#identityUserId;
+  revoke(teamId: string, borrowerId: string): Promise<BorrowerLine> {
+    return this.#writeBorrowers(
+      teamId,
+      "Révocation de l'emprunteur échouée",
+      () => revokeBorrower(borrowerId),
+    );
+  }
+
+  /**
+   * Écriture d'emprunteur commune : message d'écriture classifié et détail brut
+   * en console en cas d'échec (exception relancée), puis relecture forcée de la
+   * liste si l'identité n'a pas changé pendant l'écriture.
+   */
+  async #writeBorrowers<T>(
+    teamId: string,
+    errorLabel: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const capturedIdentity = this.#borrowersCache.captureIdentity();
     this.#writeError = null;
-    let line: BorrowerLine;
+    let result: T;
     try {
-      line = await revokeBorrower(borrowerId);
+      result = await run();
     } catch (err) {
       this.#writeError = writeErrorMessage(err);
-      console.error(
-        "[TeamBorrowersStore] Révocation de l'emprunteur échouée:",
-        err,
-      );
+      console.error(`[TeamBorrowersStore] ${errorLabel}:`, err);
       throw err;
     }
-    if (this.#identityUserId === identityUserId) {
+    if (this.#borrowersCache.isSameIdentity(capturedIdentity)) {
       await this.loadBorrowers(teamId, { force: true });
     }
-    return line;
+    return result;
   }
 
   /**
@@ -288,14 +217,9 @@ class TeamBorrowersStore {
    * sortie de session ou à un changement de compte.
    */
   setIdentity(userId: string | null): void {
-    if (userId === this.#identityUserId) return;
-    this.#identityUserId = userId;
-    this.#entries.clear();
-    this.#borrowerEntries.clear();
-    this.#readErrors.clear();
-    this.#borrowerReadErrors.clear();
-    this.#pendingLoads.clear();
-    this.#borrowerPendingLoads.clear();
+    if (userId === this.#settingsCache.captureIdentity()) return;
+    this.#settingsCache.setIdentity(userId);
+    this.#borrowersCache.setIdentity(userId);
     this.#writeError = null;
   }
 
@@ -306,13 +230,8 @@ class TeamBorrowersStore {
 
   /** Vide tout le cache (tests, outils). */
   softReset(): void {
-    this.#entries.clear();
-    this.#borrowerEntries.clear();
-    this.#identityUserId = null;
-    this.#readErrors.clear();
-    this.#borrowerReadErrors.clear();
-    this.#pendingLoads.clear();
-    this.#borrowerPendingLoads.clear();
+    this.#settingsCache.softReset();
+    this.#borrowersCache.softReset();
     this.#writeError = null;
   }
 }

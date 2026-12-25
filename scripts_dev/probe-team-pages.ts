@@ -415,11 +415,12 @@ async function main(): Promise<void> {
         fieldNames.includes("region") &&
         fieldNames.includes("contactFormEnabled") &&
         fieldNames.includes("publicEventsEnabled") &&
+        fieldNames.includes("replyViaContactEmail") &&
         fieldNames.includes("created") &&
         fieldNames.includes("updated") &&
         indexStrings.includes("idx_team_pages_team") &&
         indexStrings.includes("idx_team_pages_slug"),
-      `champs=${fieldNames.join(",")} index uniques presents=${indexStrings.includes("idx_team_pages_slug") && indexStrings.includes("idx_team_pages_team")}`,
+      `champs=${fieldNames.join(",")} index uniques presents=${indexStrings.includes("idx_team_pages_slug") && indexStrings.includes("idx_team_pages_team")} replyViaContactEmail=${fieldNames.includes("replyViaContactEmail")}`,
     );
 
     const teamsSchema = await request("/api/collections/teams", {
@@ -461,13 +462,19 @@ async function main(): Promise<void> {
         contactFieldNames.includes("eventCovers") &&
         contactFieldNames.includes("eventLocation") &&
         contactFieldNames.includes("status") &&
-        contactFieldNames.includes("replies") &&
+        contactFieldNames.includes("messages") &&
+        !contactFieldNames.includes("replies") &&
+        contactFieldNames.includes("subject") &&
+        contactFieldNames.includes("replyToken") &&
         contactSchema.json?.createRule === null &&
         contactListRule.includes("team.members") &&
-        contactUpdateRule.includes("@request.body.replies:changed = false") &&
+        contactUpdateRule.includes("@request.body.messages:changed = false") &&
         contactDeleteRule.includes("team.owners") &&
-        contactIndexStrings.includes("idx_team_contact_requests_team_updated"),
-      `champs=${contactFieldNames.join(",")}, createRule=${JSON.stringify(contactSchema.json?.createRule)}, index=${contactIndexStrings.includes("idx_team_contact_requests_team_updated")}, regles list=${contactListRule.includes("team.members")} update=${contactUpdateRule.includes("@request.body.replies:changed = false")} delete=${contactDeleteRule.includes("team.owners")}`,
+        contactIndexStrings.includes(
+          "idx_team_contact_requests_team_updated",
+        ) &&
+        contactIndexStrings.includes("idx_team_contact_requests_reply_token"),
+      `champs=${contactFieldNames.join(",")}, createRule=${JSON.stringify(contactSchema.json?.createRule)}, index=${contactIndexStrings.includes("idx_team_contact_requests_team_updated") && contactIndexStrings.includes("idx_team_contact_requests_reply_token")}, regles list=${contactListRule.includes("team.members")} update=${contactUpdateRule.includes("@request.body.messages:changed = false")} delete=${contactDeleteRule.includes("team.owners")}`,
     );
 
     const cronsRes = await request("/api/crons", { token: adminToken });
@@ -1358,7 +1365,12 @@ async function main(): Promise<void> {
       `/cantines/${formOffSlug}/contact`,
       {
         method: "POST",
-        form: { senderName: "x", senderEmail: "x@y.test", message: "m" },
+        form: {
+          senderName: "x",
+          senderEmail: "x@y.test",
+          subject: "Objet de la sonde",
+          message: "m",
+        },
       },
     );
     check(
@@ -1724,7 +1736,7 @@ async function main(): Promise<void> {
       return res.json;
     }
 
-    function parseReplies(value: unknown): unknown[] | null {
+    function parseMessages(value: unknown): unknown[] | null {
       if (Array.isArray(value)) return value;
       if (typeof value === "string") {
         try {
@@ -1746,6 +1758,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "  Camille   Dupont ",
         senderEmail: " camille@example.test ",
+        subject: "Objet de la sonde",
         message: "Bonjour !\r\n\r\nPouvez-vous cuisiner samedi ?\r\n",
         requestType: "other",
         eventDate: "2026-06-20",
@@ -1766,7 +1779,7 @@ async function main(): Promise<void> {
     const validRecord = afterValidContacts.find(
       (item) => item.senderEmail === "camille@example.test",
     );
-    const validReplies = parseReplies(validRecord?.replies);
+    const validMessages = parseMessages(validRecord?.messages);
     check(
       failures,
       "contact-record-new-cree",
@@ -1777,12 +1790,15 @@ async function main(): Promise<void> {
         validRecord.senderName === "Camille Dupont" &&
         validRecord.message === "Bonjour !\n\nPouvez-vous cuisiner samedi ?" &&
         validRecord.requestType === "other" &&
+        validRecord.subject === "Objet de la sonde" &&
+        typeof validRecord.replyToken === "string" &&
+        validRecord.replyToken.length === 32 &&
         !validRecord.eventDate &&
         !validRecord.eventCovers &&
         !validRecord.eventLocation &&
-        Array.isArray(validReplies) &&
-        validReplies.length === 0,
-      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, requestType: validRecord?.requestType, eventDate: validRecord?.eventDate, eventCovers: validRecord?.eventCovers, eventLocation: validRecord?.eventLocation, replies: validRecord?.replies })}`,
+        Array.isArray(validMessages) &&
+        validMessages.length === 0,
+      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, requestType: validRecord?.requestType, eventDate: validRecord?.eventDate, eventCovers: validRecord?.eventCovers, eventLocation: validRecord?.eventLocation, replies: validRecord?.messages })}`,
     );
     const logAfterValid = readFileSync(SERVER_LOG, "utf-8");
     const dryRunLine = logAfterValid
@@ -1809,6 +1825,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Bot",
         senderEmail: "bot@example.test",
+        subject: "Objet de la sonde",
         message: "Message indesirable",
         website: "https://spam.example",
       },
@@ -1830,6 +1847,7 @@ async function main(): Promise<void> {
       form: {
         senderName: `<script>alert("xss")</script> Camille`,
         senderEmail: "pas-un-email",
+        subject: "Objet de la sonde",
         message: "",
       },
     });
@@ -1867,6 +1885,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Camille",
         senderEmail: "pas-un-email",
+        subject: "Objet de la sonde",
         message: "Mon message conservé",
       },
     });
@@ -1891,6 +1910,7 @@ async function main(): Promise<void> {
         requestType: "event",
         senderName: "Camille Événement",
         senderEmail: "camille.event@example.test",
+        subject: "Objet de la sonde",
         message: "Proposition sans date",
         eventCovers: "40",
         eventLocation: "Salle des fêtes",
@@ -1918,6 +1938,7 @@ async function main(): Promise<void> {
         requestType: "event",
         senderName: "Camille Événement",
         senderEmail: "camille.event@example.test",
+        subject: "Objet de la sonde",
         message: "Proposition de cantine",
         eventDate: "2026-06-20",
         eventCovers: "40",
@@ -1950,6 +1971,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Camille",
         senderEmail: "camille@example.test",
+        subject: "Objet de la sonde",
         message: "Bonjour",
       },
     });
@@ -1960,6 +1982,7 @@ async function main(): Promise<void> {
         form: {
           senderName: "Camille",
           senderEmail: "camille@example.test",
+          subject: "Objet de la sonde",
           message: "Bonjour",
         },
       },
@@ -1971,6 +1994,7 @@ async function main(): Promise<void> {
         form: {
           senderName: "Camille",
           senderEmail: "camille@example.test",
+          subject: "Objet de la sonde",
           message: "Bonjour",
         },
       },
@@ -2073,6 +2097,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Camille",
         senderEmail: "camille@example.test",
+        subject: "Objet de la sonde",
         message: "x".repeat(17 * 1024),
       },
     });
@@ -2096,6 +2121,7 @@ async function main(): Promise<void> {
           team: teamA.id,
           senderName: "X",
           senderEmail: "x@example.test",
+          subject: "Objet de la sonde",
           message: "m",
           status: "new",
         },
@@ -2110,6 +2136,7 @@ async function main(): Promise<void> {
           team: teamA.id,
           senderName: "X",
           senderEmail: "x@example.test",
+          subject: "Objet de la sonde",
           message: "m",
           status: "new",
         },
@@ -2129,9 +2156,10 @@ async function main(): Promise<void> {
       team: teamA.id,
       senderName: "Visiteur Test",
       senderEmail: "visiteur.regles@example.test",
+      subject: "Objet de la sonde",
       message: "Demande de test des regles",
       status: "new",
-      replies: [],
+      messages: [],
     });
     const ruleFixtureId = String(ruleFixture?.id ?? "");
 
@@ -2181,8 +2209,8 @@ async function main(): Promise<void> {
         afterRead.status === 200 &&
         afterRead.json?.status === "read" &&
         afterRead.json?.senderName === "Visiteur Test" &&
-        (parseReplies(afterRead.json?.replies) ?? []).length === 0,
-      `patch=${readPatch.status}, status=${readPatch.json?.status}, conserve=${JSON.stringify({ status: afterRead.json?.status, senderName: afterRead.json?.senderName, replies: afterRead.json?.replies })}`,
+        (parseMessages(afterRead.json?.messages) ?? []).length === 0,
+      `patch=${readPatch.status}, status=${readPatch.json?.status}, conserve=${JSON.stringify({ status: afterRead.json?.status, senderName: afterRead.json?.senderName, replies: afterRead.json?.messages })}`,
     );
 
     const answeredPatch = await patchContact(
@@ -2209,11 +2237,11 @@ async function main(): Promise<void> {
       { status: "read", senderName: "Pirate" },
       member.token,
     );
-    const repliesChangePatch = await patchContact(
+    const messagesChangePatch = await patchContact(
       ruleFixtureId,
       {
         status: "read",
-        replies: [
+        messages: [
           {
             at: "2026-01-01T00:00:00.000Z",
             byName: "Pirate",
@@ -2230,11 +2258,12 @@ async function main(): Promise<void> {
       "rule-contact-update-champs-figes-refuses",
       [400, 403, 404].includes(backToNewPatch.status) &&
         [400, 403, 404].includes(senderChangePatch.status) &&
-        [400, 403, 404].includes(repliesChangePatch.status) &&
+        [400, 403, 404].includes(messagesChangePatch.status) &&
         afterRefusedMutations.json?.status === "read" &&
         afterRefusedMutations.json?.senderName === "Visiteur Test" &&
-        (parseReplies(afterRefusedMutations.json?.replies) ?? []).length === 0,
-      `new=${backToNewPatch.status}, senderName=${senderChangePatch.status}, replies=${repliesChangePatch.status}, conserve=${JSON.stringify({ status: afterRefusedMutations.json?.status, senderName: afterRefusedMutations.json?.senderName, replies: afterRefusedMutations.json?.replies })}`,
+        (parseMessages(afterRefusedMutations.json?.messages) ?? []).length ===
+          0,
+      `new=${backToNewPatch.status}, senderName=${senderChangePatch.status}, replies=${messagesChangePatch.status}, conserve=${JSON.stringify({ status: afterRefusedMutations.json?.status, senderName: afterRefusedMutations.json?.senderName, replies: afterRefusedMutations.json?.messages })}`,
     );
 
     const archivePatch = await patchContact(
@@ -2313,6 +2342,7 @@ async function main(): Promise<void> {
           form: {
             senderName: "Camille Cascade",
             senderEmail: "cascade.contact@example.test",
+            subject: "Objet de la sonde",
             message: "Demande de cascade",
           },
         },
@@ -2400,6 +2430,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Visiteur T4a",
         senderEmail: notif1Email,
+        subject: "Objet de la sonde",
         message: "Notification opt-in",
       },
     });
@@ -2434,6 +2465,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Visiteur T4b",
         senderEmail: notif2Email,
+        subject: "Objet de la sonde",
         message: "Notification dedoublonnee",
       },
     });
@@ -2464,9 +2496,10 @@ async function main(): Promise<void> {
       team: teamA.id,
       senderName: "Visiteur Réponse",
       senderEmail: replyDryEmail,
+      subject: "Objet de la sonde",
       message: "Puis-je avoir une réponse ?",
       status: "new",
-      replies: [],
+      messages: [],
     });
     const markReadReply = await patchContact(
       replyDryRequest.id,
@@ -2490,8 +2523,8 @@ async function main(): Promise<void> {
         replyAnon.status === 401 &&
         replyOther.status === 403 &&
         afterRefusedReply.json?.status === "read" &&
-        (parseReplies(afterRefusedReply.json?.replies) ?? []).length === 0,
-      `markRead=${markReadReply.status}, anon=${replyAnon.status}, non-membre=${replyOther.status}, status=${afterRefusedReply.json?.status}, replies=${JSON.stringify(afterRefusedReply.json?.replies)}`,
+        (parseMessages(afterRefusedReply.json?.messages) ?? []).length === 0,
+      `markRead=${markReadReply.status}, anon=${replyAnon.status}, non-membre=${replyOther.status}, status=${afterRefusedReply.json?.status}, replies=${JSON.stringify(afterRefusedReply.json?.messages)}`,
     );
 
     const replyDry = await request("/api/enka/contact-reply", {
@@ -2503,9 +2536,9 @@ async function main(): Promise<void> {
       },
     });
     const afterReplyDry = await getContactRecord(replyDryRequest.id);
-    const dryReplies = (parseReplies(afterReplyDry.json?.replies) ??
+    const dryMessages = (parseMessages(afterReplyDry.json?.messages) ??
       []) as Array<Record<string, unknown>>;
-    const dryEntry = dryReplies[0];
+    const dryEntry = dryMessages[0];
     const dryReplyLog = readFileSync(SERVER_LOG, "utf-8")
       .split("\n")
       .find((line) =>
@@ -2519,7 +2552,7 @@ async function main(): Promise<void> {
       replyDry.status === 200 &&
         replyDry.json?.ok === true &&
         afterReplyDry.json?.status === "answered" &&
-        dryReplies.length === 1 &&
+        dryMessages.length === 1 &&
         dryEntry?.byName === "Probe member" &&
         dryEntry?.body ===
           "Merci pour votre message !\n\nNous répondons samedi." &&
@@ -2529,7 +2562,7 @@ async function main(): Promise<void> {
         !!dryReplyLog &&
         dryReplyLog.includes(`destinataire=${replyDryEmail}`) &&
         dryReplyLog.includes("Re : votre demande à Cantine du Port Élégance"),
-      `status=${replyDry.status}, ok=${replyDry.json?.ok}, record=${afterReplyDry.json?.status}, replies=${JSON.stringify(dryReplies)}, log=${JSON.stringify(dryReplyLog ?? "")}`,
+      `status=${replyDry.status}, ok=${replyDry.json?.ok}, record=${afterReplyDry.json?.status}, replies=${JSON.stringify(dryMessages)}, log=${JSON.stringify(dryReplyLog ?? "")}`,
     );
 
     const replyEmpty = await request("/api/enka/contact-reply", {
@@ -2561,8 +2594,8 @@ async function main(): Promise<void> {
       ) &&
         replyUnknown.status === 404 &&
         afterValidationReply.json?.status === "answered" &&
-        (parseReplies(afterValidationReply.json?.replies) ?? []).length === 1,
-      `empty=${replyEmpty.status}, long=${replyTooLong.status}, sansId=${replyNoId.status}, inconnue=${replyUnknown.status}, replies=${(parseReplies(afterValidationReply.json?.replies) ?? []).length}`,
+        (parseMessages(afterValidationReply.json?.messages) ?? []).length === 1,
+      `empty=${replyEmpty.status}, long=${replyTooLong.status}, sansId=${replyNoId.status}, inconnue=${replyUnknown.status}, replies=${(parseMessages(afterValidationReply.json?.messages) ?? []).length}`,
     );
 
     // Page absente pour l'equipe : erreur explicite, aucune ecriture.
@@ -2575,9 +2608,10 @@ async function main(): Promise<void> {
       team: teamNoPage.id,
       senderName: "Visiteur Sans Page",
       senderEmail: `t4-nopage-${suffix}@example.test`,
+      subject: "Objet de la sonde",
       message: "Bonjour",
       status: "new",
-      replies: [],
+      messages: [],
     });
     const replyNoPage = await request("/api/enka/contact-reply", {
       method: "POST",
@@ -2591,7 +2625,7 @@ async function main(): Promise<void> {
       replyNoPage.status === 400 &&
         replyNoPage.text.includes("page publique") &&
         afterNoPageReply.json?.status === "new" &&
-        (parseReplies(afterNoPageReply.json?.replies) ?? []).length === 0,
+        (parseMessages(afterNoPageReply.json?.messages) ?? []).length === 0,
       `status=${replyNoPage.status}, body=${replyNoPage.text.slice(0, 140)}, record=${afterNoPageReply.json?.status}`,
     );
 
@@ -3523,17 +3557,19 @@ async function main(): Promise<void> {
       team: teamA.id,
       senderName: "Ancienne demande",
       senderEmail: "purge-old@example.test",
+      subject: "Objet de la sonde",
       message: "PURGE_OLD",
       status: "new",
-      replies: [],
+      messages: [],
     });
     const purgeRecent = await createAdminContact({
       team: teamA.id,
       senderName: "Demande recente",
       senderEmail: "purge-recent@example.test",
+      subject: "Objet de la sonde",
       message: "PURGE_RECENT",
       status: "new",
-      replies: [],
+      messages: [],
     });
 
     await stopPb(running);
@@ -3588,7 +3624,12 @@ async function main(): Promise<void> {
     const noBaseMerci = await request(merciPath);
     const noBaseErrorPost = await request(contactPath, {
       method: "POST",
-      form: { senderName: "Camille", senderEmail: "pas-un-email", message: "" },
+      form: {
+        senderName: "Camille",
+        senderEmail: "pas-un-email",
+        subject: "Objet de la sonde",
+        message: "",
+      },
     });
     const baseMissingValidEmail = `base-absente-${suffix}@example.test`;
     const noBaseValidPost = await request(contactPath, {
@@ -3596,6 +3637,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Sans Base",
         senderEmail: baseMissingValidEmail,
+        subject: "Objet de la sonde",
         message: "Demande sans base",
       },
     });
@@ -3648,6 +3690,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Camille",
         senderEmail: "pas-un-email",
+        subject: "Objet de la sonde",
         message: "Bonjour",
       },
     });
@@ -3657,6 +3700,7 @@ async function main(): Promise<void> {
       form: {
         senderName: "Sans Contact",
         senderEmail: contactMissingValidEmail,
+        subject: "Objet de la sonde",
         message: "Demande sans email association",
       },
     });
@@ -3802,9 +3846,10 @@ async function main(): Promise<void> {
       team: teamA.id,
       senderName: "Visiteur Échec SMTP",
       senderEmail: `t4-smtp-fail-${suffix}@example.test`,
+      subject: "Objet de la sonde",
       message: "Réponse en échec",
       status: "new",
-      replies: [],
+      messages: [],
     });
     const failedReply = await request("/api/enka/contact-reply", {
       method: "POST",
@@ -3820,8 +3865,8 @@ async function main(): Promise<void> {
       "contact-reply-echec-smtp-sans-ecriture",
       failedReply.status >= 500 &&
         afterFailedReply.json?.status === "new" &&
-        (parseReplies(afterFailedReply.json?.replies) ?? []).length === 0,
-      `http=${failedReply.status}, body=${failedReply.text.slice(0, 120)}, record=${afterFailedReply.json?.status}, replies=${JSON.stringify(afterFailedReply.json?.replies)}`,
+        (parseMessages(afterFailedReply.json?.messages) ?? []).length === 0,
+      `http=${failedReply.status}, body=${failedReply.text.slice(0, 120)}, record=${afterFailedReply.json?.status}, replies=${JSON.stringify(afterFailedReply.json?.messages)}`,
     );
 
     // 14b. SMTP reel via smtp-sink : envoi reussi -> reply + answered et
@@ -3847,9 +3892,10 @@ async function main(): Promise<void> {
         team: teamA.id,
         senderName: "Visiteur SMTP Réel",
         senderEmail: realMailEmail,
+        subject: "Objet de la sonde",
         message: "Réponse réelle",
         status: "new",
-        replies: [],
+        messages: [],
       });
       const realReply = await request("/api/enka/contact-reply", {
         method: "POST",
@@ -3880,7 +3926,7 @@ async function main(): Promise<void> {
         String(message?.headers?.to ?? "").includes(realMailEmail),
       );
       const replyToHeader = replyMessage?.headers?.replyTo ?? null;
-      const realReplies = (parseReplies(afterRealReply.json?.replies) ??
+      const realMessages = (parseMessages(afterRealReply.json?.messages) ??
         []) as Array<Record<string, unknown>>;
       check(
         failures,
@@ -3888,11 +3934,11 @@ async function main(): Promise<void> {
         realReply.status === 200 &&
           realReply.json?.ok === true &&
           afterRealReply.json?.status === "answered" &&
-          realReplies.length === 1 &&
-          realReplies[0]?.emailOk === true &&
+          realMessages.length === 1 &&
+          realMessages[0]?.emailOk === true &&
           !!replyMessage &&
           replyToHeader === "equipe-a@example.test",
-        `http=${realReply.status}, record=${afterRealReply.json?.status}, replies=${JSON.stringify(realReplies)}, messages=${sinkMessages.length}, to=${replyMessage?.headers?.to}, replyTo=${JSON.stringify(replyToHeader)}`,
+        `http=${realReply.status}, record=${afterRealReply.json?.status}, replies=${JSON.stringify(realMessages)}, messages=${sinkMessages.length}, to=${replyMessage?.headers?.to}, replyTo=${JSON.stringify(replyToHeader)}`,
       );
     } finally {
       try {

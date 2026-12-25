@@ -1,6 +1,10 @@
 /**
- * Notification d'une nouvelle demande de contact aux destinataires de
- * l'equipe — logique injectable, testable sous Vitest par import direct.
+ * Notifications de contact aux destinataires de l'equipe — logique
+ * injectable, testable sous Vitest par import direct :
+ *   - `notifyNewContactRequest` : nouvelle demande de contact (objet et champs
+ *     visiteur) ;
+ *   - `notifyContactVisitorReply` : reponse du visiteur depuis la page du lien
+ *     a jeton (`options.body`), lien vers la demande dans le tableau de bord.
  *
  * Aucun `require` inter-libs ni acces `$app`/`$os` : l'appelant fournit
  * `app`, `mailer`, `templates`, `baseUrl`, `dryRun` et un `log`. Toutes les
@@ -255,6 +259,7 @@ function notifyNewContactRequest(options) {
       teamName: readField(team, "name").trim(),
       senderName: readField(request, "senderName").trim(),
       senderEmail: readField(request, "senderEmail").trim(),
+      subject: readField(request, "subject"),
       message: readField(request, "message"),
       requestType: readField(request, "requestType"),
       eventDate: readField(request, "eventDate"),
@@ -323,10 +328,141 @@ function notifyNewContactRequest(options) {
   return result;
 }
 
+/**
+ * Notifie les destinataires d'une reponse du visiteur depuis la page de
+ * conversation du lien a jeton. Memes destinataires, meme structure de
+ * resultat et meme regime best-effort que `notifyNewContactRequest` ;
+ * `options.body` porte le texte de la reponse visiteur.
+ *
+ * @param {Object} options
+ * @param {Object} options.app
+ * @param {Object} options.team record `teams` (owners, members, name)
+ * @param {Object} options.request record `team_contact_requests` (id, team, senderName, subject, requestType)
+ * @param {string} options.body reponse du visiteur (deja validee par la route)
+ * @param {Object} options.mailer module `lib/mailer.js` (sendBatch)
+ * @param {Object} options.templates module `lib/email-templates.js` (buildContactVisitorReplyNotificationEmail)
+ * @param {string} [options.baseUrl] base publique sans slash final ; vide/absente = saut
+ * @param {boolean} [options.dryRun]
+ * @param {function(string): void} [options.log]
+ * @returns {{ ok: boolean, skipped: string, dryRun: boolean, recipients: Array<{ userId: string, email: string }>, sent: number, failed: number, error: string }}
+ */
+function notifyContactVisitorReply(options) {
+  var opts = options || {};
+  var log = typeof opts.log === "function" ? opts.log : function () {};
+  var request = opts.request || {};
+  var team = opts.team || {};
+  var requestId = readField(request, "id");
+  var result = {
+    ok: false,
+    skipped: "",
+    dryRun: opts.dryRun === true,
+    recipients: [],
+    sent: 0,
+    failed: 0,
+    error: "",
+  };
+
+  var baseUrl = String(opts.baseUrl || "").replace(/\/+$/, "");
+  if (!baseUrl) {
+    log(
+      LOG_PREFIX +
+        " notification sautée: ENKA_BASE_URL manquante (réponse demande " +
+        requestId +
+        ")",
+    );
+    result.skipped = "base-url";
+    return result;
+  }
+
+  var recipients = collectRecipientEmails({ app: opts.app, team: team });
+  result.recipients = recipients;
+  if (!recipients.length) {
+    log(
+      LOG_PREFIX +
+        " notification sautée: aucun destinataire (réponse demande " +
+        requestId +
+        ")",
+    );
+    result.skipped = "no-recipients";
+    return result;
+  }
+
+  var built;
+  try {
+    built = opts.templates.buildContactVisitorReplyNotificationEmail({
+      teamName: readField(team, "name").trim(),
+      senderName: readField(request, "senderName").trim(),
+      body: String(opts.body || ""),
+      subject: readField(request, "subject"),
+      requestType: readField(request, "requestType"),
+      teamId: readField(request, "team") || readField(team, "id"),
+      requestId: requestId,
+      baseUrl: baseUrl,
+    });
+  } catch (err) {
+    log(LOG_PREFIX + " notification sautée: template en échec: " + err);
+    result.skipped = "template";
+    return result;
+  }
+
+  if (opts.dryRun === true) {
+    var addresses = [];
+    for (var d = 0; d < recipients.length; d++) {
+      addresses.push(recipients[d].email);
+    }
+    log(
+      DRY_RUN_PREFIX +
+        " réponse visiteur demande=" +
+        requestId +
+        " destinataires=" +
+        addresses.join(",") +
+        " sujet=" +
+        built.subject,
+    );
+    result.ok = true;
+    result.sent = recipients.length;
+    return result;
+  }
+
+  var emails = [];
+  for (var e = 0; e < recipients.length; e++) {
+    emails.push({
+      to: recipients[e].email,
+      subject: built.subject,
+      html: built.html,
+    });
+  }
+
+  try {
+    var sendResults =
+      typeof opts.mailer.sendBatch === "function"
+        ? opts.mailer.sendBatch(emails, "contact-notifications")
+        : [];
+    var okCount = 0;
+    var failedCount = 0;
+    for (var r = 0; r < recipients.length; r++) {
+      var outcome = Array.isArray(sendResults) ? sendResults[r] : null;
+      if (outcome && outcome.ok) okCount++;
+      else failedCount++;
+    }
+    result.sent = okCount;
+    result.failed = failedCount;
+    result.ok = okCount > 0 && failedCount === 0;
+    if (failedCount > 0) result.error = "envoi partiel ou échoué";
+  } catch (err) {
+    log(LOG_PREFIX + " échec envoi notification: " + err);
+    result.error = String(err);
+    result.failed = recipients.length;
+  }
+
+  return result;
+}
+
 module.exports = {
   DRY_RUN_PREFIX: DRY_RUN_PREFIX,
   LOG_PREFIX: LOG_PREFIX,
   collectRecipientUserIds: collectRecipientUserIds,
   collectRecipientEmails: collectRecipientEmails,
   notifyNewContactRequest: notifyNewContactRequest,
+  notifyContactVisitorReply: notifyContactVisitorReply,
 };

@@ -5,8 +5,9 @@
  * Les gabarits Go (`views/team-pages/*.html`) ne font qu'afficher les
  * valeurs produites ici : titres, meta description tronquee proprement,
  * canonical, balises Open Graph/Twitter, JSON-LD Organization, booleens
- * d'affichage, cartes de l'annuaire, filtre par region, modeles 404 et
- * merci. Toutes les valeurs publiques viennent de la page (`team_pages` :
+ * d'affichage, cartes de l'annuaire, filtre par region, modeles 404, merci et
+ * conversation a jeton (chronologie minimale date/canal, jamais les corps).
+ * Toutes les valeurs publiques viennent de la page (`team_pages` :
  * name, city, department, annonces, region, summary, body) ; les champs
  * sensibles (contactEmail, membres, owners) ne sont jamais copies dans le
  * modele.
@@ -61,6 +62,79 @@ var REGIONS = [
 var REGION_SLUGS = REGIONS.map(function (region) {
   return region.slug;
 });
+
+// Mois français alignés sur `team-page-events.js` (formatage sans Intl).
+var MONTHS = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+];
+
+/** Dernier dimanche du mois (index 0 = janvier), a 01:00 UTC. */
+function lastSundayUtc(year, monthIndex) {
+  var last = new Date(Date.UTC(year, monthIndex + 1, 0));
+  var lastDate = last.getUTCDate() - last.getUTCDay();
+  return Date.UTC(year, monthIndex, lastDate, 1, 0, 0, 0);
+}
+
+/**
+ * Decalage horaire de Paris pour un instant UTC (+60 min CET, +120 min CEST),
+ * arithmetique pure independante du fuseau du processus.
+ */
+function parisOffsetMinutes(instantMs) {
+  var year = new Date(instantMs).getUTCFullYear();
+  var dstStart = lastSundayUtc(year, 2);
+  var dstEnd = lastSundayUtc(year, 9);
+  return instantMs >= dstStart && instantMs < dstEnd ? 120 : 60;
+}
+
+function parseUtcInstantMs(value) {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return value;
+  var textValue = String(
+    value === undefined || value === null ? "" : value,
+  ).trim();
+  if (!textValue) return NaN;
+  var match =
+    /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?\s*Z?$/.exec(
+      textValue,
+    );
+  if (!match) return Date.parse(textValue);
+  var fraction = match[7] || "";
+  while (fraction.length < 3) fraction += "0";
+  return Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4] || 0),
+    Number(match[5] || 0),
+    Number(match[6] || 0),
+    Number(fraction || 0),
+  );
+}
+
+/**
+ * Date d'un instant en journee locale Europe/Paris, formatee en francais
+ * (« 24 décembre 2026 »), sans dependre du fuseau du processus ni d'Intl.
+ */
+function formatParisDayLabel(value) {
+  var instantMs = parseUtcInstantMs(value);
+  if (isNaN(instantMs)) return "";
+  var local = new Date(instantMs + parisOffsetMinutes(instantMs) * 60000);
+  var month = local.getUTCMonth() + 1;
+  return (
+    local.getUTCDate() + " " + MONTHS[month - 1] + " " + local.getUTCFullYear()
+  );
+}
 
 function cleanText(value) {
   return String(value === undefined || value === null ? "" : value)
@@ -261,6 +335,7 @@ function buildTeamPageModel(options) {
   var contactValues = {
     senderName: String(formValuesInput.senderName || ""),
     senderEmail: String(formValuesInput.senderEmail || ""),
+    subject: String(formValuesInput.subject || ""),
     message: String(formValuesInput.message || ""),
     requestType: formValuesInput.requestType === "event" ? "event" : "other",
     eventDate: String(formValuesInput.eventDate || ""),
@@ -279,6 +354,7 @@ function buildTeamPageModel(options) {
     "eventLocation",
     "senderName",
     "senderEmail",
+    "subject",
     "message",
   ];
   for (var f = 0; f < errorFields.length; f++) {
@@ -328,6 +404,7 @@ function buildTeamPageModel(options) {
   model.contactAria = {
     senderName: contactErrors.senderName ? "senderName-error" : "",
     senderEmail: contactErrors.senderEmail ? "senderEmail-error" : "",
+    subject: contactErrors.subject ? "subject-error" : "",
     message: contactErrors.message
       ? "message-error message-hint"
       : "message-hint",
@@ -455,6 +532,85 @@ function buildNotFoundModel(options) {
 }
 
 /**
+ * Modele de la page de conversation du lien a jeton
+ * (`/cantines/{slug}/conversation/{token}`). Minimal par construction :
+ * uniquement le nom public de l'equipe, l'objet, la chronologie
+ * date/canal (`timeline` de `team-conversation.js::buildTimeline`) et le
+ * formulaire de reponse — jamais un corps de message existant, ni le nom ou
+ * l'email du visiteur.
+ *
+ * @param {Object} options
+ * @param {Object} [options.page] { name } nom public (peut etre vide)
+ * @param {string} [options.subject]
+ * @param {Array<{date: string, author: string}>} [options.timeline]
+ * @param {boolean} [options.confirmation] banniere apres envoi (`?envoye=1`)
+ * @param {string} [options.associationEmail]
+ * @param {string} [options.formAction] action du formulaire (token deja encode)
+ * @param {{ values?: { body?: string }, errors?: { body?: string } }} [options.form]
+ * @returns {Object}
+ */
+function buildConversationModel(options) {
+  var input = options || {};
+  var pageInput = input.page || {};
+  var teamName = cleanText(pageInput.name);
+  var subject = String(
+    input.subject === undefined || input.subject === null ? "" : input.subject,
+  ).trim();
+  var confirmation = input.confirmation === true;
+  var timeline = Array.isArray(input.timeline) ? input.timeline : [];
+  var formInput = input.form || {};
+  var formValuesInput = formInput.values || {};
+  var formErrorsInput = formInput.errors || {};
+
+  var entries = [];
+  for (var i = 0; i < timeline.length; i++) {
+    var rawEntry = timeline[i] || {};
+    var author =
+      String(rawEntry.author || "") === "visitor" ? "visitor" : "team";
+    var authorText;
+    if (author === "visitor") {
+      authorText =
+        i === 0 ? "Votre message" : "Votre message (envoyé depuis cette page)";
+    } else {
+      authorText = "Réponse de l'équipe (envoyée par email)";
+    }
+    entries.push({
+      dateText: formatParisDayLabel(rawEntry.date),
+      authorText: authorText,
+    });
+  }
+
+  var title =
+    (teamName ? "Conversation avec " + teamName : "Conversation") +
+    " | " +
+    SITE_NAME;
+  var model = baseModel(String(input.associationEmail || ""));
+  model.title = title;
+  model.teamName = teamName;
+  model.subject = subject;
+  model.entries = entries;
+  model.confirmation = confirmation;
+  model.confirmationText = confirmation
+    ? "Votre réponse a bien été envoyée à l'équipe."
+    : "";
+  model.formAction = String(input.formAction || "");
+  model.values = {
+    body: String(
+      formValuesInput.body === undefined || formValuesInput.body === null
+        ? ""
+        : formValuesInput.body,
+    ),
+  };
+  var bodyError = formErrorsInput.body ? String(formErrorsInput.body) : "";
+  model.errors = bodyError ? { body: bodyError } : {};
+  model.errorList = bodyError ? [bodyError] : [];
+  model.hasErrors = Boolean(bodyError);
+  model.aria = { body: bodyError ? "body-error body-hint" : "body-hint" };
+  model.robots = "noindex";
+  return model;
+}
+
+/**
  * Modele de la page de confirmation d'envoi `/cantines/{slug}/merci`.
  *
  * @param {Object} options
@@ -486,6 +642,7 @@ module.exports = {
   truncateText: truncateText,
   PREVIEW_CSP: PREVIEW_CSP,
   buildTeamPageModel: buildTeamPageModel,
+  buildConversationModel: buildConversationModel,
   buildDirectoryModel: buildDirectoryModel,
   buildNotFoundModel: buildNotFoundModel,
   buildThanksModel: buildThanksModel,

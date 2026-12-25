@@ -11,6 +11,7 @@ import * as contactModule from "../../../../../pocketbase/pb_hooks/lib/team-cont
 interface EvaluationValues {
   senderName: string;
   senderEmail: string;
+  subject: string;
   message: string;
   requestType: "event" | "other";
   eventDate: string;
@@ -29,7 +30,11 @@ interface Evaluation {
 const contact = contactModule as unknown as {
   SENDER_NAME_MAX: number;
   SENDER_EMAIL_MAX: number;
+  SUBJECT_MAX: number;
   MESSAGE_MAX: number;
+  REPLY_BODY_MAX: number;
+  REPLY_TOKEN_LENGTH: number;
+  REPLY_TOKEN_ALPHABET: string;
   EVENT_LOCATION_MAX: number;
   EVENT_COVERS_MAX: number;
   FIELD_ORDER: string[];
@@ -38,13 +43,16 @@ const contact = contactModule as unknown as {
   normalizeRequestType: (raw: unknown) => "event" | "other";
   isValidEventDate: (value: unknown) => boolean;
   normalizeEventCovers: (raw: unknown) => string;
+  normalizeSubject: (raw: unknown) => string;
   isValidEmail: (value: unknown) => boolean;
-  computeRetentionCutoff: (now?: Date | string | number) => string;
+  generateReplyToken: (randomFn: (n: number, a: string) => unknown) => string;
+  computeRetentionCutoff: (now?: string | Date | number) => string;
 };
 
 const VALID_BASE = {
   senderName: "Camille",
   senderEmail: "camille@example.test",
+  subject: "Question",
   message: "Bonjour",
 };
 
@@ -53,6 +61,7 @@ describe("evaluateSubmission — normalisation et validation", () => {
     const result = contact.evaluateSubmission({
       senderName: "  Camille   Dupont \n",
       senderEmail: "  Camille@Example.TEST ",
+      subject: "  Fête\r\nde\tquartier ",
       message: "  Bonjour !\r\n\r\nPouvez-vous cuisiner samedi ?\r\n",
     });
 
@@ -61,6 +70,7 @@ describe("evaluateSubmission — normalisation et validation", () => {
     expect(result.values).toEqual({
       senderName: "Camille Dupont",
       senderEmail: "Camille@Example.TEST",
+      subject: "Fête de quartier",
       message: "Bonjour !\n\nPouvez-vous cuisiner samedi ?",
       requestType: "other",
       eventDate: "",
@@ -75,6 +85,7 @@ describe("evaluateSubmission — normalisation et validation", () => {
     const result = contact.evaluateSubmission({
       senderName: "   ",
       senderEmail: "",
+      subject: " ",
       message: " \n ",
     });
 
@@ -84,10 +95,12 @@ describe("evaluateSubmission — normalisation et validation", () => {
     );
     expect(result.errors.senderName).toContain("nom");
     expect(result.errors.senderEmail).toContain("email");
+    expect(result.errors.subject).toBe("Indiquez l'objet de votre message.");
     expect(result.errors.message).toContain("message");
     expect(result.errorList).toEqual([
       { field: "senderName", message: result.errors.senderName },
       { field: "senderEmail", message: result.errors.senderEmail },
+      { field: "subject", message: result.errors.subject },
       { field: "message", message: result.errors.message },
     ]);
   });
@@ -369,11 +382,72 @@ describe("evaluateSubmission — type de demande et champs d'événement", () =>
       "eventLocation",
       "senderName",
       "senderEmail",
+      "subject",
       "message",
     ]);
     expect(result.errorList.map((entry) => entry.field)).toEqual(
       contact.FIELD_ORDER,
     );
+  });
+});
+
+describe("evaluateSubmission — objet et jeton de conversation", () => {
+  it("objet requis : vide ou espaces uniquement", () => {
+    for (const subject of [undefined, null, "", "   ", "\n\t"]) {
+      const result = contact.evaluateSubmission({
+        ...VALID_BASE,
+        subject,
+      });
+      expect(result.valid, String(subject)).toBe(false);
+      expect(result.errors.subject).toBe("Indiquez l'objet de votre message.");
+      expect(result.errorList.map((entry) => entry.field)).toEqual(["subject"]);
+    }
+  });
+
+  it("objet borne a 150 caracteres, frontiere acceptee", () => {
+    const atLimit = contact.evaluateSubmission({
+      ...VALID_BASE,
+      subject: "o".repeat(contact.SUBJECT_MAX),
+    });
+    expect(atLimit.valid).toBe(true);
+    expect(atLimit.values.subject).toHaveLength(contact.SUBJECT_MAX);
+
+    const tooLong = contact.evaluateSubmission({
+      ...VALID_BASE,
+      subject: "o".repeat(contact.SUBJECT_MAX + 1),
+    });
+    expect(tooLong.valid).toBe(false);
+    expect(tooLong.errors.subject).toContain(String(contact.SUBJECT_MAX));
+  });
+
+  it("objet sur une ligne : CR/LF et controles remplaces par un espace puis trim", () => {
+    expect(contact.normalizeSubject("  Fête\r\nde\tquartier\u0007  ")).toBe(
+      "Fête de quartier",
+    );
+    expect(contact.normalizeSubject(null)).toBe("");
+    expect(contact.normalizeSubject(undefined)).toBe("");
+  });
+
+  it("generateReplyToken transmet longueur et alphabet au hasard injecte", () => {
+    const calls: Array<{ length: number; alphabet: string }> = [];
+    const token = contact.generateReplyToken((length, alphabet) => {
+      calls.push({ length, alphabet });
+      return "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6";
+    });
+
+    expect(token).toBe("A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6");
+    expect(calls).toEqual([
+      {
+        length: contact.REPLY_TOKEN_LENGTH,
+        alphabet: contact.REPLY_TOKEN_ALPHABET,
+      },
+    ]);
+    expect(contact.REPLY_TOKEN_LENGTH).toBe(32);
+    expect(contact.REPLY_TOKEN_ALPHABET).toBe(
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    );
+    expect(contact.generateReplyToken(() => null)).toBe("");
+    expect(contact.generateReplyToken(() => 42)).toBe("42");
   });
 });
 

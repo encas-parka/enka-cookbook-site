@@ -647,8 +647,9 @@ export function buildTeamPagePublishPayload(): Record<string, unknown> {
 }
 
 /**
- * Demandes de contact de démonstration : `replies` est posé explicitement
- * (tableau JSON) et daté relativement à J pour la demande répondue.
+ * Demandes de contact de démonstration : `messages` est posé explicitement
+ * (tableau JSON, réponse de démo en `author: "team"` datée relativement à J),
+ * avec l'objet et le jeton de conversation fixes de chaque fixture.
  */
 export function buildContactRequestPayloads(
   fixtures: ContactRequestFixture[],
@@ -662,15 +663,18 @@ export function buildContactRequestPayloads(
       team: teamId,
       senderName: fixture.senderName,
       senderEmail: fixture.senderEmail,
+      subject: fixture.subject,
       message: fixture.message,
       status: fixture.status,
-      replies: fixture.reply
+      replyToken: fixture.replyToken,
+      messages: fixture.reply
         ? [
             {
               at: isoAt(
                 dayFrom(today, fixture.reply.offset),
                 fixture.reply.hour,
               ),
+              author: "team",
               byName: users[fixture.reply.byName].name,
               body: fixture.reply.body,
               emailOk: true,

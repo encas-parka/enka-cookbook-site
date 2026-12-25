@@ -415,6 +415,44 @@ p {
   overflow: hidden;
 }
 
+.conversation {
+  max-width: var(--tp-reading);
+}
+
+.conversation-subject {
+  color: var(--tp-muted);
+  font-size: 1rem;
+  margin: 0;
+}
+
+.conversation-confirmation {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--tp-surface);
+  border-left: 4px solid var(--tp-primary);
+  border-radius: 0.35rem;
+}
+
+.conversation-timeline {
+  list-style: none;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.conversation-timeline li {
+  padding: 0.65rem 0.8rem;
+  background: var(--tp-surface);
+  border: 1px solid var(--tp-line);
+  border-radius: var(--tp-radius);
+}
+
+.conversation-date {
+  font-weight: 600;
+}
+
 .return-links {
   margin-top: 1rem;
 }

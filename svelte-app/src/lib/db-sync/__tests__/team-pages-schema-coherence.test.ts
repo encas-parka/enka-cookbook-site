@@ -115,6 +115,9 @@ describe("team_pages — coherence du schema", () => {
     expect(pages.fields.getByName("contactEmail").type).toBe("email");
     expect(pages.fields.getByName("contactFormEnabled").type).toBe("bool");
     expect(pages.fields.getByName("publicEventsEnabled").type).toBe("bool");
+    const replyViaContactEmail = pages.fields.getByName("replyViaContactEmail");
+    expect(replyViaContactEmail.type).toBe("bool");
+    expect(replyViaContactEmail.required).toBe(false);
 
     const region = pages.fields.getByName("region");
     expect(region.type).toBe("select");

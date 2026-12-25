@@ -1,0 +1,30 @@
+{{define "body"}}
+<section class="conversation">
+<header class="page-header">
+<h1>{{if .teamName}}Conversation avec {{.teamName}}{{else}}Conversation{{end}}</h1>
+{{if .subject}}<p class="conversation-subject">{{.subject}}</p>{{end}}
+</header>
+{{if .confirmationText}}<p class="conversation-confirmation" role="status">{{.confirmationText}}</p>{{end}}
+<ol class="conversation-timeline">
+{{range .entries}}<li><span class="conversation-date">{{.dateText}}</span> — {{.authorText}}</li>
+{{end}}
+</ol>
+{{if .errorList}}
+<div class="error-summary" role="alert" tabindex="-1">
+<h3>La réponse n'a pas pu être envoyée</h3>
+<ul>
+{{range .errorList}}<li>{{.}}</li>{{end}}
+</ul>
+</div>
+{{end}}
+<form class="contact-form conversation-form" method="post"{{if .formAction}} action="{{.formAction}}"{{end}}>
+<div class="field">
+<label for="body">Votre réponse</label>
+<textarea id="body" name="body" rows="6" maxlength="2000" required aria-describedby="{{.aria.body}}"{{if .errors.body}} aria-invalid="true"{{end}}>{{.values.body}}</textarea>
+<p class="field-hint" id="body-hint">2000 caractères maximum.</p>
+{{if .errors.body}}<p class="field-error" id="body-error">{{.errors.body}}</p>{{end}}
+</div>
+<button type="submit" class="button">Envoyer ma réponse</button>
+</form>
+</section>
+{{end}}

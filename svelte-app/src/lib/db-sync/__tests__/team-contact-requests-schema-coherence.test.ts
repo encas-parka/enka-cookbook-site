@@ -39,18 +39,22 @@ describe("team_contact_requests — coherence du schema", () => {
     expect(updateRule).toContain("@request.body.senderName:changed = false");
     expect(updateRule).toContain("@request.body.senderEmail:changed = false");
     expect(updateRule).toContain("@request.body.message:changed = false");
-    expect(updateRule).toContain("@request.body.replies:changed = false");
+    expect(updateRule).toContain("@request.body.messages:changed = false");
+    expect(updateRule).not.toContain("replies");
     expect(updateRule).toContain(
       '@request.body.status = status || (@request.body.status = "read" && status = "new") || (@request.body.status = "archived" && status != "archived")',
     );
   });
 
-  it("index (team, updated)", () => {
+  it("index (team, updated) et unique replyToken", () => {
     const indexes = ((requests.indexes as string[] | undefined) || []).join(
       "\n",
     );
     expect(indexes).toContain(
       "CREATE INDEX `idx_team_contact_requests_team_updated` ON `team_contact_requests` (`team`, `updated`)",
+    );
+    expect(indexes).toContain(
+      "CREATE UNIQUE INDEX `idx_team_contact_requests_reply_token` ON `team_contact_requests` (`replyToken`)",
     );
   });
 
@@ -103,9 +107,22 @@ describe("team_contact_requests — coherence du schema", () => {
     expect(status.maxSelect).toBe(1);
     expect(status.values).toEqual(["new", "read", "answered", "archived"]);
 
-    const replies = requests.fields.getByName("replies");
-    expect(replies.type).toBe("json");
-    expect(replies.required).toBe(false);
+    const messages = requests.fields.getByName("messages");
+    expect(messages.type).toBe("json");
+    expect(messages.required).toBe(false);
+    expect(() => requests.fields.getByName("replies")).toThrow(
+      /Champ introuvable: replies/,
+    );
+
+    const subject = requests.fields.getByName("subject");
+    expect(subject.type).toBe("text");
+    expect(subject.required).toBe(false);
+    expect(subject.max).toBe(150);
+
+    const replyToken = requests.fields.getByName("replyToken");
+    expect(replyToken.type).toBe("text");
+    expect(replyToken.required).toBe(false);
+    expect(replyToken.hidden).toBe(true);
 
     const created = requests.fields.getByName("created");
     expect(created.type).toBe("autodate");

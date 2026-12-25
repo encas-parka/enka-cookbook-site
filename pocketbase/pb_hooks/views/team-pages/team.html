@@ -100,12 +100,17 @@
 {{if .contactErrors.senderEmail}}<p class="field-error" id="senderEmail-error">{{.contactErrors.senderEmail}}</p>{{end}}
 </div>
 <div class="field">
+<label for="subject">Objet de votre message *</label>
+<input id="subject" name="subject" type="text" maxlength="150" required autocomplete="off" value="{{.contactValues.subject}}"{{if .contactErrors.subject}} aria-describedby="{{.contactAria.subject}}" aria-invalid="true"{{end}}>
+{{if .contactErrors.subject}}<p class="field-error" id="subject-error">{{.contactErrors.subject}}</p>{{end}}
+</div>
+<div class="field">
 <label for="message">Votre message *</label>
 <textarea id="message" name="message" rows="8" maxlength="4000" required aria-describedby="{{.contactAria.message}}"{{if .contactErrors.message}} aria-invalid="true"{{end}}>{{.contactValues.message}}</textarea>
 <p class="field-hint" id="message-hint">4000 caractères maximum.</p>
 {{if .contactErrors.message}}<p class="field-error" id="message-error">{{.contactErrors.message}}</p>{{end}}
 </div>
-<p class="privacy-note">Vos nom, adresse email et message — ainsi que, pour une proposition d'événement, la date, le nombre de couverts et le lieu — sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
+<p class="privacy-note">Vos nom, adresse email, objet et message — ainsi que, pour une proposition d'événement, la date, le nombre de couverts et le lieu — sont transmis à l'équipe pour qu'elle vous réponde, conservés 12 mois au plus, et ne sont pas utilisés à d'autres fins. Vous pouvez exercer vos droits d'accès, de rectification, d'effacement, de limitation et d'opposition : voir la <a href="{{.assetBase}}/confidentialite.html">politique de confidentialité</a>.</p>
 <button type="submit" class="button">Envoyer le message</button>
 </form>
 </section>

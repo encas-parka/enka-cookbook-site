@@ -12,9 +12,10 @@
  *     -> 200 HTML `no-store` (resume `role="alert"`, valeurs conservees,
  *     `aria-describedby` ; n'exige pas `ENKA_BASE_URL`, exige
  *     `ENKA_PUBLIC_CONTACT_EMAIL`) ; soumission valide -> enregistrement
- *     `team_contact_requests` (`status: "new"`, `replies: []`,
- *     `requestType: "event"|"other"` ; pour `event` seulement : `eventDate`
- *     requise, `eventCovers` si > 0, `eventLocation` si non vide), notification
+ *     `team_contact_requests` (`status: "new"`, `messages: []`, `subject`
+ *     normalise, `replyToken` aleatoire serveur `$security`, `requestType:
+ *     "event"|"other"` ; pour `event` seulement : `eventDate` requise,
+ *     `eventCovers` si > 0, `eventLocation` si non vide), notification
  *     best-effort des destinataires, 303 relatif vers `/merci` (ni base URL
  *     ni email association requis : notification sautee avec log si la base
  *     manque) ;
@@ -22,11 +23,28 @@
  *     formulaire, 404 HTML sinon ;
  *   - `GET /cantines/{slug}/merci` : 200 HTML confirmation (`no-store`,
  *     `X-Robots-Tag: noindex`) si page publiee avec formulaire, 404 sinon ;
+ *   - `GET /cantines/{slug}/conversation/{token}` : page de conversation du
+ *     lien a jeton (page non publiee acceptee : la conversation etablie reste
+ *     joignable) ; 404 HTML identique pour tout echec ; `Cache-Control:
+ *     no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer` ;
+ *     chronologie minimale date/canal (jamais les corps), formulaire de
+ *     reponse, `?envoye=1` -> banniere de confirmation ;
+ *   - `POST /cantines/{slug}/conversation/{token}` : corps urlencoded plafonne
+ *     a 16 Ko, `body` 1..2000 normalise ; invalide -> 200 `no-store`
+ *     re-rendu avec resume `role="alert"` ; valide -> entree `{ at, author:
+ *     "visitor", byName: "", body, emailOk: false }` appendue a `messages`,
+ *     statut remis a `new` (rouvre `archived`), notification best-effort de
+ *     l'equipe, 303 relatif vers `?envoye=1` ;
  *   - `POST /api/enka/contact-reply` : reponse d'un membre de l'equipe a une
- *     demande (session requise, 403 hors membres) — email au visiteur puis,
- *     dans la meme transaction, entree `{ at, byName, body, emailOk }`
- *     appendue a `replies` et statut `answered` ; echec SMTP -> transaction
- *     avortee, aucune ecriture.
+ *     demande (session requise, 403 hors membres) — jeton de conversation
+ *     genere si absent (enregistrements anterieurs), email au visiteur puis,
+ *     dans la meme transaction, entree `{ at, author: "team", byName, body,
+ *     emailOk: true }` appendue a `messages` et statut `answered` ; echec
+ *     SMTP -> transaction avortee, aucune ecriture. Par defaut l'email part
+ *     avec `Reply-To` = adresse d'expedition (no-reply) et un bouton vers la
+ *     page de conversation (`ENKA_BASE_URL` requis, echec ferme) ; opt-out
+ *     par page (`team_pages.replyViaContactEmail = true`) : `Reply-To` =
+ *     `contactEmail`, pas de bouton, `replyByEmail`.
  *
  * Cron `purge_team_contact_requests` (quotidien 03:30) : suppression par lots
  * des demandes dont `updated` a plus de 12 mois (365 jours) — `updated` est
@@ -135,6 +153,7 @@ routerAdd(
     var evaluation = contactLib.evaluateSubmission({
       senderName: readField("senderName"),
       senderEmail: readField("senderEmail"),
+      subject: readField("subject"),
       message: readField("message"),
       requestType: readField("requestType"),
       eventDate: readField("eventDate"),
@@ -219,7 +238,15 @@ routerAdd(
           saved.set("eventLocation", evaluation.values.eventLocation);
         }
       }
-      saved.set("replies", JSON.stringify([]));
+      saved.set("subject", evaluation.values.subject);
+      saved.set("messages", JSON.stringify([]));
+      var replyToken = contactLib.generateReplyToken(function (n, a) {
+        return $security.randomStringWithAlphabet(n, a);
+      });
+      if (!replyToken) {
+        throw new Error("Jeton de conversation vide");
+      }
+      saved.set("replyToken", replyToken);
       $app.save(saved);
     } catch (err) {
       console.log(
@@ -430,6 +457,347 @@ routerAdd("GET", "/cantines/{slug}/merci", function (e) {
 });
 
 // =============================================================================
+// Routes de conversation par lien a jeton : GET/POST /cantines/{slug}/conversation/{token}
+// =============================================================================
+routerAdd("GET", "/cantines/{slug}/conversation/{token}", function (e) {
+  var envLib = require(__hooks + "/lib/public-base-url.js");
+  var viewLib = require(__hooks + "/lib/team-pages-view.js");
+  var conversationLib = require(__hooks + "/lib/team-conversation.js");
+  var csp =
+    "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+  var applyHeaders = function () {
+    var h = e.response.header();
+    h.set("Content-Type", "text/html; charset=utf-8");
+    h.set("Content-Security-Policy", csp);
+    h.set("X-Content-Type-Options", "nosniff");
+    h.set("Referrer-Policy", "no-referrer");
+    h.set("Cache-Control", "no-store");
+    h.set("X-Robots-Tag", "noindex");
+  };
+
+  var fail = function (reason) {
+    console.log("[team-contact] GET /conversation configuration: " + reason);
+    applyHeaders();
+    return e.html(
+      500,
+      '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Erreur temporaire | Enka Cookbook</title></head><body><h1>Erreur temporaire</h1><p>Le service est momentanément indisponible.</p></body></html>',
+    );
+  };
+
+  var renderNotFound = function () {
+    var associationEmail;
+    try {
+      associationEmail = envLib.getPublicContactEmail();
+    } catch (err) {
+      return fail("ENKA_PUBLIC_CONTACT_EMAIL: " + err);
+    }
+    var html;
+    try {
+      var notFoundModel = viewLib.buildNotFoundModel({
+        associationEmail: associationEmail,
+      });
+      html = $template
+        .loadFiles(
+          __hooks + "/views/team-pages/layout.html",
+          __hooks + "/views/team-pages/not-found.html",
+        )
+        .render(notFoundModel);
+    } catch (err) {
+      return fail("rendu 404: " + err);
+    }
+    applyHeaders();
+    return e.html(404, html);
+  };
+
+  var slug = String(e.request.pathValue("slug") || "");
+  var token = String(e.request.pathValue("token") || "").trim();
+  if (!slug || !token) return renderNotFound();
+
+  var request = null;
+  try {
+    request = $app.findFirstRecordByFilter(
+      "team_contact_requests",
+      "replyToken = {:token}",
+      { token: token },
+    );
+  } catch (err) {
+    request = null;
+  }
+  if (!request) return renderNotFound();
+
+  var page = null;
+  try {
+    page = $app.findFirstRecordByFilter("team_pages", "team = {:team}", {
+      team: request.getString("team") || "",
+    });
+  } catch (err) {
+    page = null;
+  }
+  if (!page || String(page.getString("slug") || "") !== slug) {
+    return renderNotFound();
+  }
+
+  var associationEmail;
+  try {
+    associationEmail = envLib.getPublicContactEmail();
+  } catch (err) {
+    return fail("ENKA_PUBLIC_CONTACT_EMAIL: " + err);
+  }
+
+  var query = e.requestInfo().query || {};
+  var envoye = "";
+  if (typeof query.get === "function") {
+    envoye = query.get("envoye") || "";
+  } else if (query.envoye) {
+    envoye = Array.isArray(query.envoye)
+      ? query.envoye[0] || ""
+      : String(query.envoye);
+  }
+
+  var html;
+  try {
+    var model = viewLib.buildConversationModel({
+      page: { name: page.getString("name") || "" },
+      subject: request.getString("subject") || "",
+      timeline: conversationLib.buildTimeline(request),
+      confirmation: String(envoye) === "1",
+      associationEmail: associationEmail,
+      formAction:
+        "/cantines/" +
+        encodeURIComponent(slug) +
+        "/conversation/" +
+        encodeURIComponent(token),
+      form: { values: { body: "" }, errors: {} },
+    });
+    html = $template
+      .loadFiles(
+        __hooks + "/views/team-pages/layout.html",
+        __hooks + "/views/team-pages/conversation.html",
+      )
+      .render(model);
+  } catch (err) {
+    return fail("rendu conversation: " + err);
+  }
+
+  applyHeaders();
+  return e.html(200, html);
+});
+
+routerAdd(
+  "POST",
+  "/cantines/{slug}/conversation/{token}",
+  function (e) {
+    var envLib = require(__hooks + "/lib/public-base-url.js");
+    var viewLib = require(__hooks + "/lib/team-pages-view.js");
+    var conversationLib = require(__hooks + "/lib/team-conversation.js");
+    var jsonField = require(__hooks + "/lib/json-field.js");
+    var notificationsLib = require(__hooks + "/lib/contact-notifications.js");
+    var templates = require(__hooks + "/lib/email-templates.js");
+    var mailer = require(__hooks + "/lib/mailer.js");
+    var csp =
+      "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+    var applyHeaders = function () {
+      var h = e.response.header();
+      h.set("Content-Type", "text/html; charset=utf-8");
+      h.set("Content-Security-Policy", csp);
+      h.set("X-Content-Type-Options", "nosniff");
+      h.set("Referrer-Policy", "no-referrer");
+      h.set("Cache-Control", "no-store");
+      h.set("X-Robots-Tag", "noindex");
+    };
+
+    var fail = function (reason) {
+      console.log("[team-contact] POST /conversation configuration: " + reason);
+      applyHeaders();
+      return e.html(
+        500,
+        '<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Erreur temporaire | Enka Cookbook</title></head><body><h1>Erreur temporaire</h1><p>Le service est momentanément indisponible.</p></body></html>',
+      );
+    };
+
+    var renderNotFound = function () {
+      var associationEmail;
+      try {
+        associationEmail = envLib.getPublicContactEmail();
+      } catch (err) {
+        return fail("ENKA_PUBLIC_CONTACT_EMAIL: " + err);
+      }
+      var html;
+      try {
+        var notFoundModel = viewLib.buildNotFoundModel({
+          associationEmail: associationEmail,
+        });
+        html = $template
+          .loadFiles(
+            __hooks + "/views/team-pages/layout.html",
+            __hooks + "/views/team-pages/not-found.html",
+          )
+          .render(notFoundModel);
+      } catch (err) {
+        return fail("rendu 404: " + err);
+      }
+      applyHeaders();
+      return e.html(404, html);
+    };
+
+    var slug = String(e.request.pathValue("slug") || "");
+    var token = String(e.request.pathValue("token") || "").trim();
+    if (!slug || !token) return renderNotFound();
+
+    var request = null;
+    try {
+      request = $app.findFirstRecordByFilter(
+        "team_contact_requests",
+        "replyToken = {:token}",
+        { token: token },
+      );
+    } catch (err) {
+      request = null;
+    }
+    if (!request) return renderNotFound();
+
+    var page = null;
+    try {
+      page = $app.findFirstRecordByFilter("team_pages", "team = {:team}", {
+        team: request.getString("team") || "",
+      });
+    } catch (err) {
+      page = null;
+    }
+    if (!page || String(page.getString("slug") || "") !== slug) {
+      return renderNotFound();
+    }
+
+    var associationEmail;
+    try {
+      associationEmail = envLib.getPublicContactEmail();
+    } catch (err) {
+      return fail("ENKA_PUBLIC_CONTACT_EMAIL: " + err);
+    }
+
+    var readBody = function () {
+      var value = "";
+      try {
+        if (e.request && typeof e.request.postFormValue === "function") {
+          value = e.request.postFormValue("body");
+        }
+      } catch (err) {
+        value = "";
+      }
+      if (value === undefined || value === null) return "";
+      return String(value);
+    };
+
+    var validation = conversationLib.validateVisitorReply(readBody());
+    var formAction =
+      "/cantines/" +
+      encodeURIComponent(slug) +
+      "/conversation/" +
+      encodeURIComponent(token);
+
+    if (!validation.valid) {
+      var errorHtml;
+      try {
+        var errorModel = viewLib.buildConversationModel({
+          page: { name: page.getString("name") || "" },
+          subject: request.getString("subject") || "",
+          timeline: conversationLib.buildTimeline(request),
+          confirmation: false,
+          associationEmail: associationEmail,
+          formAction: formAction,
+          form: {
+            values: { body: validation.value },
+            errors: { body: validation.error },
+          },
+        });
+        errorHtml = $template
+          .loadFiles(
+            __hooks + "/views/team-pages/layout.html",
+            __hooks + "/views/team-pages/conversation.html",
+          )
+          .render(errorModel);
+      } catch (err) {
+        return fail("rendu erreurs conversation: " + err);
+      }
+      applyHeaders();
+      return e.html(200, errorHtml);
+    }
+
+    var requestId = String(request.id || request.getString("id") || "");
+    var nowIso = new Date().toISOString();
+    try {
+      $app.runInTransaction(function (txApp) {
+        var fresh = txApp.findRecordById("team_contact_requests", requestId);
+        var messages = jsonField.readJsonArrayField(fresh, "messages");
+        messages.push({
+          at: nowIso,
+          author: "visitor",
+          byName: "",
+          body: validation.value,
+          emailOk: false,
+        });
+        fresh.set("messages", JSON.stringify(messages));
+        fresh.set("status", "new");
+        txApp.save(fresh);
+      });
+    } catch (err) {
+      console.log(
+        "[team-contact] enregistrement de la réponse visiteur impossible: " +
+          err,
+      );
+      return fail("enregistrement réponse visiteur: " + err);
+    }
+
+    try {
+      var team = null;
+      try {
+        team = $app.findRecordById("teams", request.getString("team") || "");
+      } catch (err) {
+        team = null;
+      }
+      if (team) {
+        var baseUrl = "";
+        try {
+          baseUrl = envLib.getPublicBaseUrl();
+        } catch (err) {
+          baseUrl = "";
+        }
+        notificationsLib.notifyContactVisitorReply({
+          app: $app,
+          team: team,
+          request: request,
+          body: validation.value,
+          mailer: mailer,
+          templates: templates,
+          baseUrl: baseUrl,
+          dryRun: $os.getenv("ENKA_CONTACT_MAIL_DRY_RUN") === "1",
+          log: function (message) {
+            console.log(message);
+          },
+        });
+      }
+    } catch (err) {
+      console.log(
+        "[team-contact] notification de la réponse visiteur échouée: " + err,
+      );
+    }
+
+    applyHeaders();
+    return e.redirect(
+      303,
+      "/cantines/" +
+        encodeURIComponent(slug) +
+        "/conversation/" +
+        encodeURIComponent(token) +
+        "?envoye=1",
+    );
+  },
+  $apis.bodyLimit(16 * 1024),
+);
+
+// =============================================================================
 // Route de reponse : POST /api/enka/contact-reply
 // =============================================================================
 routerAdd(
@@ -440,6 +808,7 @@ routerAdd(
     var templates = require(__hooks + "/lib/email-templates.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
     var contactLib = require(__hooks + "/lib/team-contact.js");
+    var envLib = require(__hooks + "/lib/public-base-url.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -454,13 +823,15 @@ routerAdd(
       throw new BadRequestError("Demande de contact introuvable.");
     }
     var replyBody = typeof body.body === "string" ? body.body : "";
-    replyBody = replyBody.replace(/\r\n?/g, "\n").trim();
+    replyBody = contactLib.normalizeMessage(replyBody);
     if (!replyBody) {
       throw new BadRequestError("La réponse ne peut pas être vide.");
     }
-    if (replyBody.length > 2000) {
+    if (replyBody.length > contactLib.REPLY_BODY_MAX) {
       throw new BadRequestError(
-        "La réponse ne doit pas dépasser 2000 caractères.",
+        "La réponse ne doit pas dépasser " +
+          contactLib.REPLY_BODY_MAX +
+          " caractères.",
       );
     }
 
@@ -529,6 +900,21 @@ routerAdd(
     var teamName = team.getString("name") || "";
     var nowIso = new Date().toISOString();
     var dryRun = $os.getenv("ENKA_CONTACT_MAIL_DRY_RUN") === "1";
+    var optOut = page.getBool("replyViaContactEmail") === true;
+    var pageSlug = String(page.getString("slug") || "");
+    var replyBaseUrl = "";
+    if (!optOut) {
+      try {
+        replyBaseUrl = envLib.getPublicBaseUrl();
+      } catch (err) {
+        console.log("[team-contact] réponse: ENKA_BASE_URL: " + err);
+        throw new InternalServerError("Configuration publique indisponible.");
+      }
+      if (!pageSlug) {
+        console.log("[team-contact] réponse: slug de page manquant");
+        throw new InternalServerError("Configuration publique indisponible.");
+      }
+    }
 
     app.runInTransaction(function (txApp) {
       var fresh;
@@ -538,13 +924,51 @@ routerAdd(
         throw new NotFoundError("Demande de contact introuvable.");
       }
 
-      var built = templates.buildContactReplyEmail({
-        teamName: teamName,
-        senderName: fresh.getString("senderName") || "",
-        body: replyBody,
-        contactEmail: contactEmail,
-        includeContactEmail: false,
-      });
+      var token = String(fresh.getString("replyToken") || "");
+      if (!token) {
+        token = contactLib.generateReplyToken(function (n, a) {
+          return $security.randomStringWithAlphabet(n, a);
+        });
+        if (!token) {
+          throw new InternalServerError(
+            "Le jeton de conversation n'a pas pu être généré.",
+          );
+        }
+        fresh.set("replyToken", token);
+      }
+
+      var requestSubject = fresh.getString("subject") || "";
+      var requestType = fresh.getString("requestType") || "";
+      var built;
+      if (optOut) {
+        built = templates.buildContactReplyEmail({
+          teamName: teamName,
+          senderName: fresh.getString("senderName") || "",
+          body: replyBody,
+          contactEmail: contactEmail,
+          includeContactEmail: false,
+          subject: requestSubject,
+          requestType: requestType,
+          replyByEmail: true,
+        });
+      } else {
+        var replyUrl =
+          replyBaseUrl +
+          "/cantines/" +
+          encodeURIComponent(pageSlug) +
+          "/conversation/" +
+          encodeURIComponent(token);
+        built = templates.buildContactReplyEmail({
+          teamName: teamName,
+          senderName: fresh.getString("senderName") || "",
+          body: replyBody,
+          contactEmail: contactEmail,
+          includeContactEmail: false,
+          subject: requestSubject,
+          requestType: requestType,
+          replyUrl: replyUrl,
+        });
+      }
 
       if (dryRun) {
         console.log(
@@ -558,11 +982,14 @@ routerAdd(
       } else {
         var sendResult;
         try {
+          var replyToAddress = optOut
+            ? contactEmail
+            : mailer.getSenderAddress();
           sendResult = mailer.sendEmail({
             to: senderEmail,
             subject: built.subject,
             html: built.html,
-            replyTo: contactEmail,
+            replyTo: replyToAddress,
             senderName: "contact-reply",
           });
         } catch (err) {
@@ -578,14 +1005,15 @@ routerAdd(
         }
       }
 
-      var previousReplies = jsonField.readJsonArrayField(fresh, "replies");
-      previousReplies.push({
+      var previousMessages = jsonField.readJsonArrayField(fresh, "messages");
+      previousMessages.push({
         at: nowIso,
+        author: "team",
         byName: responderName,
         body: replyBody,
         emailOk: true,
       });
-      fresh.set("replies", JSON.stringify(previousReplies));
+      fresh.set("messages", JSON.stringify(previousMessages));
       fresh.set("status", "answered");
       txApp.save(fresh);
     });

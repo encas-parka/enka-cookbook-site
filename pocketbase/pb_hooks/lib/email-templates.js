@@ -217,6 +217,40 @@ function formatContactEventDate(value) {
 }
 
 /**
+ * Objet d'email de contact, construit a partir de l'equipe, du type de
+ * demande et de l'objet saisi par le visiteur :
+ *   - `<equipe> - contact : <objet>` ou `<equipe> - proposition : <objet>`
+ *     quand `requestType === "event"` ; `<type> : <objet>` si l'equipe n'a
+ *     pas de nom ;
+ *   - nom d'equipe borne a `TEAM_SUBJECT_MAX` (30) caracteres, avec un point
+ *     de suspension en 30e position ;
+ *   - objet vide -> chaine vide (l'appelant garde son repli historique).
+ */
+var TEAM_SUBJECT_MAX = 30;
+
+/**
+ * @param {Object} options
+ * @param {string} [options.teamName]
+ * @param {string} [options.requestType] `event` | `other`
+ * @param {string} [options.subject]
+ * @returns {string}
+ */
+function buildContactSubject(options) {
+  var opts = options || {};
+  var subject = subjectLabel(opts.subject);
+  if (!subject) return "";
+  var teamName = subjectLabel(opts.teamName);
+  if (teamName.length > TEAM_SUBJECT_MAX) {
+    teamName = teamName.slice(0, TEAM_SUBJECT_MAX - 1).trimEnd() + "\u2026";
+  }
+  var kind =
+    String(opts.requestType || "").trim() === "event"
+      ? "proposition"
+      : "contact";
+  return (teamName ? teamName + " - " : "") + kind + " : " + subject;
+}
+
+/**
  * Construit le sujet et le HTML de la notification d'une nouvelle demande de
  * contact recue sur une page publique d'equipe (envoyee aux destinataires de
  * l'equipe). Toutes les donnees du visiteur sont echappees ; le lien mene a
@@ -229,6 +263,7 @@ function formatContactEventDate(value) {
  * @param {string} options.teamName
  * @param {string} options.senderName
  * @param {string} options.senderEmail
+ * @param {string} [options.subject] objet saisi par le visiteur
  * @param {string} options.message
  * @param {string} [options.requestType] `event` | `other` (defaut effectif `other`)
  * @param {string} [options.eventDate] date de l'evenement (`YYYY-MM-DD` ou date PocketBase)
@@ -259,6 +294,7 @@ function buildContactRequestEmail(options) {
   var eventLocation = isEvent ? String(opts.eventLocation || "").trim() : "";
   var teamId = String(opts.teamId || "");
   var requestId = String(opts.requestId || "");
+  var subjectText = subjectLabel(opts.subject);
 
   var requestUrl =
     baseUrl +
@@ -267,9 +303,16 @@ function buildContactRequestEmail(options) {
     "/contact/" +
     encodeURIComponent(requestId);
   var subjectTeamName = teamName.replace(/[\r\n]+/g, " ").trim();
-  var subject = subjectTeamName
-    ? "Nouvelle demande de contact — " + subjectTeamName
-    : "Nouvelle demande de contact";
+  var builtSubject = buildContactSubject({
+    teamName: teamName,
+    requestType: opts.requestType,
+    subject: subjectText,
+  });
+  var subject =
+    builtSubject ||
+    (subjectTeamName
+      ? "Nouvelle demande de contact — " + subjectTeamName
+      : "Nouvelle demande de contact");
 
   var messageHtml = escapeHtml(message).replace(/\n/g, "<br>");
   var teamLine = teamName
@@ -281,6 +324,11 @@ function buildContactRequestEmail(options) {
     '<p style="color:#555;font-size:15px;margin:0 0 8px;">Type : <strong>' +
     escapeHtml(isEvent ? "Proposition d'événement" : "Autre demande") +
     "</strong></p>";
+  var subjectLine = subjectText
+    ? '<p style="color:#555;font-size:15px;margin:0 0 8px;">Objet : <strong>' +
+      escapeHtml(subjectText) +
+      "</strong></p>"
+    : "";
   var eventDetails = [];
   if (eventDate) {
     eventDetails.push(
@@ -308,6 +356,7 @@ function buildContactRequestEmail(options) {
     '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">Nouvelle demande de contact</h1>' +
     teamLine +
     typeLine +
+    subjectLine +
     eventLines +
     '<p style="color:#555;font-size:15px;margin:0 0 8px;">' +
     "De : <strong>" +
@@ -346,9 +395,14 @@ function buildContactRequestEmail(options) {
 
 /**
  * Construit le sujet et le HTML de la reponse d'une equipe a une demande de
- * contact (envoyee au visiteur). Toutes les donnees sont echappees ; le
- * sujet reprend « Re : votre demande à {teamName} ».
+ * contact (envoyee au visiteur). Toutes les donnees sont echappees.
  *
+ * Sujet : `Re : ` + `buildContactSubject(...)` quand un objet existe, sinon
+ * repli historique « Re : votre demande à {teamName} ».
+ *
+ * `options.replyUrl` ajoute le bouton « Répondre à l'équipe » vers la page de
+ * conversation du lien a jeton ; `options.replyByEmail` (opt-out par page)
+ * retire le bouton et invite a repondre directement a l'email.
  * `options.includeContactEmail` ajoute l'adresse de l'equipe dans le corps
  * (repli quand l'en-tete Reply-To n'est pas transmis par le relais SMTP) ;
  * par defaut l'adresse vit dans l'en-tete Reply-To seulement.
@@ -357,8 +411,12 @@ function buildContactRequestEmail(options) {
  * @param {string} options.teamName
  * @param {string} options.senderName
  * @param {string} options.body
+ * @param {string} [options.subject] objet saisi par le visiteur
+ * @param {string} [options.requestType] `event` | `other`
  * @param {string} [options.contactEmail]
  * @param {boolean} [options.includeContactEmail]
+ * @param {string} [options.replyUrl]
+ * @param {boolean} [options.replyByEmail]
  * @returns {{ subject: string, html: string }}
  */
 function buildContactReplyEmail(options) {
@@ -370,11 +428,20 @@ function buildContactReplyEmail(options) {
     .trim();
   var contactEmail = String(opts.contactEmail || "").trim();
   var includeContactEmail = opts.includeContactEmail === true;
+  var replyUrl = String(opts.replyUrl || "").trim();
+  var replyByEmail = opts.replyByEmail === true;
 
   var subjectTeamName = teamName.replace(/[\r\n]+/g, " ").trim();
-  var subject = subjectTeamName
-    ? "Re : votre demande à " + subjectTeamName
-    : "Re : votre demande";
+  var builtSubject = buildContactSubject({
+    teamName: teamName,
+    requestType: opts.requestType,
+    subject: opts.subject,
+  });
+  var subject = builtSubject
+    ? "Re : " + builtSubject
+    : subjectTeamName
+      ? "Re : votre demande à " + subjectTeamName
+      : "Re : votre demande";
 
   var bodyHtml = escapeHtml(body).replace(/\n/g, "<br>");
   var greeting = senderName
@@ -394,6 +461,25 @@ function buildContactReplyEmail(options) {
         escapeHtml(contactEmail) +
         "</a></p>"
       : "";
+  var replySection = "";
+  if (replyByEmail) {
+    replySection =
+      '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+      "Répondez directement à cet email pour joindre l'équipe." +
+      "</p>";
+  } else if (replyUrl) {
+    replySection =
+      '<div style="margin:32px 0;">' +
+      '<a href="' +
+      escapeHtml(replyUrl) +
+      '" style="background-color:#8e123b;color:white;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:16px;">' +
+      "Répondre à l'équipe" +
+      "</a>" +
+      "</div>" +
+      '<p style="color:#555;font-size:15px;margin:16px 0;">' +
+      "Vous pouvez répondre à l'équipe depuis cette page : votre réponse rejoindra la conversation." +
+      "</p>";
+  }
 
   var html =
     '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
@@ -406,11 +492,103 @@ function buildContactReplyEmail(options) {
     bodyHtml +
     "</p>" +
     "</div>" +
+    replySection +
     contactLine +
     '<p style="color:#a0aec0;font-size:13px;margin-top:32px;">' +
     "Vous recevez cette réponse car vous avez envoyé une demande de contact" +
     (teamName ? " à l'équipe " + escapeHtml(teamName) : "") +
     " depuis sa page publique." +
+    "</p>" +
+    "</div>";
+
+  return { subject: subject, html: html };
+}
+
+/**
+ * Construit le sujet et le HTML de la notification envoyee a l'equipe quand
+ * le visiteur repond depuis la page de conversation du lien a jeton.
+ * Le lien mene a la demande dans le tableau de bord ; tout est echappe.
+ *
+ * @param {Object} options
+ * @param {string} options.teamName
+ * @param {string} options.senderName
+ * @param {string} options.body reponse du visiteur
+ * @param {string} [options.subject] objet du message initial
+ * @param {string} [options.requestType] `event` | `other`
+ * @param {string} options.teamId
+ * @param {string} options.requestId
+ * @param {string} options.baseUrl
+ * @returns {{ subject: string, html: string }}
+ */
+function buildContactVisitorReplyNotificationEmail(options) {
+  var opts = options || {};
+  var baseUrl = requireTemplateBaseUrl(
+    opts.baseUrl,
+    "buildContactVisitorReplyNotificationEmail",
+  );
+  var teamName = String(opts.teamName || "").trim();
+  var senderName = String(opts.senderName || "").trim();
+  var body = String(opts.body || "")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+  var subjectText = subjectLabel(opts.subject);
+  var builtSubject = buildContactSubject({
+    teamName: teamName,
+    requestType: opts.requestType,
+    subject: subjectText,
+  });
+  var subjectTeamName = subjectLabel(teamName);
+  var subject =
+    builtSubject ||
+    (subjectTeamName
+      ? "Nouvelle réponse à une demande de contact — " + subjectTeamName
+      : "Nouvelle réponse à une demande de contact");
+  var teamId = String(opts.teamId || "");
+  var requestId = String(opts.requestId || "");
+  var requestUrl =
+    baseUrl +
+    "/dashboard/teams/" +
+    encodeURIComponent(teamId) +
+    "/contact/" +
+    encodeURIComponent(requestId);
+  var bodyHtml = escapeHtml(body).replace(/\n/g, "<br>");
+  var teamLine = teamName
+    ? '<p style="color:#555;font-size:15px;margin:0 0 16px;">Équipe : <strong>' +
+      escapeHtml(teamName) +
+      "</strong></p>"
+    : "";
+  var senderLine =
+    '<p style="color:#555;font-size:15px;margin:0 0 8px;">De : <strong>' +
+    escapeHtml(senderName || "Le visiteur") +
+    "</strong></p>";
+  var subjectLine = subjectText
+    ? '<p style="color:#555;font-size:15px;margin:0 0 8px;">Objet : <strong>' +
+      escapeHtml(subjectText) +
+      "</strong></p>"
+    : "";
+
+  var html =
+    '<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;">' +
+    '<h1 style="color:#1a365d;font-size:24px;margin-top:0;">Le visiteur a répondu</h1>' +
+    teamLine +
+    subjectLine +
+    senderLine +
+    '<div style="background-color:#f8f2eb;border-left:4px solid #b81742;padding:12px 16px;margin:16px 0;">' +
+    '<p style="color:#1f1a17;font-size:15px;margin:0;">' +
+    bodyHtml +
+    "</p>" +
+    "</div>" +
+    '<div style="margin:32px 0;">' +
+    '<a href="' +
+    escapeHtml(requestUrl) +
+    '" style="background-color:#8e123b;color:white;padding:14px 32px;text-decoration:none;border-radius:6px;font-size:16px;">' +
+    "Voir la demande" +
+    "</a>" +
+    "</div>" +
+    '<p style="color:#a0aec0;font-size:13px;margin-top:32px;">' +
+    "Vous recevez cet email car un visiteur a répondu à une demande de contact" +
+    (teamName ? " de l'équipe " + escapeHtml(teamName) : "") +
+    "." +
     "</p>" +
     "</div>";
 
@@ -732,9 +910,13 @@ module.exports = {
   getBaseUrl: getBaseUrl,
   buildInvitationEmail: buildInvitationEmail,
   buildTeamInvitationEmail: buildTeamInvitationEmail,
+  TEAM_SUBJECT_MAX: TEAM_SUBJECT_MAX,
+  buildContactSubject: buildContactSubject,
   buildContactRequestEmail: buildContactRequestEmail,
   formatContactEventDate: formatContactEventDate,
   buildContactReplyEmail: buildContactReplyEmail,
+  buildContactVisitorReplyNotificationEmail:
+    buildContactVisitorReplyNotificationEmail,
   buildNewBorrowerEmail: buildNewBorrowerEmail,
   buildBorrowerLoanRequestEmail: buildBorrowerLoanRequestEmail,
   buildBorrowerInvitationEmail: buildBorrowerInvitationEmail,

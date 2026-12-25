@@ -33,6 +33,9 @@ const notifications = notificationsModule as unknown as {
   notifyNewContactRequest: (
     options: Record<string, unknown>,
   ) => NotificationResult;
+  notifyContactVisitorReply: (
+    options: Record<string, unknown>,
+  ) => NotificationResult;
 };
 
 const templates = templatesModule as unknown as {
@@ -554,5 +557,216 @@ describe("buildContactRequestEmail", () => {
         baseUrl: "",
       }),
     ).toThrow(/baseUrl/);
+  });
+});
+
+describe("notifyNewContactRequest — objet transmis", () => {
+  it("transmet l'objet de la demande au template (sujet et ligne du corps)", () => {
+    const { users, team } = fixtures();
+    const request = fakeRecord({
+      id: "req-subject",
+      team: "team1",
+      senderName: "Camille",
+      senderEmail: "camille@example.test",
+      subject: "Fête de quartier",
+      message: "Bonjour",
+    });
+    const sent: Array<{ subject: string; html: string }> = [];
+    const result = notifications.notifyNewContactRequest({
+      app: fakeApp(users),
+      team,
+      request,
+      templates,
+      mailer: {
+        sendBatch(emails: Array<{ subject: string; html: string }>) {
+          for (const email of emails) sent.push(email);
+          return emails.map((email) => ({
+            to: "owner@example.test",
+            ok: true,
+          }));
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    expect(sent[0]!.subject).toBe(
+      "Cantine du Port & Cie - contact : Fête de quartier",
+    );
+    expect(sent[0]!.html).toContain(
+      "Objet : <strong>Fête de quartier</strong>",
+    );
+  });
+});
+
+describe("notifyContactVisitorReply", () => {
+  it("envoi reel : owners union membre opt-in, contenu echappe, lien dashboard", () => {
+    const users: Record<string, Record<string, unknown>> = {
+      u1: { id: "u1", email: "owner@example.test" },
+      u3: {
+        id: "u3",
+        email: "member-optin@example.test",
+        notifyContactRequests: true,
+      },
+      u4: {
+        id: "u4",
+        email: "member-default@example.test",
+        notifyContactRequests: false,
+      },
+    };
+    const team = fakeRecord({
+      id: "team1",
+      name: "Equipe Test",
+      owners: ["u1"],
+      members: ["u1", "u3", "u4"],
+    });
+    const request = fakeRecord({
+      id: "req1",
+      team: "team1",
+      senderName: "Camille <b>&</b>",
+      subject: "Fête <script>",
+    });
+    const sent: Array<{ to: string; subject: string; html: string }> = [];
+    const result = notifications.notifyContactVisitorReply({
+      app: fakeApp(users),
+      team,
+      request,
+      body: "Réponse du visiteur\n<script>alert(1)</script>",
+      templates,
+      mailer: {
+        sendBatch(
+          emails: Array<{ to: string; subject: string; html: string }>,
+        ) {
+          for (const email of emails) sent.push(email);
+          return emails.map((email) => ({ to: email.to, ok: true }));
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.sent).toBe(2);
+    expect(result.failed).toBe(0);
+    expect(sent.map((email) => email.to)).toEqual([
+      "owner@example.test",
+      "member-optin@example.test",
+    ]);
+    expect(sent[0]!.subject).toBe("Equipe Test - contact : Fête <script>");
+    expect(sent[0]!.html).toBe(sent[1]!.html);
+    expect(sent[0]!.html).toContain("Le visiteur a répondu");
+    expect(sent[0]!.html).toContain(
+      "https://enka.test/dashboard/teams/team1/contact/req1",
+    );
+    expect(sent[0]!.html).toContain("Camille &lt;b&gt;&amp;&lt;/b&gt;");
+    expect(sent[0]!.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(sent[0]!.html).not.toContain("<script>alert(1)");
+  });
+
+  it("dry-run : aucun SMTP, succes simule loge, destinataires owners", () => {
+    const { users, team, request } = fixtures();
+    const logs: string[] = [];
+    let mailerCalls = 0;
+    const result = notifications.notifyContactVisitorReply({
+      app: fakeApp(users),
+      team,
+      request,
+      body: "Bonjour",
+      templates,
+      mailer: {
+        sendBatch() {
+          mailerCalls += 1;
+          return [];
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: true,
+      log: (message: string) => logs.push(message),
+    });
+
+    expect(mailerCalls).toBe(0);
+    expect(result.ok).toBe(true);
+    expect(result.dryRun).toBe(true);
+    expect(result.sent).toBe(2);
+    const dryLog = logs.find((line) =>
+      line.includes(notifications.DRY_RUN_PREFIX),
+    );
+    expect(dryLog).toBeTruthy();
+    expect(dryLog).toContain("req1");
+    expect(dryLog).toContain("owner1@example.test");
+    expect(dryLog).not.toContain("member@example.test");
+  });
+
+  it("base URL absente : notification sautee avec log, aucun envoi", () => {
+    const { users, team, request } = fixtures();
+    const logs: string[] = [];
+    let mailerCalls = 0;
+    const result = notifications.notifyContactVisitorReply({
+      app: fakeApp(users),
+      team,
+      request,
+      body: "Bonjour",
+      templates,
+      mailer: {
+        sendBatch() {
+          mailerCalls += 1;
+          return [];
+        },
+      },
+      baseUrl: "",
+      dryRun: false,
+      log: (message: string) => logs.push(message),
+    });
+
+    expect(mailerCalls).toBe(0);
+    expect(result.ok).toBe(false);
+    expect(result.skipped).toBe("base-url");
+    expect(logs.some((line) => line.includes("ENKA_BASE_URL"))).toBe(true);
+  });
+
+  it("aucun destinataire ou template en echec : saut propre", () => {
+    const { team, request } = fixtures();
+    const noRecipients = notifications.notifyContactVisitorReply({
+      app: fakeApp({}),
+      team: fakeRecord({ id: "team1", owners: [] }),
+      request,
+      body: "Bonjour",
+      templates,
+      mailer: {
+        sendBatch() {
+          throw new Error("ne doit pas etre appele");
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+    expect(noRecipients.skipped).toBe("no-recipients");
+
+    const templateError = notifications.notifyContactVisitorReply({
+      app: fakeApp({
+        u1: { id: "u1", email: "owner@example.test" },
+      }),
+      team,
+      request,
+      body: "Bonjour",
+      templates: {
+        buildContactVisitorReplyNotificationEmail() {
+          throw new Error("template casse");
+        },
+      },
+      mailer: {
+        sendBatch() {
+          throw new Error("ne doit pas etre appele");
+        },
+      },
+      baseUrl: "https://enka.test",
+      dryRun: false,
+      log: () => {},
+    });
+    expect(templateError.skipped).toBe("template");
   });
 });

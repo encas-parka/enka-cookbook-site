@@ -51,6 +51,7 @@ interface ViewModel {
   contactValues?: {
     senderName: string;
     senderEmail: string;
+    subject: string;
     message: string;
     requestType: "event" | "other";
     eventDate: string;
@@ -63,6 +64,7 @@ interface ViewModel {
   contactAria?: {
     senderName: string;
     senderEmail: string;
+    subject: string;
     message: string;
     eventDate: string;
     eventCovers: string;
@@ -292,6 +294,7 @@ describe("buildTeamPageModel", () => {
     expect(model.contactValues).toEqual({
       senderName: "",
       senderEmail: "",
+      subject: "",
       message: "",
       requestType: "other",
       eventDate: "",
@@ -304,6 +307,7 @@ describe("buildTeamPageModel", () => {
     expect(model.contactAria).toEqual({
       senderName: "",
       senderEmail: "",
+      subject: "",
       message: "message-hint",
       eventDate: "",
       eventCovers: "",
@@ -319,10 +323,12 @@ describe("buildTeamPageModel", () => {
         values: {
           senderName: "<script>alert(1)</script> Camille",
           senderEmail: "pas-un-email",
+          subject: "Objet",
           message: "Mon message",
         },
         errors: {
           senderEmail: "Indiquez une adresse email valide.",
+          subject: "Indiquez l'objet de votre message.",
           message: "Écrivez votre message.",
         },
       },
@@ -337,6 +343,7 @@ describe("buildTeamPageModel", () => {
     expect(model.contactValues).toEqual({
       senderName: "<script>alert(1)</script> Camille",
       senderEmail: "pas-un-email",
+      subject: "Objet",
       message: "Mon message",
       requestType: "other",
       eventDate: "",
@@ -345,16 +352,19 @@ describe("buildTeamPageModel", () => {
     });
     expect(model.contactErrors).toEqual({
       senderEmail: "Indiquez une adresse email valide.",
+      subject: "Indiquez l'objet de votre message.",
       message: "Écrivez votre message.",
     });
     expect(model.contactErrorList).toEqual([
       "Indiquez une adresse email valide.",
+      "Indiquez l'objet de votre message.",
       "Écrivez votre message.",
     ]);
     expect(model.contactHasErrors).toBe(true);
     expect(model.contactAria).toEqual({
       senderName: "",
       senderEmail: "senderEmail-error",
+      subject: "subject-error",
       message: "message-error message-hint",
       eventDate: "",
       eventCovers: "",
@@ -370,6 +380,7 @@ describe("buildTeamPageModel", () => {
         values: {
           senderName: "Camille",
           senderEmail: "camille@example.test",
+          subject: "Fête",
           message: "Proposition",
           requestType: "event",
           eventDate: "2026-06-20",
@@ -387,6 +398,7 @@ describe("buildTeamPageModel", () => {
     expect(model.contactValues).toEqual({
       senderName: "Camille",
       senderEmail: "camille@example.test",
+      subject: "Fête",
       message: "Proposition",
       requestType: "event",
       eventDate: "2026-06-20",
@@ -401,6 +413,7 @@ describe("buildTeamPageModel", () => {
     expect(model.contactAria).toEqual({
       senderName: "",
       senderEmail: "",
+      subject: "",
       message: "message-hint",
       eventDate: "eventDate-error",
       eventCovers: "eventCovers-error",
@@ -426,6 +439,7 @@ describe("buildTeamPageModel", () => {
           message: "Message requis.",
           senderName: "Nom requis.",
           senderEmail: "Email requis.",
+          subject: "Objet requis.",
           eventDate: "Date requise.",
           eventCovers: "Couverts invalides.",
           eventLocation: "Lieu trop long.",
@@ -438,26 +452,29 @@ describe("buildTeamPageModel", () => {
       "Lieu trop long.",
       "Nom requis.",
       "Email requis.",
+      "Objet requis.",
       "Message requis.",
     ]);
   });
 
-  it("les erreurs sont ordonnees nom, email, message", () => {
+  it("les erreurs sont ordonnees nom, email, objet, message", () => {
     const model = pageModel({
       baseUrl: "",
       errorPage: true,
       contactForm: {
-        values: { senderName: "", senderEmail: "", message: "" },
+        values: { senderName: "", senderEmail: "", subject: "", message: "" },
         errors: {
           message: "Message requis.",
           senderName: "Nom requis.",
           senderEmail: "Email requis.",
+          subject: "Objet requis.",
         },
       },
     });
     expect(model.contactErrorList).toEqual([
       "Nom requis.",
       "Email requis.",
+      "Objet requis.",
       "Message requis.",
     ]);
   });

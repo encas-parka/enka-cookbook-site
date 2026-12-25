@@ -571,11 +571,18 @@ describe("page publique, demandes de contact et événement publié", () => {
     expect(TEAM_PAGE_FIXTURE.body.length).toBeGreaterThan(0);
   });
 
-  test("deux demandes aux statuts distincts, la répondue porte sa réponse datée", () => {
+  test("deux demandes aux statuts distincts, objet et jeton fixes, réponse datée en messages", () => {
     expect(CONTACT_REQUEST_FIXTURES).toHaveLength(2);
     expect(new Set(CONTACT_REQUEST_FIXTURES.map((f) => f.status))).toEqual(
       new Set(["new", "answered"]),
     );
+    for (const fixture of CONTACT_REQUEST_FIXTURES) {
+      expect(fixture.subject.length).toBeGreaterThan(0);
+      expect(fixture.replyToken).toMatch(/^[A-Za-z0-9]{32}$/);
+    }
+    expect(
+      new Set(CONTACT_REQUEST_FIXTURES.map((f) => f.replyToken)).size,
+    ).toBe(2);
 
     const plans = buildContactRequestPayloads(
       CONTACT_REQUEST_FIXTURES,
@@ -587,15 +594,24 @@ describe("page publique, demandes de contact et événement publié", () => {
 
     const fresh = plans.find(({ fixture }) => fixture.key === "new")!;
     expect(fresh.payload.status).toBe("new");
-    expect(fresh.payload.replies).toEqual([]);
+    expect(fresh.payload.subject).toBe("Fête de quartier");
+    expect(fresh.payload.replyToken).toBe("DemoContactReplyToken00000000001");
+    expect(fresh.payload.messages).toEqual([]);
 
     const answered = plans.find(({ fixture }) => fixture.key === "answered")!;
     expect(answered.payload.status).toBe("answered");
-    const replies = answered.payload.replies as Array<Record<string, unknown>>;
-    expect(replies).toHaveLength(1);
-    expect(replies[0].byName).toBe(USERS.ghalb.name);
-    expect(replies[0].emailOk).toBe(true);
-    expect(replies[0].at).toBe(isoAt(dayFrom(TODAY, -1), 9));
+    expect(answered.payload.subject).toBe("Brunch associatif");
+    expect(answered.payload.replyToken).toBe(
+      "DemoContactReplyToken00000000002",
+    );
+    const messages = answered.payload.messages as Array<
+      Record<string, unknown>
+    >;
+    expect(messages).toHaveLength(1);
+    expect(messages[0].author).toBe("team");
+    expect(messages[0].byName).toBe(USERS.ghalb.name);
+    expect(messages[0].emailOk).toBe(true);
+    expect(messages[0].at).toBe(isoAt(dayFrom(TODAY, -1), 9));
   });
 
   test("l'événement publié porte les 4 champs publics, dates publiques relatives à J", () => {

@@ -8,11 +8,13 @@
  *
  * Contrats :
  *   - normalisation : espaces compactes pour le nom et le lieu, `trim` pour
- *     l'email, fins de ligne CRLF/CR -> LF et `trim` pour le message ;
+ *     l'email, fins de ligne CRLF/CR -> LF et `trim` pour le message, retours
+ *     a la ligne et controles -> espace puis `trim` pour l'objet ;
  *   - `requestType` : `event` (proposition d'evenement) ou `other` (defaut
  *     effectif pour une valeur vide ou inconnue) ;
  *   - bornes : nom <= 100, email <= 254 (simple format sans CR/LF ni
- *     caractere de controle), message <= 4000, lieu d'evenement <= 200 ;
+ *     caractere de controle), objet <= 150, message <= 4000, lieu d'evenement
+ *     <= 200 ;
  *   - proposition d'evenement : date requise et calendaire (`YYYY-MM-DD`),
  *     nombre de couverts entier optionnel (1..10000 ; 0 ou vide = non
  *     renseigne), lieu optionnel ; pour `other`, les champs evenement sont
@@ -20,8 +22,14 @@
  *   - champ piege `website` non vide -> `honeypot: true` (le visiteur recoit
  *     la confirmation, aucune ecriture) ;
  *   - erreurs par champ avec cles stables (`eventDate`, `eventCovers`,
- *     `eventLocation`, `senderName`, `senderEmail`, `message`) et `errorList`
- *     dans l'ordre fixe du formulaire ;
+ *     `eventLocation`, `senderName`, `senderEmail`, `subject`, `message`) et
+ *     `errorList` dans l'ordre fixe du formulaire ;
+ *   - jeton de conversation : `generateReplyToken(randomFn)` appelle le
+ *     hasard injecte par le handler (`$security.randomStringWithAlphabet`)
+ *     avec `REPLY_TOKEN_LENGTH` et `REPLY_TOKEN_ALPHABET`, et normalise en
+ *     chaine ;
+ *   - corps de reponse (equipe ou visiteur) : borne 2000 (`REPLY_BODY_MAX`),
+ *     normalisation fins de ligne LF + `trim` partagee (`normalizeMessage`).
  *   - retention : 12 mois (365 jours), curseur au format date PocketBase
  *     (`YYYY-MM-DD HH:mm:ss.SSSZ`, separateur espace) pour comparaison en
  *     filtre `updated < {:cutoff}`.
@@ -31,7 +39,12 @@
 
 var SENDER_NAME_MAX = 100;
 var SENDER_EMAIL_MAX = 254;
+var SUBJECT_MAX = 150;
 var MESSAGE_MAX = 4000;
+var REPLY_BODY_MAX = 2000;
+var REPLY_TOKEN_LENGTH = 32;
+var REPLY_TOKEN_ALPHABET =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 var EVENT_LOCATION_MAX = 200;
 var EVENT_COVERS_MAX = 10000;
 var HONEYPOT_FIELD = "website";
@@ -42,6 +55,7 @@ var FIELD_ORDER = [
   "eventLocation",
   "senderName",
   "senderEmail",
+  "subject",
   "message",
 ];
 var RETENTION_DAYS = 365;
@@ -71,6 +85,34 @@ function normalizeSenderEmail(raw) {
 function normalizeMessage(raw) {
   if (raw === undefined || raw === null) return "";
   return String(raw).replace(/\r\n?/g, "\n").trim();
+}
+
+/**
+ * Objet du message : une ligne (retours a la ligne et caracteres de controle
+ * remplaces par un espace), bords nettoyes.
+ *
+ * @param {*} raw
+ * @returns {string}
+ */
+function normalizeSubject(raw) {
+  if (raw === undefined || raw === null) return "";
+  return String(raw)
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .trim();
+}
+
+/**
+ * Jeton de lien de conversation : le hasard est injecte par le handler
+ * (`$security.randomStringWithAlphabet` cote JSVM) — jamais `Math.random`.
+ *
+ * @param {function(number, string): string} randomFn
+ * @returns {string}
+ */
+function generateReplyToken(randomFn) {
+  if (typeof randomFn !== "function") return "";
+  var token = randomFn(REPLY_TOKEN_LENGTH, REPLY_TOKEN_ALPHABET);
+  if (token === undefined || token === null) return "";
+  return String(token);
 }
 
 /**
@@ -159,9 +201,9 @@ function isValidEmail(value) {
 /**
  * Evalue une soumission brute (valeurs de champs de formulaire).
  *
- * @param {Object} raw { senderName, senderEmail, message, website, requestType,
- *   eventDate, eventCovers, eventLocation }
- * @returns {{ honeypot: boolean, valid: boolean, values: { senderName: string, senderEmail: string, message: string, requestType: "event"|"other", eventDate: string, eventCovers: string, eventLocation: string }, errors: Object, errorList: Array<{ field: string, message: string }> }}
+ * @param {Object} raw { senderName, senderEmail, subject, message, website,
+ *   requestType, eventDate, eventCovers, eventLocation }
+ * @returns {{ honeypot: boolean, valid: boolean, values: { senderName: string, senderEmail: string, subject: string, message: string, requestType: "event"|"other", eventDate: string, eventCovers: string, eventLocation: string }, errors: Object, errorList: Array<{ field: string, message: string }> }}
  */
 function evaluateSubmission(raw) {
   var input = raw || {};
@@ -170,6 +212,7 @@ function evaluateSubmission(raw) {
   var values = {
     senderName: normalizeSenderName(input.senderName),
     senderEmail: normalizeSenderEmail(input.senderEmail),
+    subject: normalizeSubject(input.subject),
     message: normalizeMessage(input.message),
     requestType: requestType,
     eventDate: isEvent ? normalizeEventDate(input.eventDate) : "",
@@ -229,6 +272,13 @@ function evaluateSubmission(raw) {
       "Indiquez une adresse email valide (sans retour à la ligne).";
   }
 
+  if (!values.subject) {
+    errors.subject = "Indiquez l'objet de votre message.";
+  } else if (values.subject.length > SUBJECT_MAX) {
+    errors.subject =
+      "L'objet ne doit pas dépasser " + SUBJECT_MAX + " caractères.";
+  }
+
   if (!values.message) {
     errors.message = "Écrivez votre message.";
   } else if (values.message.length > MESSAGE_MAX) {
@@ -269,7 +319,11 @@ function computeRetentionCutoff(now) {
 module.exports = {
   SENDER_NAME_MAX: SENDER_NAME_MAX,
   SENDER_EMAIL_MAX: SENDER_EMAIL_MAX,
+  SUBJECT_MAX: SUBJECT_MAX,
   MESSAGE_MAX: MESSAGE_MAX,
+  REPLY_BODY_MAX: REPLY_BODY_MAX,
+  REPLY_TOKEN_LENGTH: REPLY_TOKEN_LENGTH,
+  REPLY_TOKEN_ALPHABET: REPLY_TOKEN_ALPHABET,
   EVENT_LOCATION_MAX: EVENT_LOCATION_MAX,
   EVENT_COVERS_MAX: EVENT_COVERS_MAX,
   HONEYPOT_FIELD: HONEYPOT_FIELD,
@@ -278,6 +332,7 @@ module.exports = {
   RETENTION_DAYS: RETENTION_DAYS,
   normalizeSenderName: normalizeSenderName,
   normalizeSenderEmail: normalizeSenderEmail,
+  normalizeSubject: normalizeSubject,
   normalizeMessage: normalizeMessage,
   normalizeRequestType: normalizeRequestType,
   normalizeEventDate: normalizeEventDate,
@@ -286,5 +341,6 @@ module.exports = {
   normalizeEventLocation: normalizeEventLocation,
   isValidEmail: isValidEmail,
   evaluateSubmission: evaluateSubmission,
+  generateReplyToken: generateReplyToken,
   computeRetentionCutoff: computeRetentionCutoff,
 };

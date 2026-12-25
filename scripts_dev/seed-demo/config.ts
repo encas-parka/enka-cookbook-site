@@ -1082,8 +1082,10 @@ export interface ContactRequestFixture {
   key: "new" | "answered";
   senderName: string;
   senderEmail: string;
+  subject: string;
   message: string;
   status: "new" | "answered";
+  replyToken: string;
   reply?: ContactRequestReplyFixture;
 }
 
@@ -1092,17 +1094,21 @@ export const CONTACT_REQUEST_FIXTURES: ContactRequestFixture[] = [
     key: "new",
     senderName: "Camille Durand",
     senderEmail: "camille.durand@example.test",
+    subject: "Fête de quartier",
     message:
       "Bonjour, nous organisons une fête de quartier samedi prochain et cherchons une équipe pour préparer un repas pour une centaine de personnes. Seriez-vous disponibles ?",
     status: "new",
+    replyToken: "DemoContactReplyToken00000000001",
   },
   {
     key: "answered",
     senderName: "Léa Martin",
     senderEmail: "lea.martin@example.test",
+    subject: "Brunch associatif",
     message:
       "Bonjour, notre association organise un brunch le mois prochain. Proposez-vous ce type de prestation ?",
     status: "answered",
+    replyToken: "DemoContactReplyToken00000000002",
     reply: {
       offset: -1,
       hour: 9,

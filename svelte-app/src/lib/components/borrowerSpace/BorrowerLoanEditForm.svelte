@@ -1,0 +1,380 @@
+<script lang="ts">
+  /**
+   * Édition en place d'un prêt de l'Espace emprunteur (dates, matériels,
+   * note) selon la politique emprunteur : seuls les champs autorisés sont
+   * affichés, seuls les champs modifiés sont soumis. Le geste appelle
+   * `allowWrite()` avant toute validation ou appel réseau, porte un `entryId`
+   * stable tant que le payload soumis ne change pas (rejeu idempotent), et
+   * affiche le refus serveur tel quel.
+   */
+  import { untrack } from "svelte";
+  import { AlertCircle, LoaderCircle } from "@lucide/svelte";
+  import { toastService } from "$lib/services/toast.service.svelte";
+  import {
+    updateBorrowerLoan,
+    type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceLoan,
+  } from "$lib/services/pb-borrowers-space";
+  import {
+    describeActionError,
+    responseMessageOf,
+  } from "$lib/utils/sync-error-messages";
+  import { allowWrite } from "$lib/utils/write-guard.svelte";
+  import { toInputDate } from "$lib/utils/date-helpers";
+  import { newPbId } from "$lib/utils/pb-id";
+  import type { BorrowerLoanPolicy } from "$lib/utils/borrower-loan-policy";
+
+  interface Props {
+    loan: BorrowerSpaceLoan;
+    policy: BorrowerLoanPolicy;
+    /** Catalogue disponible pour ajouter des matériels (optionnel). */
+    catalogue?: BorrowerSpaceCatalogueItem[] | null;
+    onSaved?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
+    onClose?: () => void;
+  }
+
+  let { loan, policy, catalogue = null, onSaved, onClose }: Props = $props();
+
+  const NOTES_MAX_LENGTH = 500;
+  const initial = untrack(() => ({
+    start: toInputDate(loan.startDate),
+    end: toInputDate(loan.endDate),
+    notes: loan.notes,
+    items: loan.materiels.map((item) => ({
+      materielId: item.materielId,
+      quantity: item.quantity,
+    })),
+    itemIds: new Set(loan.materiels.map((item) => item.materielId)),
+    quantities: (() => {
+      const out: Record<string, number> = {};
+      for (const item of loan.materiels) out[item.materielId] = item.quantity;
+      return out;
+    })(),
+  }));
+  const initialStart = initial.start;
+  const initialEnd = initial.end;
+  const initialNotes = initial.notes;
+  const initialItems = initial.items;
+  const loanItemIds = initial.itemIds;
+
+  function initialQuantities(): Record<string, number> {
+    return { ...initial.quantities };
+  }
+
+  let startDate = $state(initialStart);
+  let endDate = $state(initialEnd);
+  let notes = $state(initialNotes);
+  let quantities = $state<Record<string, number>>(initialQuantities());
+  let extraQuantities = $state<Record<string, number>>({});
+  let errorMsg = $state("");
+  let submitting = $state(false);
+  let entryId = newPbId();
+  let lastPayloadKey = "";
+
+  const extraCatalogue = $derived(
+    policy.canEditItems && Array.isArray(catalogue)
+      ? catalogue.filter((item) => !loanItemIds.has(item.id))
+      : [],
+  );
+
+  function isValidDay(value: string): boolean {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return false;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    return (
+      parsed.getUTCFullYear() === year &&
+      parsed.getUTCMonth() === month - 1 &&
+      parsed.getUTCDate() === day
+    );
+  }
+
+  function quantityFor(materielId: string, isExtra: boolean): number {
+    const value = isExtra
+      ? (extraQuantities[materielId] ?? 0)
+      : (quantities[materielId] ?? 0);
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  function setQuantity(
+    materielId: string,
+    raw: string,
+    isExtra: boolean,
+  ): void {
+    errorMsg = "";
+    const value = Number(raw);
+    const next = Number.isFinite(value) ? value : 0;
+    if (isExtra) {
+      extraQuantities[materielId] = next;
+    } else {
+      quantities[materielId] = next;
+    }
+  }
+
+  function buildItems(): Array<{ materielId: string; quantity: number }> {
+    const out: Array<{ materielId: string; quantity: number }> = [];
+    for (const item of loan.materiels) {
+      const quantity = quantities[item.materielId] ?? 0;
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        throw new Error(`Quantité invalide pour ${item.materielName}.`);
+      }
+      if (!Number.isInteger(quantity)) {
+        throw new Error(`Quantité invalide pour ${item.materielName}.`);
+      }
+      if (quantity > 0) out.push({ materielId: item.materielId, quantity });
+    }
+    for (const item of extraCatalogue) {
+      const quantity = extraQuantities[item.id] ?? 0;
+      if (!Number.isFinite(quantity) || quantity < 0) {
+        throw new Error(`Quantité invalide pour ${item.name}.`);
+      }
+      if (!Number.isInteger(quantity)) {
+        throw new Error(`Quantité invalide pour ${item.name}.`);
+      }
+      if (quantity > 0) out.push({ materielId: item.id, quantity });
+    }
+    if (out.length === 0) {
+      throw new Error("Sélectionnez au moins un matériel.");
+    }
+    return out;
+  }
+
+  async function handleSubmit(): Promise<void> {
+    if (submitting) return;
+    if (!allowWrite()) return;
+    errorMsg = "";
+
+    const payload: {
+      startDate?: string;
+      endDate?: string;
+      materiels?: Array<{ materielId: string; quantity: number }>;
+      notes?: string;
+    } = {};
+
+    try {
+      if (policy.canEditStartDate && startDate !== initialStart) {
+        if (!isValidDay(startDate)) throw new Error("Date de début invalide.");
+        payload.startDate = startDate;
+      }
+      if (policy.canEditEndDate && endDate !== initialEnd) {
+        if (!isValidDay(endDate)) throw new Error("Date de fin invalide.");
+        payload.endDate = endDate;
+      }
+      if (payload.startDate !== undefined || payload.endDate !== undefined) {
+        const effectiveStart = payload.startDate ?? initialStart;
+        const effectiveEnd = payload.endDate ?? initialEnd;
+        if (!isValidDay(effectiveStart) || !isValidDay(effectiveEnd)) {
+          throw new Error("Date de début ou de fin invalide.");
+        }
+        if (!(effectiveStart < effectiveEnd)) {
+          throw new Error(
+            "La date de fin doit être postérieure à la date de début.",
+          );
+        }
+      }
+      if (policy.canEditItems) {
+        const items = buildItems();
+        if (JSON.stringify(items) !== JSON.stringify(initialItems)) {
+          payload.materiels = items;
+        }
+      }
+      if (policy.canEditNotes && notes !== initialNotes) {
+        if (Array.from(notes).length > NOTES_MAX_LENGTH) {
+          throw new Error("Note trop longue (500 caractères maximum).");
+        }
+        payload.notes = notes.trim();
+      }
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+      return;
+    }
+
+    if (Object.keys(payload).length === 0) {
+      errorMsg = "Aucune modification à enregistrer.";
+      return;
+    }
+
+    const payloadKey = JSON.stringify(payload);
+    if (payloadKey !== lastPayloadKey) {
+      entryId = newPbId();
+      lastPayloadKey = payloadKey;
+    }
+
+    submitting = true;
+    try {
+      const updated = await updateBorrowerLoan(loan.id, {
+        entryId,
+        ...payload,
+      });
+      toastService.success("Demande modifiée");
+      await onSaved?.(updated);
+    } catch (err) {
+      errorMsg = responseMessageOf(err) ?? describeActionError(err);
+    } finally {
+      submitting = false;
+    }
+  }
+</script>
+
+<form
+  class="border-line rounded-box mt-2 space-y-2 border p-2"
+  data-role="borrower-edit-form"
+  onsubmit={(event) => {
+    event.preventDefault();
+    void handleSubmit();
+  }}
+>
+  <div class="flex flex-wrap gap-2">
+    {#if policy.canEditStartDate}
+      <label class="input input-sm min-w-36 flex-1">
+        <span class="label text-xs">Début</span>
+        <input
+          type="date"
+          class="grow"
+          aria-label="Date de début"
+          data-role="borrower-edit-start"
+          value={startDate}
+          disabled={submitting}
+          oninput={(event) => {
+            startDate = (event.currentTarget as HTMLInputElement).value;
+            errorMsg = "";
+          }}
+        />
+      </label>
+    {:else}
+      <span class="text-base-content/60 text-xs">
+        Début : {toInputDate(loan.startDate)}
+      </span>
+    {/if}
+    {#if policy.canEditEndDate}
+      <label class="input input-sm min-w-36 flex-1">
+        <span class="label text-xs">Fin</span>
+        <input
+          type="date"
+          class="grow"
+          aria-label="Date de fin"
+          data-role="borrower-edit-end"
+          value={endDate}
+          min={startDate}
+          disabled={submitting}
+          oninput={(event) => {
+            endDate = (event.currentTarget as HTMLInputElement).value;
+            errorMsg = "";
+          }}
+        />
+      </label>
+    {/if}
+  </div>
+
+  {#if policy.canEditItems}
+    <ul class="space-y-1">
+      {#each loan.materiels as item (item.materielId)}
+        <li
+          class="flex items-center gap-2 text-sm"
+          data-role="borrower-edit-item"
+          data-materiel-id={item.materielId}
+        >
+          <span class="min-w-0 flex-1 truncate">{item.materielName}</span>
+          <input
+            type="number"
+            class="input input-sm w-20"
+            aria-label={`Quantité pour ${item.materielName}`}
+            data-role="borrower-edit-quantity"
+            min="0"
+            step="1"
+            value={quantities[item.materielId] ?? 0}
+            disabled={submitting}
+            oninput={(event) =>
+              setQuantity(
+                item.materielId,
+                (event.currentTarget as HTMLInputElement).value,
+                false,
+              )}
+          />
+        </li>
+      {/each}
+      {#each extraCatalogue as item (item.id)}
+        <li
+          class="text-base-content/70 flex items-center gap-2 text-sm"
+          data-role="borrower-edit-extra-item"
+          data-materiel-id={item.id}
+        >
+          <span class="min-w-0 flex-1 truncate">{item.name}</span>
+          <input
+            type="number"
+            class="input input-sm w-20"
+            aria-label={`Quantité pour ${item.name}`}
+            data-role="borrower-edit-quantity"
+            min="0"
+            max={item.available}
+            step="1"
+            value={extraQuantities[item.id] ?? 0}
+            disabled={submitting}
+            oninput={(event) =>
+              setQuantity(
+                item.id,
+                (event.currentTarget as HTMLInputElement).value,
+                true,
+              )}
+          />
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if policy.canEditNotes}
+    <label class="block">
+      <span class="text-xs">Note</span>
+      <textarea
+        class="textarea textarea-sm mt-1 w-full"
+        rows="2"
+        aria-label="Note"
+        data-role="borrower-edit-notes"
+        maxlength={NOTES_MAX_LENGTH}
+        value={notes}
+        disabled={submitting}
+        oninput={(event) => {
+          notes = (event.currentTarget as HTMLTextAreaElement).value;
+          errorMsg = "";
+        }}></textarea>
+    </label>
+  {/if}
+
+  {#if errorMsg}
+    <p
+      class="alert alert-error alert-soft text-sm"
+      role="alert"
+      data-role="borrower-edit-error"
+    >
+      <AlertCircle class="h-4 w-4 shrink-0" />
+      <span>{errorMsg}</span>
+    </p>
+  {/if}
+
+  <div class="flex gap-2">
+    <button
+      type="submit"
+      class="btn btn-primary btn-sm flex-1"
+      data-action="borrower-edit-submit"
+      disabled={submitting}
+    >
+      {#if submitting}
+        <LoaderCircle class="h-4 w-4 animate-spin" />
+        Enregistrement…
+      {:else}
+        Enregistrer
+      {/if}
+    </button>
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm"
+      data-action="borrower-edit-close"
+      disabled={submitting}
+      onclick={() => onClose?.()}
+    >
+      Fermer
+    </button>
+  </div>
+</form>

@@ -697,4 +697,76 @@ describe("BorrowerSpacePage — état actif : catalogue, demande et liste", () =
       ).length,
     ).toBeGreaterThanOrEqual(2);
   });
+
+  it("actions par prêt : Modifier/Annuler selon la politique (asked, accepted passé)", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () =>
+        activeSpace({
+          loans: [
+            makeLoan({ id: "loan-asked-futur", status: "asked" }),
+            makeLoan({
+              id: "loan-accepted-passe",
+              status: "accepted",
+              startDate: "2000-01-01 00:00:00.000Z",
+              endDate: "2000-01-03 00:00:00.000Z",
+            }),
+          ],
+        }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const asked = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-asked-futur"]',
+    );
+    expect(
+      asked?.querySelector('[data-action="borrower-loan-edit"]'),
+    ).not.toBeNull();
+    expect(
+      asked?.querySelector('[data-action="borrower-loan-cancel"]'),
+    ).not.toBeNull();
+
+    const past = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-accepted-passe"]',
+    );
+    expect(
+      past?.querySelector('[data-action="borrower-loan-edit"]'),
+    ).toBeNull();
+    expect(
+      past?.querySelector('[data-action="borrower-loan-cancel"]'),
+    ).toBeNull();
+  });
+
+  it("revoked : annulation seule pour un accepted futur", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () => ({
+        status: "revoked",
+        team: { id: TEAM_ID, name: TEAM_NAME },
+        settings: { allowBorrowerReturn: false },
+        loans: [
+          makeLoan({
+            id: "loan-revoked-futur",
+            status: "accepted",
+            startDate: "2099-01-10 00:00:00.000Z",
+            endDate: "2099-01-12 00:00:00.000Z",
+          }),
+        ],
+        contactUrl: "",
+      }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-revoked"]');
+
+    const row = target.querySelector(
+      '[data-section="borrower-loans-current"] [data-loan-id="loan-revoked-futur"]',
+    );
+    expect(row?.querySelector('[data-action="borrower-loan-edit"]')).toBeNull();
+    expect(
+      row?.querySelector('[data-action="borrower-loan-cancel"]'),
+    ).not.toBeNull();
+  });
 });

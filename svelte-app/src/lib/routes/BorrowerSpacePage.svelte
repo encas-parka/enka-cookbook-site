@@ -38,6 +38,7 @@
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import BorrowerLoanRequestForm from "$lib/components/borrowerSpace/BorrowerLoanRequestForm.svelte";
+  import BorrowerLoanActions from "$lib/components/borrowerSpace/BorrowerLoanActions.svelte";
   import {
     allowWrite,
     OFFLINE_WRITE_MESSAGE,
@@ -496,6 +497,12 @@
                         {loan.notes}
                       </p>
                     {/if}
+                    <BorrowerLoanActions
+                      {loan}
+                      borrowerStatus="active"
+                      {catalogue}
+                      onChanged={handleRequestCreated}
+                    />
                   </li>
                 {/each}
               </ul>
@@ -540,6 +547,11 @@
                       </span>
                     </div>
                     <p class="mt-1">{loanItemsLabel(loan)}</p>
+                    <BorrowerLoanActions
+                      {loan}
+                      borrowerStatus="revoked"
+                      onChanged={handleRequestCreated}
+                    />
                   </li>
                 {/each}
               </ul>

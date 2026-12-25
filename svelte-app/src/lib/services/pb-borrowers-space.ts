@@ -26,6 +26,8 @@ import { todayInputDate } from "$lib/utils/date-helpers";
 
 export const BORROWER_JOIN_ROUTE = "/api/enka/borrower-join";
 export const BORROWER_SPACE_ROUTE = "/api/enka/borrower-space";
+export const BORROWER_LOAN_UPDATE_ROUTE = "/api/enka/borrower-loan-update";
+export const BORROWER_LOAN_CANCEL_ROUTE = "/api/enka/borrower-loan-cancel";
 export const BORROWER_LOAN_COLLECTION = "materiel_loan";
 
 export type BorrowerJoinResult =
@@ -122,6 +124,22 @@ export interface BorrowerLoanRequestInput {
   endDate: string;
   materiels: Array<{ materielId: string; quantity: number }>;
   notes?: string;
+}
+
+/** Édition d'un prêt par son emprunteur (champs absents non soumis). */
+export interface BorrowerLoanUpdateInput {
+  entryId: string;
+  startDate?: string;
+  endDate?: string;
+  materiels?: Array<{ materielId: string; quantity: number }>;
+  notes?: string;
+  clientToday?: string;
+}
+
+/** Annulation d'un prêt par son emprunteur. */
+export interface BorrowerLoanCancelInput {
+  entryId: string;
+  clientToday?: string;
 }
 
 export interface BorrowerSpaceRequestOptions {
@@ -435,4 +453,86 @@ export async function createBorrowerLoanRequest(
     { requestKey: null },
   );
   return normalizeBorrowerSpaceLoan(record);
+}
+
+function requireLoanId(loanId: string): string {
+  const id = typeof loanId === "string" ? loanId.trim() : "";
+  if (!id) throw new BorrowerSpaceValidationError("Prêt requis.");
+  return id;
+}
+
+function requireEntryId(entryId: string): string {
+  const id = typeof entryId === "string" ? entryId.trim() : "";
+  if (!id)
+    throw new BorrowerSpaceValidationError("Identifiant de geste requis.");
+  return id;
+}
+
+/**
+ * Modifie un prêt de l'emprunteur (route serveur `borrower-loan-update`,
+ * hors sync). Seuls les champs fournis sont soumis ; l'acteur, le journal et
+ * l'idempotence (`entryId`) sont tranchés côté serveur.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ * @throws BorrowerSpaceValidationError `loanId` ou `entryId` vide
+ */
+export async function updateBorrowerLoan(
+  loanId: string,
+  input: BorrowerLoanUpdateInput,
+): Promise<BorrowerSpaceLoan> {
+  requireUserId();
+  const id = requireLoanId(loanId);
+  const entryId = requireEntryId(input?.entryId ?? "");
+  const body: Record<string, unknown> = {
+    loanId: id,
+    clientToday:
+      typeof input.clientToday === "string"
+        ? input.clientToday
+        : todayInputDate(),
+    entryId,
+  };
+  if (input.startDate !== undefined) body.startDate = asText(input.startDate);
+  if (input.endDate !== undefined) body.endDate = asText(input.endDate);
+  if (input.notes !== undefined) body.notes = asText(input.notes).trim();
+  if (input.materiels !== undefined) {
+    body.materiels = (Array.isArray(input.materiels) ? input.materiels : [])
+      .map((item) => ({
+        materielId: asText(item?.materielId).trim(),
+        quantity: asNumber(item?.quantity),
+      }))
+      .filter((item) => item.materielId !== "");
+  }
+  const response = await pb.send(BORROWER_LOAN_UPDATE_ROUTE, {
+    method: "POST",
+    body,
+  });
+  return normalizeBorrowerSpaceLoan(response);
+}
+
+/**
+ * Annule un prêt de l'emprunteur (route serveur `borrower-loan-cancel`, hors
+ * sync), avec `entryId` stable par geste.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ * @throws BorrowerSpaceValidationError `loanId` ou `entryId` vide
+ */
+export async function cancelBorrowerLoan(
+  loanId: string,
+  input: BorrowerLoanCancelInput,
+): Promise<BorrowerSpaceLoan> {
+  requireUserId();
+  const id = requireLoanId(loanId);
+  const entryId = requireEntryId(input?.entryId ?? "");
+  const response = await pb.send(BORROWER_LOAN_CANCEL_ROUTE, {
+    method: "POST",
+    body: {
+      loanId: id,
+      clientToday:
+        typeof input.clientToday === "string"
+          ? input.clientToday
+          : todayInputDate(),
+      entryId,
+    },
+  });
+  return normalizeBorrowerSpaceLoan(response);
 }

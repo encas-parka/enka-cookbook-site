@@ -28,11 +28,14 @@ import {
 import { todayInputDate } from "$lib/utils/date-helpers";
 import {
   BORROWER_JOIN_ROUTE,
+  BORROWER_LOAN_CANCEL_ROUTE,
   BORROWER_LOAN_COLLECTION,
+  BORROWER_LOAN_UPDATE_ROUTE,
   BORROWER_SPACE_ROUTE,
   BorrowerSpaceAuthRequiredError,
   BorrowerSpaceNotFoundError,
   BorrowerSpaceValidationError,
+  cancelBorrowerLoan,
   createBorrowerLoanRequest,
   getBorrowerSpace,
   joinBorrowerByLink,
@@ -40,6 +43,7 @@ import {
   normalizeBorrowerSpaceCatalogue,
   normalizeBorrowerSpaceLoan,
   normalizeBorrowerSpaceResponse,
+  updateBorrowerLoan,
 } from "$lib/services/pb-borrowers-space";
 
 const TEAM_ID = "t123team0000001";
@@ -499,5 +503,133 @@ describe("pb-borrowers-space — dépôt de la Demande d'emprunt", () => {
       createBorrowerLoanRequest(TEAM_ID, REQUEST),
     ).rejects.toBeInstanceOf(BorrowerSpaceAuthRequiredError);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("pb-borrowers-space — édition et annulation d'un prêt", () => {
+  it("update : poste les seuls champs fournis avec entryId et clientToday", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => ({
+      ...loanPayload({ notes: "Note modifiée" }),
+      internal: "drop",
+    }));
+
+    const updated = await updateBorrowerLoan(" loan000000001 ", {
+      entryId: " entry-1 ",
+      endDate: "2027-01-15",
+      materiels: [{ materielId: " mat1 ", quantity: 2 }],
+      notes: "  Note modifiée  ",
+    });
+
+    expect(sent).toEqual([
+      {
+        path: BORROWER_LOAN_UPDATE_ROUTE,
+        options: {
+          method: "POST",
+          body: {
+            loanId: "loan000000001",
+            clientToday: todayInputDate(),
+            entryId: "entry-1",
+            endDate: "2027-01-15",
+            notes: "Note modifiée",
+            materiels: [{ materielId: "mat1", quantity: 2 }],
+          },
+        },
+      },
+    ]);
+    expect(JSON.stringify(sent[0]?.options?.body)).not.toContain("startDate");
+    expect(updated.notes).toBe("Note modifiée");
+    expect(JSON.stringify(updated)).not.toContain("secret");
+  });
+
+  it("update : clientToday explicite et notes vidées transmises", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => loanPayload({ notes: "" }));
+
+    await updateBorrowerLoan("loan000000001", {
+      entryId: "entry-2",
+      clientToday: "2026-12-25",
+      notes: "",
+    });
+
+    expect(sent[0]?.options?.body).toEqual({
+      loanId: "loan000000001",
+      clientToday: "2026-12-25",
+      entryId: "entry-2",
+      notes: "",
+    });
+  });
+
+  it("cancel : poste loanId, clientToday et entryId, projette la réponse", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => ({
+      ...loanPayload({ status: "canceled" }),
+      internal: "drop",
+    }));
+
+    const canceled = await cancelBorrowerLoan("loan000000001", {
+      entryId: "cancel-1",
+    });
+
+    expect(sent).toEqual([
+      {
+        path: BORROWER_LOAN_CANCEL_ROUTE,
+        options: {
+          method: "POST",
+          body: {
+            loanId: "loan000000001",
+            clientToday: todayInputDate(),
+            entryId: "cancel-1",
+          },
+        },
+      },
+    ]);
+    expect(canceled.status).toBe("canceled");
+    expect(JSON.stringify(canceled)).not.toContain("secret");
+  });
+
+  it("valide loanId et entryId et exige une session avant tout appel réseau", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => loanPayload());
+
+    await expect(
+      updateBorrowerLoan("   ", { entryId: "entry-1", notes: "x" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceValidationError);
+    await expect(
+      updateBorrowerLoan("loan000000001", { entryId: "   ", notes: "x" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceValidationError);
+    await expect(
+      cancelBorrowerLoan("   ", { entryId: "cancel-1" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceValidationError);
+    await expect(
+      cancelBorrowerLoan("loan000000001", { entryId: "" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceValidationError);
+
+    signOut();
+    await expect(
+      updateBorrowerLoan("loan000000001", { entryId: "entry-1", notes: "x" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceAuthRequiredError);
+    await expect(
+      cancelBorrowerLoan("loan000000001", { entryId: "cancel-1" }),
+    ).rejects.toBeInstanceOf(BorrowerSpaceAuthRequiredError);
+    expect(sent).toEqual([]);
+  });
+
+  it("propage le refus serveur (message métier conservé par l'appelant)", async () => {
+    const fake = currentFakePb();
+    const serverMessage = "Prêt déjà clos.";
+    interceptSend(fake, () => {
+      throw Object.assign(new Error("Bad Request"), {
+        status: 400,
+        response: { code: 400, message: serverMessage, data: {} },
+      });
+    });
+
+    await expect(
+      cancelBorrowerLoan("loan000000001", { entryId: "cancel-1" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { message: serverMessage },
+    });
   });
 });

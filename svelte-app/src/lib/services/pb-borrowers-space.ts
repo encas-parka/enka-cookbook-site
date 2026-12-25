@@ -19,6 +19,7 @@
 import { pb } from "$lib/db-sync/pb-sync";
 import { statusOf } from "$lib/utils/sync-error-messages";
 import { todayInputDate } from "$lib/utils/date-helpers";
+import { MaterielLoanStatusOptions } from "$lib/types/pb-generated";
 
 // ===========================================================================
 //  TYPES ET CONSTANTES
@@ -89,7 +90,12 @@ export interface BorrowerSpaceModification {
 
 export interface BorrowerSpaceLoan {
   id: string;
-  status: string;
+  /**
+   * Statut PocketBase de l'union `materiel_loan.status`, ou `""` quand la
+   * valeur est absente ou hors union (chaîne vide plutôt que `null` :
+   * `getLoanPhase` traite `""` comme `asked`, jamais comme un prêt actif).
+   */
+  status: MaterielLoanStatusOptions | "";
   startDate: string;
   endDate: string;
   expectedReturnDate: string;
@@ -230,6 +236,14 @@ function isJoinResult(value: unknown): value is BorrowerJoinResult {
   );
 }
 
+const LOAN_STATUSES: readonly string[] = Object.values(
+  MaterielLoanStatusOptions,
+);
+
+function isLoanStatus(value: unknown): value is MaterielLoanStatusOptions {
+  return typeof value === "string" && LOAN_STATUSES.includes(value);
+}
+
 function isSpaceStatus(value: unknown): value is BorrowerSpaceStatus {
   return (
     typeof value === "string" &&
@@ -292,7 +306,7 @@ export function normalizeBorrowerSpaceLoan(raw: unknown): BorrowerSpaceLoan {
   const source = asRecord(raw);
   return {
     id: asText(source.id),
-    status: asText(source.status),
+    status: isLoanStatus(source.status) ? source.status : "",
     startDate: asText(source.startDate),
     endDate: asText(source.endDate),
     expectedReturnDate: asText(source.expectedReturnDate),

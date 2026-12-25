@@ -26,6 +26,7 @@ import {
   type FakePocketBase,
 } from "../../stores/__tests__/harness/stub-pb";
 import { todayInputDate } from "$lib/utils/date-helpers";
+import { getLoanPhase } from "$lib/utils/loan-lifecycle";
 import {
   BORROWER_JOIN_ROUTE,
   BORROWER_LOAN_CANCEL_ROUTE,
@@ -360,6 +361,30 @@ describe("pb-borrowers-space — normalisation défensive", () => {
     ]);
     expect(JSON.stringify(projected)).not.toContain("secret");
     expect(JSON.stringify(projected)).not.toContain("drop");
+  });
+
+  it("statut de prêt hors union ou absent → chaîne vide, phase traitée comme asked", () => {
+    expect(
+      normalizeBorrowerSpaceLoan(loanPayload({ status: "__weird__" })).status,
+    ).toBe("");
+    expect(normalizeBorrowerSpaceLoan(loanPayload({ status: 42 })).status).toBe(
+      "",
+    );
+    expect(normalizeBorrowerSpaceLoan({}).status).toBe("");
+
+    const normalized = normalizeBorrowerSpaceLoan(
+      loanPayload({ status: "__weird__" }),
+    );
+    expect(
+      getLoanPhase({
+        id: normalized.id,
+        status: normalized.status,
+        startDate: normalized.startDate,
+        endDate: normalized.endDate,
+        expectedReturnDate: normalized.expectedReturnDate,
+        returnedAt: normalized.returnedAt,
+      }),
+    ).toBe("asked");
   });
 
   it("statut inconnu → none (aucune fuite)", () => {

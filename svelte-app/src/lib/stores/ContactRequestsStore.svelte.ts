@@ -8,8 +8,17 @@
  * ni `globalState` ni `pb.authStore` : l'identité lui est notifiée
  * (`setIdentity` / `clearIdentity`).
  *
- * Aucun temps réel, aucun abonnement, aucun accès Dexie, aucun email de
- * visiteur répliqué en local.
+ * Temps réel (ADR 0012 §4, ADR 0011) : une déclaration de **session** sur
+ * `team_contact_requests/*` est posée au superviseur unique depuis le chemin
+ * de données du store (`load`). Le SSE est un signal de refetch — le payload
+ * n'est jamais appliqué au cache ; le handler lit l'équipe du record et force
+ * une relecture, uniquement pour une équipe déjà chargée. La déclaration
+ * appartient à la session : le reset (`logout`/`identity`) la retire, et une
+ * livraison tardive est ignorée par la garde d'identité (mandat de la
+ * barrière) et la présence de la déclaration au superviseur.
+ *
+ * Aucun accès Dexie, aucune tombstone, aucun email de visiteur répliqué en
+ * local.
  */
 
 import {
@@ -22,10 +31,46 @@ import {
   sortContactRequests,
   type ContactRequest,
 } from "$lib/services/pb-contact-requests";
+import {
+  captureIdentityMandate,
+  isMandateCurrent,
+  type IdentityMandate,
+} from "$lib/db-sync/identity-barrier";
+import {
+  getSessionRealtime,
+  peekSessionRealtime,
+} from "$lib/db-sync/session-realtime";
 import { createKeyedCache } from "$lib/utils/keyed-cache.svelte";
 
 /** Validité du cache par équipe — court : une nouvelle demande reste fraîche. */
 export const CONTACT_REQUESTS_CACHE_TTL_MS = 60_000;
+
+/**
+ * Clé et topic de la déclaration SSE de session : fixes, ils remplacent le
+ * handle et le compteur de génération qu'un canal porté par le store
+ * exigerait. Une redéclaration à cible égale remplace le handler sans
+ * empiler ; un reset de session retire la déclaration du transport.
+ */
+const CONTACT_REQUESTS_DECLARATION_KEY = "team_contact_requests";
+const CONTACT_REQUESTS_DECLARATION_TOPIC = "team_contact_requests/*";
+
+/**
+ * Équipe concernée par un événement SSE de demande de contact, ou `null` si
+ * l'événement n'est pas un signal exploitable. Seuls `action` et
+ * `record.team` sont lus : le reste du payload (message, `messages`, champs
+ * du visiteur) n'est jamais parcouru — le SSE déclenche une relecture, il
+ * n'alimente pas le cache (ADR 0012 §4). `create` et `update` sont les deux
+ * signaux utiles : la conversation par lien à jeton ajoute des messages en
+ * update côté visiteur comme côté équipe (ADR 0031).
+ */
+export function contactRequestEventTeamId(event: unknown): string | null {
+  if (typeof event !== "object" || event === null) return null;
+  const { action, record } = event as { action?: unknown; record?: unknown };
+  if (action !== "create" && action !== "update") return null;
+  if (typeof record !== "object" || record === null) return null;
+  const team = (record as { team?: unknown }).team;
+  return typeof team === "string" && team.length > 0 ? team : null;
+}
 
 class ContactRequestsStore {
   #cache = createKeyedCache<ContactRequest[]>({
@@ -35,6 +80,13 @@ class ContactRequestsStore {
   });
   /** Échec d'écriture — seules les mutations l'écrivent. */
   #writeError = $state<string | null>(null);
+  /**
+   * Mandat de la déclaration SSE courante : une livraison déjà en file est
+   * abandonnée si la barrière a été armée depuis (changement d'identité). Le
+   * mandat est porté par la barrière unique de la lib, pas par un compteur
+   * local.
+   */
+  #declarationMandate: IdentityMandate | null = null;
 
   get writeError(): string | null {
     return this.#writeError;
@@ -75,12 +127,71 @@ class ContactRequestsStore {
   }
 
   /**
+   * La déclaration SSE est-elle encore portée par la session ? Après un
+   * reset (`logout`/`identity`), le superviseur l'a retirée avant tout
+   * `await` : une livraison tardive le constate et n'agit plus.
+   */
+  #declarationRegistered(): boolean {
+    return (
+      peekSessionRealtime()?.has(CONTACT_REQUESTS_DECLARATION_KEY) ?? false
+    );
+  }
+
+  /**
+   * Arme la déclaration SSE de session depuis le chemin de données du store
+   * (le `load` d'une page qui affiche les demandes, équivalent du `loadCache`
+   * d'une collection de sync). Idempotent : une déclaration déjà portée sous
+   * le mandat courant n'est pas rejouée ; un reset de session ou un
+   * changement d'identité la réinstalle au premier `load` suivant.
+   */
+  #declareRealtime(): void {
+    const session = getSessionRealtime();
+    if (
+      this.#declarationMandate !== null &&
+      isMandateCurrent(this.#declarationMandate) &&
+      session.has(CONTACT_REQUESTS_DECLARATION_KEY)
+    ) {
+      return;
+    }
+    const mandate = captureIdentityMandate();
+    this.#declarationMandate = mandate;
+    session.declare({
+      key: CONTACT_REQUESTS_DECLARATION_KEY,
+      topic: CONTACT_REQUESTS_DECLARATION_TOPIC,
+      onEvent: (event) => {
+        // Garde de livraison : le superviseur n'attend pas le handler.
+        if (!this.#declarationRegistered()) return;
+        if (!isMandateCurrent(mandate)) return;
+
+        const teamId = contactRequestEventTeamId(event);
+        if (!teamId) return;
+        // Périmètre du refetch : l'équipe doit déjà avoir une entrée en
+        // cache dans la session. Une équipe jamais consultée n'a rien à
+        // rafraîchir (son premier `load` fera un fetch complet) : on évite une
+        // rafale de fetch sur toutes les équipes du membre à chaque
+        // événement ; le TTL borne la fraîcheur au remontage.
+        if (!this.isLoaded(teamId)) return;
+
+        // Le superviseur n'attend pas les handlers : la relecture porte sa
+        // garde de cache (identité changée → résultat ignoré par la primitive).
+        void this.load(teamId, { force: true });
+      },
+    });
+  }
+
+  /**
    * Charge les demandes de l'équipe. Un cache frais de moins de
    * `CONTACT_REQUESTS_CACHE_TTL_MS` évite le fetch (`force` le contourne).
    * Échec de lecture : erreur de l'équipe (`readError(teamId)`), cache
    * précédent conservé, pas d'exception.
+   *
+   * Une session authentifiée arme aussi la déclaration SSE de session ici :
+   * un visiteur n'a rien à déclarer sur cette collection privée.
    */
   load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
+    if (this.#cache.captureIdentity()) {
+      this.#declareRealtime();
+    }
     return this.#cache.load(teamId, options);
   }
 

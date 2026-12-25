@@ -9,23 +9,19 @@
  * mensonge ne gagne qu'un jour de bord) ; absent, invalide ou hors fenêtre →
  * jour UTC serveur (repli, jamais un rejet).
  *
- * Lib autonome : la règle est la même que `lib/event-loan-reduce.js`
- * (`dayOf`, `isValidDay`, `resolveClientToday`) ; le test de parité compare
- * les deux modules sur les mêmes fixtures. Chargée par
- * `require(__hooks + "/lib/borrower-calendar.js")` dans les handlers.
- */
-
-/**
- * Jour `YYYY-MM-DD` d'une valeur de champ date PocketBase — les 10 premiers
- * caractères, comparaison lexicale (miroir de `toInputDate` côté client).
+ * `parseValidDay` est l'analyse unique des dates soumises et stockées,
+ * injectée comme fait obligatoire dans les décisions de création et d'édition
+ * emprunteur (`lib/borrower-loan-create.js`, `lib/borrower-loan-edit.js`) :
+ * `YYYY-MM-DD` ou le même jour à minuit UTC normalisé par PocketBase
+ * (` 00:00:00.000Z` ou `T00:00:00.000Z`), jour calendaire réel exigé
+ * (`2026-02-30` refusé), jamais `Date.parse` ; toute autre forme → chaîne vide.
  *
- * @param {*} value
- * @returns {string}
+ * Lib autonome, importable telle quelle par Vitest (CommonJS, sans `require`
+ * inter-libs) : la règle `isValidDay`/`resolveClientToday` est la même que
+ * `lib/event-loan-reduce.js` ; le test de parité compare les deux modules sur
+ * les mêmes fixtures. Chargée par `require(__hooks + "/lib/borrower-calendar.js")`
+ * dans les handlers.
  */
-function dayOf(value) {
-  if (typeof value !== "string" || !value) return "";
-  return value.slice(0, 10);
-}
 
 /**
  * Jour `YYYY-MM-DD` calendairement valide (mois/jour réels, `2026-02-30`
@@ -47,6 +43,24 @@ function isValidDay(value) {
     parsed.getUTCMonth() === month - 1 &&
     parsed.getUTCDate() === day
   );
+}
+
+/**
+ * Jour `YYYY-MM-DD` calendairement valide d'une date soumise ou stockée :
+ * accepte `YYYY-MM-DD` et la forme normalisée PocketBase à minuit UTC
+ * (`YYYY-MM-DD 00:00:00.000Z` ou `YYYY-MM-DDTHH:MM:SS.sssZ` à minuit).
+ * Jour inexistant (`2026-02-30`), heure non minuit, forme non zéro-paddée ou
+ * non-chaîne → chaîne vide (jamais `Date.parse`).
+ *
+ * @param {*} value
+ * @returns {string}
+ */
+function parseValidDay(value) {
+  if (typeof value !== "string") return "";
+  var match =
+    /^(\d{4}-\d{2}-\d{2})(?: (?:00:00:00\.000Z)|T00:00:00\.000Z)?$/.exec(value);
+  if (!match) return "";
+  return isValidDay(match[1]) ? match[1] : "";
 }
 
 /**
@@ -80,7 +94,7 @@ function resolveClientToday(clientToday, serverToday) {
 
 // CommonJS export
 module.exports = {
-  dayOf: dayOf,
+  parseValidDay: parseValidDay,
   isValidDay: isValidDay,
   resolveClientToday: resolveClientToday,
 };

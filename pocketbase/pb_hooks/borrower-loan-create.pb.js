@@ -19,8 +19,8 @@
  *     un refus ou un échec de sauvegarde après écriture n'annule rien de
  *     partiel (transaction atomique).
  *
- * La décision est pure (`decideBorrowerLoanCreate`) : faits frais injectés,
- * testée sous Vitest. Pour une création emprunteur acceptée, les responsables
+ * La décision est pure (`decideBorrowerLoanCreate`) : faits frais et
+ * `parseValidDay` (`lib/borrower-calendar.js`) injectés, testée sous Vitest. Pour une création emprunteur acceptée, les responsables
  * (owners) sont notifiés par email APRÈS le commit de la transaction (un
  * rollback n'envoie rien ; destinataires figés dans la transaction, échec
  * avalé — lib `lib/borrower-notifications.js`).
@@ -34,6 +34,7 @@
 
 onRecordCreateRequest(function (e) {
   var create = require(__hooks + "/lib/borrower-loan-create.js");
+  var calendar = require(__hooks + "/lib/borrower-calendar.js");
   var jsonField = require(__hooks + "/lib/json-field.js");
   var borrowerNotifications = require(
     __hooks + "/lib/borrower-notifications.js",
@@ -138,6 +139,7 @@ onRecordCreateRequest(function (e) {
       borrowerStatus: borrowerStatus,
       askedCount: askedCount,
       catalogue: catalogueFact,
+      parseValidDay: calendar.parseValidDay,
       loan: {
         eventId: record.getString("eventId") || "",
         startDate: record.getString("startDate") || "",

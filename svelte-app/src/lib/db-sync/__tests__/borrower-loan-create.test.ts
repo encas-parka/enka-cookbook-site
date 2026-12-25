@@ -9,6 +9,7 @@
 import { describe, it, expect } from "vitest";
 
 import * as createModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-create.js";
+import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
 
 interface RefuseDecision {
   action: "refuse";
@@ -29,8 +30,6 @@ interface CreateModule {
   MAX_ASKED_PER_BORROWER: number;
   NOTES_MAX_LENGTH: number;
   MESSAGES: Record<string, string>;
-  dayOf: (value: unknown) => string;
-  isValidDay: (day: unknown) => boolean;
   codePointLength: (value: unknown) => number;
   exploitableStock: (materiel: {
     quantity?: unknown;
@@ -39,7 +38,12 @@ interface CreateModule {
   decideBorrowerLoanCreate: (input: Record<string, unknown>) => Decision;
 }
 
+interface CalendarModule {
+  parseValidDay: (value: unknown) => string;
+}
+
 const mod = createModule as unknown as CreateModule;
+const calendar = calendarModule as unknown as CalendarModule;
 
 const BORROWER = { id: "borrower000001", name: "Compte Emprunteur" };
 const TEAM = { id: "team000000001", name: "Les Copains", members: ["owner01"] };
@@ -56,6 +60,7 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     borrowerStatus: "active",
     askedCount: 0,
     catalogue: CATALOGUE,
+    parseValidDay: calendar.parseValidDay,
     loan: {
       eventId: "",
       startDate: "2026-12-30",
@@ -79,6 +84,7 @@ describe("decideBorrowerLoanCreate — pass-throughs inchangés", () => {
         auth: { id: "admin", name: "Admin" },
         team: null,
         borrowerStatus: "",
+        parseValidDay: calendar.parseValidDay,
       }),
     ).toEqual({ action: "pass" });
   });
@@ -442,14 +448,14 @@ describe("decideBorrowerLoanCreate — eventId, notes et plafond", () => {
 });
 
 describe("borrower-loan-create — helpers purs", () => {
-  it("dayOf / isValidDay / exploitableStock", () => {
-    expect(mod.dayOf("2026-12-30")).toBe("2026-12-30");
-    expect(mod.dayOf("2026-12-30 00:00:00.000Z")).toBe("2026-12-30");
-    expect(mod.dayOf("2026-12-30T00:00:00.000Z")).toBe("2026-12-30");
-    expect(mod.dayOf("2026-12-30 10:00:00.000Z")).toBe("");
-    expect(mod.isValidDay("2026-02-29")).toBe(false);
-    expect(mod.isValidDay("2028-02-29")).toBe(true);
+  it("exploitableStock", () => {
     expect(mod.exploitableStock({ quantity: 4, repairQuantity: 1 })).toBe(3);
     expect(mod.exploitableStock({})).toBe(0);
+  });
+
+  it("parseValidDay injecté obligatoire", () => {
+    const input: Record<string, unknown> = baseInput();
+    delete input.parseValidDay;
+    expect(() => mod.decideBorrowerLoanCreate(input)).toThrow(/parseValidDay/);
   });
 });

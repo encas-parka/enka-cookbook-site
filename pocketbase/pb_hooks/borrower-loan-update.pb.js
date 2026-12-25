@@ -155,6 +155,7 @@ routerAdd(
         entryId: validation.entryId,
         catalogue: catalogue,
         askedCount: askedCount,
+        parseValidDay: calendar.parseValidDay,
         mergeModifications: trace.mergeModifications,
       });
 

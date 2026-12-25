@@ -54,19 +54,19 @@ interface EditModule {
   NOTES_MAX_LENGTH: number;
   ENTRY_ID_MAX_LENGTH: number;
   MESSAGES: Record<string, string>;
-  isValidDay: (value: unknown) => boolean;
-  parseDay: (value: unknown) => string;
   codePointLength: (value: unknown) => number;
   exploitableStock: (materiel: Record<string, unknown>) => number;
   isValidEntryId: (value: unknown) => boolean;
   getBorrowerLoanEditPolicy: (
     loan: Record<string, unknown>,
     today: string,
+    parseValidDay: (value: unknown) => string,
   ) => Policy;
   canCancelLoan: (
     loan: Record<string, unknown>,
     today: string,
     borrowerStatus: string,
+    parseValidDay: (value: unknown) => string,
   ) => boolean;
   validateUpdatePayload: (body: unknown) =>
     | {
@@ -101,6 +101,7 @@ interface TraceModule {
 }
 
 interface CalendarModule {
+  parseValidDay: (value: unknown) => string;
   resolveClientToday: (clientToday: unknown, serverToday: string) => string;
 }
 
@@ -157,6 +158,7 @@ function updateFacts(overrides: Record<string, unknown> = {}) {
     entryId: "entry0000000001",
     catalogue: CATALOGUE,
     askedCount: 0,
+    parseValidDay: calendar.parseValidDay,
     mergeModifications: trace.mergeModifications,
     ...overrides,
   };
@@ -170,6 +172,7 @@ function cancelFacts(overrides: Record<string, unknown> = {}) {
     nowIso: NOW_ISO,
     actor: ACTOR,
     entryId: "cancel00000001",
+    parseValidDay: calendar.parseValidDay,
     mergeModifications: trace.mergeModifications,
     decideLoanClosure: trace.decideLoanClosure,
     ...overrides,
@@ -177,7 +180,7 @@ function cancelFacts(overrides: Record<string, unknown> = {}) {
 }
 
 function policyOf(loan: Record<string, unknown>, today = TODAY): Policy {
-  return edit.getBorrowerLoanEditPolicy(loan, today);
+  return edit.getBorrowerLoanEditPolicy(loan, today, calendar.parseValidDay);
 }
 
 function memberPolicy(
@@ -361,24 +364,41 @@ describe("canCancelLoan — fenêtre d'annulation actif / révoqué", () => {
   const completed = makeLoan({ status: "completed" });
 
   it("actif : asked ou accepted jusqu'au jour de début inclus", () => {
-    expect(edit.canCancelLoan(asked, TODAY, "active")).toBe(true);
-    expect(edit.canCancelLoan(acceptedBefore, TODAY, "active")).toBe(true);
-    expect(edit.canCancelLoan(acceptedOnStart, TODAY, "active")).toBe(true);
-    expect(edit.canCancelLoan(acceptedAfter, TODAY, "active")).toBe(false);
-    expect(edit.canCancelLoan(completed, TODAY, "active")).toBe(false);
+    const parse = calendar.parseValidDay;
+    expect(edit.canCancelLoan(asked, TODAY, "active", parse)).toBe(true);
+    expect(edit.canCancelLoan(acceptedBefore, TODAY, "active", parse)).toBe(
+      true,
+    );
+    expect(edit.canCancelLoan(acceptedOnStart, TODAY, "active", parse)).toBe(
+      true,
+    );
+    expect(edit.canCancelLoan(acceptedAfter, TODAY, "active", parse)).toBe(
+      false,
+    );
+    expect(edit.canCancelLoan(completed, TODAY, "active", parse)).toBe(false);
   });
 
   it("révoqué : accepted seulement, même fenêtre", () => {
-    expect(edit.canCancelLoan(asked, TODAY, "revoked")).toBe(false);
-    expect(edit.canCancelLoan(acceptedBefore, TODAY, "revoked")).toBe(true);
-    expect(edit.canCancelLoan(acceptedOnStart, TODAY, "revoked")).toBe(true);
-    expect(edit.canCancelLoan(acceptedAfter, TODAY, "revoked")).toBe(false);
-    expect(edit.canCancelLoan(completed, TODAY, "revoked")).toBe(false);
+    const parse = calendar.parseValidDay;
+    expect(edit.canCancelLoan(asked, TODAY, "revoked", parse)).toBe(false);
+    expect(edit.canCancelLoan(acceptedBefore, TODAY, "revoked", parse)).toBe(
+      true,
+    );
+    expect(edit.canCancelLoan(acceptedOnStart, TODAY, "revoked", parse)).toBe(
+      true,
+    );
+    expect(edit.canCancelLoan(acceptedAfter, TODAY, "revoked", parse)).toBe(
+      false,
+    );
+    expect(edit.canCancelLoan(completed, TODAY, "revoked", parse)).toBe(false);
   });
 
   it("aucun statut emprunteur : jamais", () => {
-    expect(edit.canCancelLoan(acceptedBefore, TODAY, "")).toBe(false);
-    expect(edit.canCancelLoan(acceptedBefore, TODAY, "none")).toBe(false);
+    const parse = calendar.parseValidDay;
+    expect(edit.canCancelLoan(acceptedBefore, TODAY, "", parse)).toBe(false);
+    expect(edit.canCancelLoan(acceptedBefore, TODAY, "none", parse)).toBe(
+      false,
+    );
   });
 });
 
@@ -1032,14 +1052,7 @@ describe("decideBorrowerLoanCancel — autorisation, fenêtre et écritures", ()
 });
 
 describe("helpers purs", () => {
-  it("parseDay / isValidDay / codePointLength / exploitableStock / isValidEntryId", () => {
-    expect(edit.parseDay("2026-11-12")).toBe("2026-11-12");
-    expect(edit.parseDay("2026-11-12 00:00:00.000Z")).toBe("2026-11-12");
-    expect(edit.parseDay("2026-11-12T00:00:00.000Z")).toBe("2026-11-12");
-    expect(edit.parseDay("2026-11-12 10:00:00.000Z")).toBe("");
-    expect(edit.parseDay("2026-02-30")).toBe("");
-    expect(edit.isValidDay("2028-02-29")).toBe(true);
-    expect(edit.isValidDay("2026-02-29")).toBe(false);
+  it("codePointLength / exploitableStock / isValidEntryId", () => {
     expect(edit.codePointLength("😀".repeat(3))).toBe(3);
     expect(edit.exploitableStock({ quantity: 4, repairQuantity: 1 })).toBe(3);
     expect(edit.exploitableStock({})).toBe(0);
@@ -1047,5 +1060,21 @@ describe("helpers purs", () => {
     expect(edit.isValidEntryId("a".repeat(65))).toBe(false);
     expect(edit.isValidEntryId("")).toBe(false);
     expect(edit.isValidEntryId(null)).toBe(false);
+  });
+
+  it("parseValidDay injecté obligatoire (update, cancel, politique)", () => {
+    const update: Record<string, unknown> = updateFacts();
+    delete update.parseValidDay;
+    expect(() => edit.decideBorrowerLoanUpdate(update)).toThrow(
+      /parseValidDay/,
+    );
+    const cancel: Record<string, unknown> = cancelFacts();
+    delete cancel.parseValidDay;
+    expect(() => edit.decideBorrowerLoanCancel(cancel)).toThrow(
+      /parseValidDay/,
+    );
+    expect(() =>
+      edit.getBorrowerLoanEditPolicy(makeLoan(), TODAY, undefined as never),
+    ).toThrow(/parseValidDay/);
   });
 });

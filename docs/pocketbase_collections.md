@@ -1144,8 +1144,11 @@ requis. », « Réglage de retour emprunteur désactivé pour cette équipe. »,
 « Date de début ou de fin invalide. ». Décisions pures :
 `lib/borrower-settings.js`, `lib/borrower-join.js`, `lib/borrower-space.js`,
 `lib/borrower-loan-edit.js`, `lib/borrower-admin.js`,
-`lib/borrower-availability.js`, `lib/borrower-calendar.js` (jour calendaire,
-copie autonome avec test de parité contre `lib/event-loan-reduce.js`).
+`lib/borrower-availability.js`, `lib/borrower-calendar.js` (jour calendaire ;
+`parseValidDay` y est l'analyse unique des dates soumises, injectée comme fait
+obligatoire dans les décisions de création et d'édition emprunteur ; copie
+autonome avec test de parité `isValidDay`/`resolveClientToday` contre
+`lib/event-loan-reduce.js`).
 
 Jour calendaire de référence : les dates de prêt sont des jours locaux client
 (`YYYY-MM-DD`, stockés à minuit UTC) ; le `clientToday` envoyé par le client

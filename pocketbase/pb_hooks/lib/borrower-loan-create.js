@@ -15,7 +15,8 @@
  *   - `eventId` non vide → `refuse` bad_request (une Demande d'emprunt
  *     emprunteur n'est jamais rattachée à un événement) ;
  *   - validation métier bad_request : dates calendaires valides `YYYY-MM-DD`
- *     avec `startDate < endDate` strict ; `materiels` non vide, items
+ *     avec `startDate < endDate` strict (analyse par `parseValidDay`, injecté
+ *     depuis `lib/borrower-calendar.js`) ; `materiels` non vide, items
  *     `{materielId, quantity}` uniques, au catalogue frais de l'équipe,
  *     quantité entière >= 1 et <= stock exploitable (`quantity -
  *     repairQuantity`, stock <= 0 refusé) ; `notes` <= 500 points de code ;
@@ -61,44 +62,6 @@ var MESSAGES = {
   askedCapReached:
     "Limite de 5 demandes d'emprunt en attente atteinte pour cette équipe.",
 };
-
-/**
- * Jour `YYYY-MM-DD` d'une valeur de champ date PocketBase : accepte la forme
- * soumise `YYYY-MM-DD` et la forme stockée/normalisée par PocketBase
- * (`YYYY-MM-DD 00:00:00.000Z` ou `YYYY-MM-DDTHH:MM:SS.sssZ` à minuit UTC).
- * Toute autre forme → chaîne vide (refus).
- *
- * @param {*} value
- * @returns {string}
- */
-function dayOf(value) {
-  if (typeof value !== "string") return "";
-  var match =
-    /^(\d{4}-\d{2}-\d{2})(?: (?:00:00:00\.000Z)|T00:00:00\.000Z)?$/.exec(value);
-  return match ? match[1] : "";
-}
-
-/**
- * Jour `YYYY-MM-DD` calendairement valide (mois/jour réels : `2026-02-30`
- * refusé) — jamais de `Date.parse` laxiste.
- *
- * @param {*} day
- * @returns {boolean}
- */
-function isValidDay(day) {
-  if (typeof day !== "string") return false;
-  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (!match) return false;
-  var year = Number(match[1]);
-  var month = Number(match[2]);
-  var dayNumber = Number(match[3]);
-  var parsed = new Date(Date.UTC(year, month - 1, dayNumber));
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === dayNumber
-  );
-}
 
 /**
  * Longueur en points de code (même comptage que le formulaire membre, qui
@@ -176,6 +139,8 @@ function messageFor(template, name) {
  *   [input.catalogue] matériels de l'équipe relus frais
  * @param {{eventId?: *, startDate?: *, endDate?: *, materiels?: *,
  *   notes?: *}} [input.loan] payload soumis (champs utiles à la décision)
+ * @param {Function} input.parseValidDay analyse de jour obligatoire
+ *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {{action: "pass"}
  *   | {action: "create", fields: Object, items: Array<{materielId: string,
  *       materielName: string, quantity: number}>}
@@ -183,6 +148,12 @@ function messageFor(template, name) {
  */
 function decideBorrowerLoanCreate(input) {
   var facts = input || {};
+  var parseValidDay = facts.parseValidDay;
+  if (typeof parseValidDay !== "function") {
+    throw new Error(
+      "decideBorrowerLoanCreate: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
   if (facts.isSuperuser) return { action: "pass" };
 
   var auth = facts.auth;
@@ -207,9 +178,9 @@ function decideBorrowerLoanCreate(input) {
     return refuse("bad_request", MESSAGES.eventNotAllowed);
   }
 
-  var startDay = dayOf(loan.startDate);
-  var endDay = dayOf(loan.endDate);
-  if (!startDay || !endDay || !isValidDay(startDay) || !isValidDay(endDay)) {
+  var startDay = parseValidDay(loan.startDate);
+  var endDay = parseValidDay(loan.endDate);
+  if (!startDay || !endDay) {
     return refuse("bad_request", MESSAGES.invalidDate);
   }
   if (!(startDay < endDay)) {
@@ -323,8 +294,6 @@ module.exports = {
   MAX_ASKED_PER_BORROWER: MAX_ASKED_PER_BORROWER,
   NOTES_MAX_LENGTH: NOTES_MAX_LENGTH,
   MESSAGES: MESSAGES,
-  dayOf: dayOf,
-  isValidDay: isValidDay,
   codePointLength: codePointLength,
   exploitableStock: exploitableStock,
   decideBorrowerLoanCreate: decideBorrowerLoanCreate,

@@ -20,7 +20,8 @@
  *     de début inclus) et révoquée (`accepted` seulement, même fenêtre) ;
  *   - `decideBorrowerLoanUpdate` : idempotence par `entryId` conditionnée à
  *     l'état et à la fenêtre, validation identique à la création (dates
- *     calendaires `YYYY-MM-DD` avec `startDate < endDate`, items uniques du
+ *     calendaires analysées par `parseValidDay` injecté depuis
+ *     `lib/borrower-calendar.js`, avec `startDate < endDate`, items uniques du
  *     catalogue frais, quantité entière bornée au stock exploitable, nom
  *     d'item écrasé par le catalogue courant, note ≤ 500 points de code,
  *     plafond de 5 demandes `asked` du couple en excluant le prêt courant),
@@ -37,9 +38,10 @@
  *     (refus perte > stock frais, `quantity -= lost`, `repairQuantity +=
  *     broken`) et clôture `completed` tamponnée avec journal `amended`.
  *
- * Fonctions pures : faits frais et helpers de la lib de traçabilité injectés
- * par le handler (ou les tests). Style local `var`/function conservé par
- * cohérence (goja accepte l'ES2020 courant).
+ * Fonctions pures : faits frais, `parseValidDay` (`lib/borrower-calendar.js`)
+ * et helpers de la lib de traçabilité injectés par le handler (ou les tests).
+ * Style local `var`/function conservé par cohérence (goja accepte l'ES2020
+ * courant).
  */
 
 var FORBIDDEN_MESSAGE = "Accès emprunteur requis.";
@@ -113,43 +115,6 @@ function hasOwn(value, key) {
 
 function isTerminalStatus(status) {
   return TERMINAL_STATUSES.indexOf(status) !== -1;
-}
-
-/**
- * Jour calendaire `YYYY-MM-DD` calendairement valide (mois/jour réels).
- *
- * @param {*} value
- * @returns {boolean}
- */
-function isValidDay(value) {
-  if (typeof value !== "string") return false;
-  var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  var year = Number(match[1]);
-  var month = Number(match[2]);
-  var day = Number(match[3]);
-  var parsed = new Date(Date.UTC(year, month - 1, day));
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
-}
-
-/**
- * Jour `YYYY-MM-DD` d'une valeur de champ date : accepte la forme soumise
- * `YYYY-MM-DD` et la forme stockée/normalisée PocketBase à minuit UTC.
- * Toute autre forme ou un jour inexistant → chaîne vide.
- *
- * @param {*} value
- * @returns {string}
- */
-function parseDay(value) {
-  if (typeof value !== "string") return "";
-  var match =
-    /^(\d{4}-\d{2}-\d{2})(?: (?:00:00:00\.000Z)|T00:00:00\.000Z)?$/.exec(value);
-  if (!match) return "";
-  return isValidDay(match[1]) ? match[1] : "";
 }
 
 /**
@@ -266,13 +231,20 @@ function fullPolicy() {
  * @param {{status?: string, startDate?: string, endDate?: string,
  *   returnedAt?: string}} loan
  * @param {string} today
+ * @param {Function} parseValidDay analyse de jour obligatoire
+ *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {{canEditStartDate: boolean, canEditEndDate: boolean,
  *   canEditItems: boolean, canEditNotes: boolean, canCancel: boolean,
  *   canEditAny: boolean}}
  */
-function getBorrowerLoanEditPolicy(loan, today) {
+function getBorrowerLoanEditPolicy(loan, today, parseValidDay) {
+  if (typeof parseValidDay !== "function") {
+    throw new Error(
+      "getBorrowerLoanEditPolicy: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
   var source = loan || {};
-  var todayDay = parseDay(today);
+  var todayDay = parseValidDay(today);
   if (!todayDay) return emptyPolicy();
   if (isClosedLoan(source)) return emptyPolicy();
 
@@ -280,8 +252,8 @@ function getBorrowerLoanEditPolicy(loan, today) {
   if (status === "asked") return fullPolicy();
   if (status !== "accepted") return emptyPolicy();
 
-  var startDay = parseDay(source.startDate);
-  var endDay = parseDay(source.endDate);
+  var startDay = parseValidDay(source.startDate);
+  var endDay = parseValidDay(source.endDate);
   if (!startDay) {
     // Prêt confirmé sans date de début : réparable avant la fin (miroir de
     // la politique membre), figé une fois échu.
@@ -310,10 +282,12 @@ function getBorrowerLoanEditPolicy(loan, today) {
  * @param {object} loan
  * @param {string} today
  * @param {string} borrowerStatus `"active"` | `"revoked"` | autre
+ * @param {Function} parseValidDay analyse de jour obligatoire
+ *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {boolean}
  */
-function canCancelLoan(loan, today, borrowerStatus) {
-  var policy = getBorrowerLoanEditPolicy(loan, today);
+function canCancelLoan(loan, today, borrowerStatus, parseValidDay) {
+  var policy = getBorrowerLoanEditPolicy(loan, today, parseValidDay);
   if (borrowerStatus === "active") return policy.canCancel;
   if (borrowerStatus === "revoked") {
     return !!loan && loan.status === "accepted" && policy.canCancel;
@@ -532,12 +506,20 @@ function appendAmendedEntry(facts, entryId) {
  * Décision d'édition d'un prêt par un Emprunteur d'équipe actif.
  *
  * @param {object} facts faits frais collectés par le handler
+ * @param {Function} facts.parseValidDay analyse de jour obligatoire
+ *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {{action: "noop"}
  *   | {action: "update", fields: Object}
  *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
  */
 function decideBorrowerLoanUpdate(facts) {
   var input = facts || {};
+  var parseValidDay = input.parseValidDay;
+  if (typeof parseValidDay !== "function") {
+    throw new Error(
+      "decideBorrowerLoanUpdate: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
   var actor = input.actor || {};
   var loan = input.loan || {};
 
@@ -553,7 +535,7 @@ function decideBorrowerLoanUpdate(facts) {
     return refuse("bad_request", MESSAGES.entryIdRequired);
   }
 
-  var policy = getBorrowerLoanEditPolicy(loan, input.today);
+  var policy = getBorrowerLoanEditPolicy(loan, input.today, parseValidDay);
 
   if (hasEntryId(loan, entryId)) {
     if (policy.canEditAny) return { action: "noop" };
@@ -610,15 +592,15 @@ function decideBorrowerLoanUpdate(facts) {
     );
   }
 
-  var resultStart = parseDay(loan.startDate);
-  var resultEnd = parseDay(loan.endDate);
+  var resultStart = parseValidDay(loan.startDate);
+  var resultEnd = parseValidDay(loan.endDate);
   if (hasOwn(submitted, "startDate") || hasOwn(submitted, "endDate")) {
     if (hasOwn(submitted, "startDate")) {
-      resultStart = parseDay(submitted.startDate);
+      resultStart = parseValidDay(submitted.startDate);
       if (!resultStart) return refuse("bad_request", MESSAGES.invalidDate);
     }
     if (hasOwn(submitted, "endDate")) {
-      resultEnd = parseDay(submitted.endDate);
+      resultEnd = parseValidDay(submitted.endDate);
       if (!resultEnd) return refuse("bad_request", MESSAGES.invalidDate);
     }
     if (!resultStart || !resultEnd) {
@@ -668,12 +650,20 @@ function decideBorrowerLoanUpdate(facts) {
  * révoqué).
  *
  * @param {object} facts
+ * @param {Function} facts.parseValidDay analyse de jour obligatoire
+ *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {{action: "noop"}
  *   | {action: "cancel", fields: Object}
  *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
  */
 function decideBorrowerLoanCancel(facts) {
   var input = facts || {};
+  var parseValidDay = input.parseValidDay;
+  if (typeof parseValidDay !== "function") {
+    throw new Error(
+      "decideBorrowerLoanCancel: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
   var actor = input.actor || {};
   var loan = input.loan || {};
 
@@ -698,7 +688,7 @@ function decideBorrowerLoanCancel(facts) {
     return refuse("bad_request", MESSAGES.alreadyClosed);
   }
 
-  if (!canCancelLoan(loan, input.today, input.borrowerStatus)) {
+  if (!canCancelLoan(loan, input.today, input.borrowerStatus, parseValidDay)) {
     return refuse("bad_request", MESSAGES.notCancelable);
   }
 
@@ -978,8 +968,6 @@ module.exports = {
   NOTES_MAX_LENGTH: NOTES_MAX_LENGTH,
   ENTRY_ID_MAX_LENGTH: ENTRY_ID_MAX_LENGTH,
   MESSAGES: MESSAGES,
-  isValidDay: isValidDay,
-  parseDay: parseDay,
   codePointLength: codePointLength,
   exploitableStock: exploitableStock,
   isValidEntryId: isValidEntryId,

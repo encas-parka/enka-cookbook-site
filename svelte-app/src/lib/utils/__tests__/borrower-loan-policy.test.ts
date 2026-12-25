@@ -13,11 +13,13 @@ import {
 } from "../borrower-loan-policy";
 import { todayInputDate } from "../date-helpers";
 import * as editModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-edit.js";
+import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
 
 interface ServerEdit {
   getBorrowerLoanEditPolicy: (
     loan: Record<string, unknown>,
     today: string,
+    parseValidDay: (value: unknown) => string,
   ) => {
     canEditStartDate: boolean;
     canEditEndDate: boolean;
@@ -30,6 +32,7 @@ interface ServerEdit {
     loan: Record<string, unknown>,
     today: string,
     borrowerStatus: string,
+    parseValidDay: (value: unknown) => string,
   ) => boolean;
   canReturnLoan: (
     loan: Record<string, unknown>,
@@ -38,7 +41,12 @@ interface ServerEdit {
   ) => boolean;
 }
 
+interface CalendarModule {
+  parseValidDay: (value: unknown) => string;
+}
+
 const server = editModule as unknown as ServerEdit;
+const calendar = calendarModule as unknown as CalendarModule;
 
 const NOW = new Date("2026-11-12T12:00:00");
 const TODAY = todayInputDate(NOW);
@@ -92,22 +100,22 @@ const LOANS: Array<{ name: string; value: Record<string, unknown> }> = [
 describe("borrower-loan-policy — parité avec la lib serveur", () => {
   it.each(LOANS)("édition : $name", ({ value }) => {
     expect(getBorrowerLoanEditPolicy(value, NOW)).toEqual(
-      server.getBorrowerLoanEditPolicy(value, TODAY),
+      server.getBorrowerLoanEditPolicy(value, TODAY, calendar.parseValidDay),
     );
   });
 
   it.each(LOANS)("annulation active : $name", ({ value }) => {
     expect(canCancelBorrowerLoan(value, "active", NOW)).toBe(
-      server.canCancelLoan(value, TODAY, "active"),
+      server.canCancelLoan(value, TODAY, "active", calendar.parseValidDay),
     );
     expect(getBorrowerLoanEditPolicy(value, NOW).canCancel).toBe(
-      server.canCancelLoan(value, TODAY, "active"),
+      server.canCancelLoan(value, TODAY, "active", calendar.parseValidDay),
     );
   });
 
   it.each(LOANS)("annulation révoquée : $name", ({ value }) => {
     expect(canCancelBorrowerLoan(value, "revoked", NOW)).toBe(
-      server.canCancelLoan(value, TODAY, "revoked"),
+      server.canCancelLoan(value, TODAY, "revoked", calendar.parseValidDay),
     );
   });
 });

@@ -112,6 +112,7 @@ routerAdd(
         nowIso: nowIso,
         actor: actor,
         entryId: validation.entryId,
+        parseValidDay: calendar.parseValidDay,
         mergeModifications: trace.mergeModifications,
         decideLoanClosure: trace.decideLoanClosure,
       });

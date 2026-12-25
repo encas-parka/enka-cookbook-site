@@ -3,7 +3,8 @@
  * dupliquée de `lib/event-loan-reduce.js` : le test de parité importe les
  * deux modules réels et vérifie qu'ils tranchent identiquement sur les mêmes
  * fixtures (même jour, ±1 jour, hors fenêtre, absent, invalide, jour serveur
- * invalide, extraction `dayOf`).
+ * invalide). `parseValidDay`, analyse unique des dates injectée dans les
+ * décisions emprunteur, est testée sur son contrat propre.
  */
 
 import { describe, it, expect } from "vitest";
@@ -12,7 +13,7 @@ import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower
 import * as reduceModule from "../../../../../pocketbase/pb_hooks/lib/event-loan-reduce.js";
 
 interface CalendarModule {
-  dayOf: (value: unknown) => string;
+  parseValidDay: (value: unknown) => string;
   isValidDay: (value: unknown) => boolean;
   resolveClientToday: (clientToday: unknown, serverToday: string) => string;
 }
@@ -147,14 +148,25 @@ describe("borrower-calendar — parité avec event-loan-reduce.js", () => {
     }
   });
 
-  it("dayOf : extrait le jour des valeurs stockées et rend vide sinon", () => {
-    expect(calendar.dayOf("2027-01-10")).toBe("2027-01-10");
-    expect(calendar.dayOf("2027-01-10 00:00:00.000Z")).toBe("2027-01-10");
-    expect(calendar.dayOf("2027-01-10T00:00:00.000Z")).toBe("2027-01-10");
-    expect(calendar.dayOf("")).toBe("");
-    expect(calendar.dayOf(null)).toBe("");
-    expect(calendar.dayOf(undefined)).toBe("");
-    expect(calendar.dayOf(123)).toBe("");
+  it("parseValidDay : accepte les formes soumises et minuit UTC, refuse le reste", () => {
+    expect(calendar.parseValidDay("2027-01-10")).toBe("2027-01-10");
+    expect(calendar.parseValidDay("2027-01-10 00:00:00.000Z")).toBe(
+      "2027-01-10",
+    );
+    expect(calendar.parseValidDay("2027-01-10T00:00:00.000Z")).toBe(
+      "2027-01-10",
+    );
+    expect(calendar.parseValidDay("2028-02-29")).toBe("2028-02-29");
+    expect(calendar.parseValidDay("2026-02-29")).toBe("");
+    expect(calendar.parseValidDay("2026-02-30")).toBe("");
+    expect(calendar.parseValidDay("2026-1-1")).toBe("");
+    expect(calendar.parseValidDay("2027-01-10 10:00:00.000Z")).toBe("");
+    expect(calendar.parseValidDay("2027-01-10T10:00:00.000Z")).toBe("");
+    expect(calendar.parseValidDay("10/01/2027")).toBe("");
+    expect(calendar.parseValidDay("")).toBe("");
+    expect(calendar.parseValidDay(null)).toBe("");
+    expect(calendar.parseValidDay(undefined)).toBe("");
+    expect(calendar.parseValidDay(123)).toBe("");
   });
 
   it("isValidDay : même validation calendaire", () => {

@@ -6,8 +6,8 @@
 > moteur ») ; le patron de test de parité existant est
 > [`borrower-calendar.test.ts`](../../svelte-app/src/lib/db-sync/__tests__/borrower-calendar.test.ts)
 > et [`borrower-loan-policy.test.ts`](../../svelte-app/src/lib/utils/__tests__/borrower-loan-policy.test.ts).
-> Le travail restant est borné au ticket tracker
-> `26-12-25_refactor_primitives-emprunteurs` (machine-local).
+> Le travail restant est décrit aux points 2 à 4 et suivi au tracker local
+> (`ready-for-agent`), borné à une session.
 
 ## Contexte
 

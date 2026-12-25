@@ -26,14 +26,17 @@ vi.mock("$lib/router", () => ({
   blockNavigation: vi.fn(() => vi.fn()),
 }));
 
+const globalStateMock = vi.hoisted(() => ({
+  userId: "t12user00000001",
+  userName: "Camille",
+  isAuthenticated: true,
+  isDesktop: true,
+  isMobile: false,
+  isTeamOwner: vi.fn(() => false),
+}));
+
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userId: "t12user00000001",
-    userName: "Camille",
-    isAuthenticated: true,
-    isDesktop: true,
-    isMobile: false,
-  },
+  globalState: globalStateMock,
 }));
 
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
@@ -57,6 +60,9 @@ vi.mock("$lib/stores/NavBarStore.svelte", () => {
           state.config = config;
         },
       ),
+      get actions() {
+        return state.config?.actions;
+      },
       get dockActions() {
         return state.config?.dockActions ?? state.config?.actions;
       },
@@ -87,6 +93,7 @@ import type { MaterielDisplayState } from "$lib/types/materiel.types";
 import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import MaterielPage from "../MaterielPage.svelte";
 import PageActionDock from "$lib/components/ui/PageActionDock.svelte";
+import NavActionsProbe from "./NavActionsProbe.svelte";
 
 const ALL_STATES: MaterielDisplayState[] = [
   "complete",
@@ -288,5 +295,85 @@ describe("MaterielPage — facettes d'inventaire", () => {
     expect(dialog?.textContent).toContain(
       "Catalogue et créations hors catalogue",
     );
+  });
+});
+
+describe("MaterielPage — bouton Lien emprunteur (navbar)", () => {
+  const TEAM_ID = "t12team00000001";
+  const TOKEN = "A".repeat(48);
+
+  beforeEach(async () => {
+    await resetTestState({
+      stores: [materielStore],
+      sessionStorage: true,
+    });
+    globalStateMock.isTeamOwner.mockReset();
+    globalStateMock.isTeamOwner.mockReturnValue(false);
+  });
+
+  afterEach(() => cleanupSvelte());
+
+  function signInFake(): void {
+    const fake = currentFakePb();
+    fake.authStore.token = "test-token";
+    fake.authStore.isValid = true;
+    fake.authStore.record = { id: "t12user00000001" } as never;
+  }
+
+  function borrowerLinkButton(root: ParentNode): HTMLButtonElement | null {
+    return (
+      Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.includes("Lien emprunteur"),
+      ) ?? null
+    );
+  }
+
+  it("reste absent pour un membre non owner", async () => {
+    await seedAndMount();
+    const probe = mountSvelte(NavActionsProbe);
+
+    expect(borrowerLinkButton(probe)).toBeNull();
+    expect(probe.textContent).toContain("Nouvelle réservation");
+  });
+
+  it("owner : le bouton ouvre la modale et déclenche ensure", async () => {
+    globalStateMock.isTeamOwner.mockReturnValue(true);
+    const target = await seedAndMount();
+    signInFake();
+    const sent: unknown[] = [];
+    vi.spyOn(currentFakePb(), "send").mockImplementation(
+      async (_path, options) => {
+        sent.push(options?.body);
+        return {
+          teamId: TEAM_ID,
+          token: TOKEN,
+          linkEnabled: true,
+          allowBorrowerReturn: false,
+          rotatedAt: "",
+        } as never;
+      },
+    );
+
+    const probe = mountSvelte(NavActionsProbe);
+    const open = borrowerLinkButton(probe);
+    expect(open).not.toBeNull();
+    open!.click();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        sent.length === 1 &&
+        target.querySelector('[data-role="borrower-link-url"]') !== null,
+      "modale ouverte et ensure appelé",
+      800,
+      flushSync,
+    );
+
+    expect(sent).toEqual([{ teamId: TEAM_ID, action: "ensure" }]);
+    expect(
+      target
+        .querySelector('[data-role="borrower-link-url"]')
+        ?.textContent?.includes(`/emprunter/${TEAM_ID}?token=${TOKEN}`),
+    ).toBe(true);
   });
 });

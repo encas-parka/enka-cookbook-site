@@ -14,6 +14,7 @@
   import HelpAction from "$lib/components/ui/HelpAction.svelte";
   import InfoCollapse from "$lib/components/ui/InfoCollapse.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
+  import BorrowerLinkModal from "$lib/components/teams/BorrowerLinkModal.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -25,7 +26,7 @@
     getMaterielTypeLabel,
   } from "$lib/utils/materiel.utils";
   import type { MaterielDisplayState } from "$lib/types/materiel.types";
-  import { Funnel, Package, Plus } from "@lucide/svelte";
+  import { Funnel, Package, Plus, QrCode } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import { navBarStore } from "../stores/NavBarStore.svelte";
 
@@ -33,6 +34,7 @@
   let materielModalOpen = $state(false);
   let materielModalEditId = $state<string | null>(null);
   let catalogModalOpen = $state(false);
+  let borrowerLinkOpen = $state(false);
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
 
@@ -86,6 +88,11 @@
   // Équipe active
   const activeTeam = $derived(
     activeTeamId ? userTeams.find((t) => t.id === activeTeamId) : null,
+  );
+
+  // Le Lien emprunteur est un geste de responsable : bouton masqué sinon.
+  const isOwner = $derived(
+    activeTeamId ? globalState.isTeamOwner(activeTeamId) : false,
   );
 
   // Matériel filtré pour l'équipe active
@@ -207,6 +214,17 @@
 </script>
 
 {#snippet navActions()}
+  {#if isOwner}
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm gap-2"
+      data-action="open-borrower-link"
+      onclick={() => (borrowerLinkOpen = true)}
+    >
+      <QrCode class="h-4 w-4" />
+      <span>Lien emprunteur</span>
+    </button>
+  {/if}
   <button
     class="btn btn-primary btn-sm gap-2"
     onclick={openCreateLoan}
@@ -232,6 +250,12 @@
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
+  <BorrowerLinkModal
+    teamId={activeTeamId}
+    teamName={activeTeam?.name ?? ""}
+    isOpen={borrowerLinkOpen}
+    onClose={() => (borrowerLinkOpen = false)}
+  />
 {/if}
 
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />

@@ -5,7 +5,7 @@
    * création depuis la navbar.
    */
   import { fade } from "svelte/transition";
-  import { Download, Funnel, Plus, Users } from "@lucide/svelte";
+  import { Download, Funnel, Plus, QrCode, Users } from "@lucide/svelte";
   import { materielStore } from "$lib/stores/MaterielStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -13,6 +13,7 @@
   import LoanCard from "$lib/components/teamMatos/LoanCard.svelte";
   import LoanFilters from "$lib/components/teamMatos/loan/LoanFilters.svelte";
   import MaterielTabs from "$lib/components/teamMatos/MaterielTabs.svelte";
+  import BorrowerLinkModal from "$lib/components/teams/BorrowerLinkModal.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import LeftPanel from "$lib/components/ui/LeftPanel.svelte";
   import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
@@ -37,6 +38,7 @@
 
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
+  let borrowerLinkOpen = $state(false);
   let filters = $state<LoanFiltersState>(resetLoanFilters());
   let pendingAcceptId = $state<string | null>(null);
   let pendingCancelId = $state<string | null>(null);
@@ -139,6 +141,11 @@
     activeTeamId ? userTeams.find((t) => t.id === activeTeamId) : null,
   );
 
+  // Le Lien emprunteur est un geste de responsable : bouton masqué sinon.
+  const isOwner = $derived(
+    activeTeamId ? globalState.isTeamOwner(activeTeamId) : false,
+  );
+
   const teamLoans = $derived(
     activeTeamId
       ? materielStore.loans.filter((loan) => loan.ownerId === activeTeamId)
@@ -215,6 +222,17 @@
 </script>
 
 {#snippet navActions()}
+  {#if isOwner}
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm gap-2"
+      data-action="open-borrower-link"
+      onclick={() => (borrowerLinkOpen = true)}
+    >
+      <QrCode class="h-4 w-4" />
+      <span>Lien emprunteur</span>
+    </button>
+  {/if}
   <button
     class="btn btn-primary btn-sm gap-2"
     onclick={openCreateLoanPage}
@@ -227,6 +245,12 @@
 
 {#if activeTeamId}
   <MaterielTabs teamId={activeTeamId} />
+  <BorrowerLinkModal
+    teamId={activeTeamId}
+    teamName={activeTeam?.name ?? ""}
+    isOpen={borrowerLinkOpen}
+    onClose={() => (borrowerLinkOpen = false)}
+  />
 {/if}
 
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />

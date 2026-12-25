@@ -30,13 +30,17 @@ vi.mock("$lib/router", () => ({
   blockNavigation: vi.fn(() => vi.fn()),
 }));
 
+const globalStateMock = vi.hoisted(() => ({
+  userId: "t12user00000001",
+  userName: "Camille",
+  isAuthenticated: true,
+  isDesktop: true,
+  isMobile: false,
+  isTeamOwner: vi.fn(() => false),
+}));
+
 vi.mock("$lib/stores/GlobalState.svelte", () => ({
-  globalState: {
-    userId: "t12user00000001",
-    userName: "Camille",
-    isAuthenticated: true,
-    isDesktop: true,
-  },
+  globalState: globalStateMock,
 }));
 
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
@@ -487,5 +491,88 @@ describe("LoansPage — filtres et actions du cycle de vie", () => {
     expect(navigateTo).toHaveBeenCalledWith(
       `/dashboard/loans/${TEST_TEAM_ID}/new`,
     );
+  });
+});
+
+describe("LoansPage — bouton Lien emprunteur (navbar)", () => {
+  const TOKEN = "A".repeat(48);
+
+  beforeEach(async () => {
+    loanSeq = 0;
+    NAV.config = null;
+    await resetTestState({
+      stores: [materielStore],
+      sessionStorage: true,
+    });
+    globalStateMock.isTeamOwner.mockReset();
+    globalStateMock.isTeamOwner.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    cleanupSvelte();
+  });
+
+  function signInFake(): void {
+    const fake = currentFakePb();
+    fake.authStore.token = "test-token";
+    fake.authStore.isValid = true;
+    fake.authStore.record = { id: "t12user00000001" } as never;
+  }
+
+  function borrowerLinkButton(root: ParentNode): HTMLButtonElement | null {
+    return (
+      Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.textContent?.includes("Lien emprunteur"),
+      ) ?? null
+    );
+  }
+
+  it("reste absent pour un membre non owner", async () => {
+    await seedAndMount([upcomingLoan()]);
+    const probe = mountSvelte(NavActionsProbe);
+
+    expect(borrowerLinkButton(probe)).toBeNull();
+    expect(probe.textContent).toContain("Nouvelle réservation");
+  });
+
+  it("owner : le bouton ouvre la modale et déclenche ensure", async () => {
+    globalStateMock.isTeamOwner.mockReturnValue(true);
+    const target = await seedAndMount([upcomingLoan()]);
+    signInFake();
+    const sent: unknown[] = [];
+    vi.spyOn(currentFakePb(), "send").mockImplementation(
+      async (_path, options) => {
+        sent.push(options?.body);
+        return {
+          teamId: TEST_TEAM_ID,
+          token: TOKEN,
+          linkEnabled: true,
+          allowBorrowerReturn: false,
+          rotatedAt: "",
+        } as never;
+      },
+    );
+
+    const probe = mountSvelte(NavActionsProbe);
+    const open = borrowerLinkButton(probe);
+    expect(open).not.toBeNull();
+    open!.click();
+    flushSync();
+
+    await waitForCondition(
+      () =>
+        sent.length === 1 &&
+        target.querySelector('[data-role="borrower-link-url"]') !== null,
+      "modale ouverte et ensure appelé",
+      800,
+      flushSync,
+    );
+
+    expect(sent).toEqual([{ teamId: TEST_TEAM_ID, action: "ensure" }]);
+    expect(
+      target
+        .querySelector('[data-role="borrower-link-url"]')
+        ?.textContent?.includes(`/emprunter/${TEST_TEAM_ID}?token=${TOKEN}`),
+    ).toBe(true);
   });
 });

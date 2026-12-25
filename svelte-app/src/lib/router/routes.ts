@@ -59,6 +59,9 @@ export const routes: Routes = {
   // Magic link de partage event (public, sans guard)
   "/join/:linkId": () => import("$lib/routes/JoinPage.svelte"),
 
+  // Espace emprunteur d'équipe (public, sans guard : connexion en place)
+  "/emprunter/:teamId": () => import("$lib/routes/BorrowerSpacePage.svelte"),
+
   // Reset password
   "/reset-password": () => import("$lib/routes/ResetPassword.svelte"),
 

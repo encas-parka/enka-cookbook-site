@@ -1,0 +1,178 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+/**
+ * Route custom : POST /api/enka/borrower-space
+ *
+ * État et projection de l'Espace emprunteur d'une équipe (session requise).
+ * Le statut est résolu côté serveur : `member` (membre/owner de l'équipe),
+ * `active` (ligne `team_borrowers` active), `revoked` (ligne révoquée),
+ * `none` sinon. L'équipe est relue fraîche ; équipe inconnue → 404.
+ *
+ * Body : { teamId, clientToday, startDate?, endDate? } — `clientToday` est
+ * le jour local du client (`YYYY-MM-DD`), borné à ±1 jour du jour UTC serveur
+ * par `lib/borrower-calendar.js` (repli serveur) ; il alimente le calcul de
+ * disponibilité du catalogue ajouté à la réponse pour les actifs.
+ * Réponse 200 : { status, team?, settings?, loans?, contactUrl }
+ *   - `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ;
+ *   - `settings: {allowBorrowerReturn}` pour `active`/`revoked` seulement
+ *     (défaut faux sans ligne de réglages) ;
+ *   - `loans` pour `active`/`revoked` seulement, filtrés côté serveur :
+ *     `active` → tous les prêts de l'équipe dont `borrowerUser = auth` (tous
+ *     statuts, y compris prêts historiques) ; `revoked` → uniquement les
+ *     `accepted` ; projection minimale par `lib/borrower-space.js` ;
+ *   - `contactUrl` : `/cantines/{slug}` seulement pour `revoked` avec une
+ *     page d'équipe publiée et formulaire de contact actif, vide sinon.
+ *
+ * Aucune écriture (lecture seule des projections) ; les accès passent par
+ * `$app.findRecordsByFilter` (hors règles API, réservées aux owners pour les
+ * deux collections emprunteur). Décision pure :
+ * `lib/borrower-space.js` (`validatePayload`, `resolveStatus`,
+ * `projectLoans`, `buildContactUrl`, `buildSpaceResponse`) et
+ * `lib/borrower-calendar.js` (`resolveClientToday`). Contraintes JSVM :
+ * CommonJS, `require(__hooks + "/lib/…")` dans le handler, pas d'async.
+ */
+
+routerAdd(
+  "POST",
+  "/api/enka/borrower-space",
+  function (e) {
+    var space = require(__hooks + "/lib/borrower-space.js");
+    var calendar = require(__hooks + "/lib/borrower-calendar.js");
+    var jsonField = require(__hooks + "/lib/json-field.js");
+
+    if (!e.auth || !e.auth.id) {
+      throw new UnauthorizedError("Authentification requise");
+    }
+    var userId = e.auth.id;
+    var body = e.requestInfo().body || {};
+    var validation = space.validatePayload(body);
+    if (!validation.ok) {
+      throw new BadRequestError(validation.message);
+    }
+    var teamId = validation.teamId;
+
+    // Jour de référence résolu (±1 jour du jour UTC serveur, repli serveur) :
+    // alimente la disponibilité de période du catalogue pour les actifs.
+    var nowIso = new Date().toISOString();
+    var today = calendar.resolveClientToday(
+      body.clientToday,
+      nowIso.slice(0, 10),
+    );
+
+    var team;
+    try {
+      team = $app.findRecordById("teams", teamId);
+    } catch (err) {
+      throw new NotFoundError(space.MESSAGES.teamNotFound);
+    }
+    var teamFact = {
+      id: team.id,
+      name: team.getString("name") || "",
+      members: team.getStringSlice("members") || [],
+      owners: team.getStringSlice("owners") || [],
+    };
+
+    var borrowerStatus = "";
+    var lines = $app.findRecordsByFilter(
+      "team_borrowers",
+      "team = {:teamId} && user = {:userId}",
+      "",
+      1,
+      0,
+      { teamId: teamId, userId: userId },
+    );
+    if (lines.length > 0) {
+      borrowerStatus = lines[0].getString("status") || "";
+    }
+
+    var status = space.resolveStatus({
+      userId: userId,
+      team: teamFact,
+      borrowerStatus: borrowerStatus,
+    });
+
+    var settingsFact = null;
+    var loansFacts = [];
+    var teamPageFact = null;
+
+    if (status === "active" || status === "revoked") {
+      var settingsRows = $app.findRecordsByFilter(
+        "team_borrower_settings",
+        "team = {:teamId}",
+        "",
+        1,
+        0,
+        { teamId: teamId },
+      );
+      if (settingsRows.length > 0) {
+        settingsFact = {
+          allowBorrowerReturn:
+            settingsRows[0].getBool("allowBorrowerReturn") === true,
+        };
+      }
+
+      var filter = "ownerId = {:teamId} && borrowerUser = {:userId}";
+      var params = { teamId: teamId, userId: userId };
+      if (status === "revoked") {
+        filter += " && status = {:status}";
+        params.status = "accepted";
+      }
+      var loanRows = $app.findRecordsByFilter(
+        "materiel_loan",
+        filter,
+        "-created",
+        999,
+        0,
+        params,
+      );
+      for (var i = 0; i < loanRows.length; i++) {
+        var row = loanRows[i];
+        loansFacts.push({
+          id: row.id,
+          status: row.getString("status") || "",
+          startDate: row.getString("startDate") || "",
+          endDate: row.getString("endDate") || "",
+          expectedReturnDate: row.getString("expectedReturnDate") || "",
+          materiels: jsonField.readJsonArrayField(row, "materiels"),
+          notes: row.getString("notes") || "",
+          returnNotes: row.getString("returnNotes") || "",
+          returnedAt: row.getString("returnedAt") || "",
+          completedAt: row.getString("completedAt") || "",
+          completedByName: row.getString("completedByName") || "",
+          modifications: jsonField.readJsonArrayField(row, "modifications"),
+        });
+      }
+    }
+
+    if (status === "revoked") {
+      var pages = $app.findRecordsByFilter(
+        "team_pages",
+        "team = {:teamId}",
+        "",
+        1,
+        0,
+        { teamId: teamId },
+      );
+      if (pages.length > 0) {
+        teamPageFact = {
+          published: pages[0].getBool("published") === true,
+          contactFormEnabled: pages[0].getBool("contactFormEnabled") === true,
+          slug: pages[0].getString("slug") || "",
+        };
+      }
+    }
+
+    var response = space.buildSpaceResponse({
+      status: status,
+      team: teamFact,
+      settings: settingsFact,
+      loans: loansFacts,
+      teamPage: teamPageFact,
+      today: today,
+    });
+
+    return e.json(200, response);
+  },
+  $apis.requireAuth(),
+  $apis.bodyLimit(32 * 1024),
+);

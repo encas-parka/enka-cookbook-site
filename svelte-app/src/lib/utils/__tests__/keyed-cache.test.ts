@@ -318,4 +318,27 @@ describe("createKeyedCache — setEntry", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(cache.value(KEY_A)).toBe("serveur");
   });
+
+  it("invalidate retire l'entrée : la clé redevient non chargée et refetch au prochain load", async () => {
+    const fetch = vi.fn(async () => "valeur");
+    const cache = createKeyedCache<string>({ ttlMs: TTL_MS, fetch });
+    cache.setIdentity(USER_ID);
+    await cache.load(KEY_A);
+    expect(cache.has(KEY_A)).toBe(true);
+
+    cache.invalidate(KEY_A);
+
+    expect(cache.has(KEY_A)).toBe(false);
+    expect(cache.value(KEY_A)).toBeUndefined();
+
+    // Même dans le TTL, sans entrée le chargement refetch.
+    await cache.load(KEY_A);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(cache.value(KEY_A)).toBe("valeur");
+
+    // Invalider une clé absente est un no-op.
+    cache.invalidate(KEY_B);
+    expect(cache.has(KEY_B)).toBe(false);
+    expect(cache.has(KEY_A)).toBe(true);
+  });
 });

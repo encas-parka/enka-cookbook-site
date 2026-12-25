@@ -2,17 +2,16 @@
  * Demandes de contact d'une équipe — cache mémoire court, sans Dexie ni sync.
  *
  * `team_contact_requests` vit hors du moteur de sync (ADR 0013 comme
- * patron) : ce store garde la liste lue par équipe pendant un TTL court,
- * invalide son entrée à chaque écriture acceptée et vide tout son cache au
- * changement d'identité. Le store ne lit ni `globalState` ni `pb.authStore` :
- * l'identité lui est notifiée (`setIdentity` / `clearIdentity`).
+ * patron) : ce store garde la liste lue par équipe pendant un TTL court via
+ * la primitive `createKeyedCache`, met son entrée à jour à chaque écriture
+ * acceptée et vide tout son cache au changement d'identité. Le store ne lit
+ * ni `globalState` ni `pb.authStore` : l'identité lui est notifiée
+ * (`setIdentity` / `clearIdentity`).
  *
  * Aucun temps réel, aucun abonnement, aucun accès Dexie, aucun email de
  * visiteur répliqué en local.
  */
 
-import { SvelteMap } from "svelte/reactivity";
-import { describeSyncError } from "$lib/utils/sync-error-messages";
 import {
   archiveContactRequest,
   getContactRequest,
@@ -23,26 +22,17 @@ import {
   sortContactRequests,
   type ContactRequest,
 } from "$lib/services/pb-contact-requests";
+import { createKeyedCache } from "$lib/utils/keyed-cache.svelte";
 
 /** Validité du cache par équipe — court : une nouvelle demande reste fraîche. */
 export const CONTACT_REQUESTS_CACHE_TTL_MS = 60_000;
 
-interface ContactRequestsEntry {
-  items: ContactRequest[];
-  fetchedAt: number;
-}
-
 class ContactRequestsStore {
-  #entries = new SvelteMap<string, ContactRequestsEntry>();
-  #identityUserId: string | null = null;
-  /**
-   * Échec de lecture **par équipe** — seul `load` l'écrit. Une carte en échec
-   * ne doit ni afficher son erreur sur les autres équipes, ni disparaître à
-   * la relance d'une autre.
-   */
-  #readErrors = new SvelteMap<string, string>();
-  /** Lectures en vol par équipe (compteur : deux `load` d'une même équipe). */
-  #pendingLoads = new SvelteMap<string, number>();
+  #cache = createKeyedCache<ContactRequest[]>({
+    ttlMs: CONTACT_REQUESTS_CACHE_TTL_MS,
+    fetch: (teamId) =>
+      listTeamContactRequests(teamId).then(sortContactRequests),
+  });
   /** Échec d'écriture — seules les mutations l'écrivent. */
   #writeError = $state<string | null>(null);
 
@@ -52,29 +42,28 @@ class ContactRequestsStore {
 
   /** Erreur de la dernière lecture de l'équipe, `null` sinon. */
   readError(teamId: string): string | null {
-    return this.#readErrors.get(teamId) ?? null;
+    return this.#cache.readError(teamId);
   }
 
   /** Une lecture de l'équipe est-elle en vol ? */
   isLoading(teamId: string): boolean {
-    return (this.#pendingLoads.get(teamId) ?? 0) > 0;
+    return this.#cache.isLoading(teamId);
   }
 
   /** L'équipe a-t-elle déjà été lue (liste présente ou confirmée vide) ? */
   isLoaded(teamId: string): boolean {
-    return this.#entries.has(teamId);
+    return this.#cache.has(teamId);
   }
 
   /** Demandes de l'équipe en cache, de la dernière activité à la plus ancienne. */
   items(teamId: string): ContactRequest[] {
-    return this.#entries.get(teamId)?.items ?? [];
+    return this.#cache.value(teamId) ?? [];
   }
 
   /** Compteur exact des demandes encore au statut `new`. */
   newCount(teamId: string): number {
     let count = 0;
-    const items = this.#entries.get(teamId)?.items ?? [];
-    for (const item of items) {
+    for (const item of this.items(teamId)) {
       if (item.status === "new") count += 1;
     }
     return count;
@@ -82,49 +71,17 @@ class ContactRequestsStore {
 
   /** Une demande précise du cache de l'équipe, ou `null`. */
   findRequest(teamId: string, requestId: string): ContactRequest | null {
-    return (
-      this.#entries.get(teamId)?.items.find((item) => item.id === requestId) ??
-      null
-    );
+    return this.items(teamId).find((item) => item.id === requestId) ?? null;
   }
 
   /**
    * Charge les demandes de l'équipe. Un cache frais de moins de
    * `CONTACT_REQUESTS_CACHE_TTL_MS` évite le fetch (`force` le contourne).
    * Échec de lecture : erreur de l'équipe (`readError(teamId)`), cache
-   * précédent conservé pour les autres, pas d'exception.
+   * précédent conservé, pas d'exception.
    */
-  async load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
-    const entry = this.#entries.get(teamId);
-    const fresh =
-      entry !== undefined &&
-      Date.now() - entry.fetchedAt < CONTACT_REQUESTS_CACHE_TTL_MS;
-    if (fresh && !options.force) return;
-
-    const identityUserId = this.#identityUserId;
-    this.#pendingLoads.set(teamId, (this.#pendingLoads.get(teamId) ?? 0) + 1);
-    this.#readErrors.delete(teamId);
-    try {
-      const items = sortContactRequests(await listTeamContactRequests(teamId));
-      // Une identité changée pendant le fetch rend le résultat caduc.
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.set(teamId, { items, fetchedAt: Date.now() });
-      }
-    } catch (err) {
-      // Même règle : une erreur tardive d'une identité quittée ne s'affiche
-      // pas sous la nouvelle session.
-      if (this.#identityUserId === identityUserId) {
-        this.#readErrors.set(teamId, describeSyncError(err));
-      }
-      console.error(
-        "[ContactRequestsStore] Chargement des demandes échoué:",
-        err,
-      );
-    } finally {
-      const pending = (this.#pendingLoads.get(teamId) ?? 1) - 1;
-      if (pending > 0) this.#pendingLoads.set(teamId, pending);
-      else this.#pendingLoads.delete(teamId);
-    }
+  load(teamId: string, options: { force?: boolean } = {}): Promise<void> {
+    return this.#cache.load(teamId, options);
   }
 
   /** Passe une demande de `new` à `read` (update partiel) et met le cache à jour. */
@@ -148,12 +105,12 @@ class ContactRequestsStore {
     await this.#write(
       () => removeContactRequest(requestId),
       () => {
-        const entry = this.#entries.get(teamId);
-        if (!entry) return;
-        this.#entries.set(teamId, {
-          items: entry.items.filter((item) => item.id !== requestId),
-          fetchedAt: Date.now(),
-        });
+        const items = this.#cache.value(teamId);
+        if (!items) return;
+        this.#cache.setEntry(
+          teamId,
+          items.filter((item) => item.id !== requestId),
+        );
       },
     );
   }
@@ -161,31 +118,26 @@ class ContactRequestsStore {
   /**
    * Répond à une demande par la route serveur, puis relit la demande fraîche
    * (entrée `messages` ajoutée et statut `answered` posés côté serveur). La
-   * relecture qui échoue après une réponse acceptée vide l'entrée de cache et
-   * rend `null` : l'écriture n'a pas échoué.
+   * relecture qui échoue après une réponse acceptée invalide l'entrée de
+   * cache et rend `null` : l'écriture n'a pas échoué.
    */
   async reply(
     teamId: string,
     requestId: string,
     body: string,
   ): Promise<ContactRequest | null> {
-    const identityUserId = this.#identityUserId;
+    const identity = this.#cache.captureIdentity();
     await this.#write(() => replyToContactRequest(requestId, body));
     try {
       const fresh = await getContactRequest(requestId);
-      if (this.#identityUserId === identityUserId) {
-        const entry = this.#entries.get(teamId);
-        if (entry) this.#replace(teamId, fresh);
-        else
-          this.#entries.set(teamId, {
-            items: sortContactRequests([fresh]),
-            fetchedAt: Date.now(),
-          });
+      if (this.#cache.isSameIdentity(identity)) {
+        if (this.#cache.value(teamId)) this.#replace(teamId, fresh);
+        else this.#cache.setEntry(teamId, sortContactRequests([fresh]));
       }
       return fresh;
     } catch (err) {
-      if (this.#identityUserId === identityUserId) {
-        this.#entries.delete(teamId);
+      if (this.#cache.isSameIdentity(identity)) {
+        this.#cache.invalidate(teamId);
       }
       console.error(
         "[ContactRequestsStore] Relecture après réponse échouée:",
@@ -196,27 +148,24 @@ class ContactRequestsStore {
   }
 
   #replace(teamId: string, saved: ContactRequest): void {
-    const entry = this.#entries.get(teamId);
-    if (!entry) return;
-    const exists = entry.items.some((item) => item.id === saved.id);
-    const items = exists
-      ? entry.items.map((item) => (item.id === saved.id ? saved : item))
-      : [...entry.items, saved];
-    this.#entries.set(teamId, {
-      items: sortContactRequests(items),
-      fetchedAt: Date.now(),
-    });
+    const items = this.#cache.value(teamId);
+    if (!items) return;
+    const exists = items.some((item) => item.id === saved.id);
+    const next = exists
+      ? items.map((item) => (item.id === saved.id ? saved : item))
+      : [...items, saved];
+    this.#cache.setEntry(teamId, sortContactRequests(next));
   }
 
   async #write<T>(
     run: () => Promise<T>,
     onSuccess?: (result: T) => void,
   ): Promise<T> {
-    const identityUserId = this.#identityUserId;
+    const identity = this.#cache.captureIdentity();
     this.#writeError = null;
     try {
       const result = await run();
-      if (this.#identityUserId === identityUserId && onSuccess) {
+      if (onSuccess && this.#cache.isSameIdentity(identity)) {
         onSuccess(result);
       }
       return result;
@@ -235,11 +184,8 @@ class ContactRequestsStore {
    * survivre à une sortie de session ou à un changement de compte.
    */
   setIdentity(userId: string | null): void {
-    if (userId === this.#identityUserId) return;
-    this.#identityUserId = userId;
-    this.#entries.clear();
-    this.#readErrors.clear();
-    this.#pendingLoads.clear();
+    if (userId === this.#cache.captureIdentity()) return;
+    this.#cache.setIdentity(userId);
     this.#writeError = null;
   }
 
@@ -250,10 +196,7 @@ class ContactRequestsStore {
 
   /** Vide tout le cache (tests, outils). */
   softReset(): void {
-    this.#entries.clear();
-    this.#identityUserId = null;
-    this.#readErrors.clear();
-    this.#pendingLoads.clear();
+    this.#cache.softReset();
     this.#writeError = null;
   }
 }

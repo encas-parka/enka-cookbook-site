@@ -338,6 +338,34 @@ describe("ContactRequestsStore — écriture et cache", () => {
       "read",
     );
   });
+
+  it("reply : relecture en échec après réponse acceptée vide l'entrée de cache et rend null", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_contact_requests", [requestRecord({ status: "read" })]);
+    await contactRequestsStore.load(TEAM_ID);
+    expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(true);
+    vi.spyOn(fake, "send").mockResolvedValue({ ok: true } as never);
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_contact_requests") return api;
+      return {
+        ...api,
+        getOne: () => Promise.reject(new TypeError("réseau indisponible")),
+      };
+    });
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+
+    const fresh = await contactRequestsStore.reply(TEAM_ID, REQUEST_ID, "Oui");
+
+    expect(fresh).toBeNull();
+    expect(contactRequestsStore.writeError).toBeNull();
+    expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(false);
+    expect(contactRequestsStore.items(TEAM_ID)).toEqual([]);
+    expect(consoleError).toHaveBeenCalled();
+  });
 });
 
 describe("ContactRequestsStore — identité et absence de Dexie", () => {

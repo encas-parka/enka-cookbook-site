@@ -47,6 +47,12 @@ export interface KeyedCache<V> {
    * (une écriture du store) a déjà vérifié `isSameIdentity`.
    */
   setEntry(key: string, value: V): void;
+  /**
+   * Retire l'entrée en cache de la clé : la clé redevient « non chargée »
+   * et le prochain `load` refera un fetch. L'erreur de lecture est laissée
+   * au canal `load` (effacée au début du prochain chargement).
+   */
+  invalidate(key: string): void;
   /** Erreur de la dernière lecture de la clé, `null` sinon. */
   readError(key: string): string | null;
   /** Une lecture de la clé est-elle en vol ? */
@@ -134,6 +140,10 @@ export function createKeyedCache<V>(
     entries.set(key, { value: loaded, fetchedAt: Date.now() });
   }
 
+  function invalidate(key: string): void {
+    entries.delete(key);
+  }
+
   function captureIdentity(): string | null {
     return identityUserId;
   }
@@ -166,6 +176,7 @@ export function createKeyedCache<V>(
     has,
     load,
     setEntry,
+    invalidate,
     readError,
     isLoading,
     captureIdentity,

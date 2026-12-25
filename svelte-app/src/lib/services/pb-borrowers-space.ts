@@ -1,0 +1,347 @@
+/**
+ * Espace emprunteur — adhésion par Lien emprunteur et état/projection de
+ * l'espace d'une équipe, accès PocketBase direct (hors moteur de sync).
+ *
+ * Les collections emprunteur et `materiel_loan` côté espace emprunteur ne
+ * passent ni par le registre de sync ni par Dexie : les lectures et le geste
+ * d'adhésion passent par les routes serveur `POST /api/enka/borrower-join`
+ * et `POST /api/enka/borrower-space` (session requise). Le jeton du lien est
+ * secret et n'est jamais résolu côté client ; le filtrage des prêts et la
+ * projection minimale (`{id, status, dates, materiels réduits, notes,
+ * clôture, modifications sans actorId}`) sont faits côté serveur, la
+ * normalisation ici est défensive et ne réintroduit aucun champ écarté.
+ */
+
+import { pb } from "$lib/db-sync/pb-sync";
+import { statusOf } from "$lib/utils/sync-error-messages";
+import { todayInputDate } from "$lib/utils/date-helpers";
+
+// ===========================================================================
+//  TYPES ET CONSTANTES
+// ===========================================================================
+
+export const BORROWER_JOIN_ROUTE = "/api/enka/borrower-join";
+export const BORROWER_SPACE_ROUTE = "/api/enka/borrower-space";
+
+export type BorrowerJoinResult =
+  | "invalid_token"
+  | "link_disabled"
+  | "already_member"
+  | "revoked"
+  | "already_borrower"
+  | "joined";
+
+const JOIN_RESULTS: readonly BorrowerJoinResult[] = [
+  "invalid_token",
+  "link_disabled",
+  "already_member",
+  "revoked",
+  "already_borrower",
+  "joined",
+];
+
+export interface BorrowerJoinResponse {
+  result: BorrowerJoinResult;
+  /** Présents dès que le jeton résout une équipe ; absents pour invalid_token. */
+  teamId?: string;
+  teamName?: string;
+}
+
+export type BorrowerSpaceStatus = "member" | "active" | "revoked" | "none";
+
+const SPACE_STATUSES: readonly BorrowerSpaceStatus[] = [
+  "member",
+  "active",
+  "revoked",
+  "none",
+];
+
+export interface BorrowerSpaceTeam {
+  id: string;
+  name: string;
+}
+
+export interface BorrowerSpaceSettings {
+  allowBorrowerReturn: boolean;
+}
+
+export interface BorrowerSpaceMateriel {
+  materielId: string;
+  materielName: string;
+  quantity: number;
+  lostQuantity: number;
+  brokenQuantity: number;
+}
+
+export interface BorrowerSpaceModification {
+  at: string;
+  actorName: string;
+  action: string;
+}
+
+export interface BorrowerSpaceLoan {
+  id: string;
+  status: string;
+  startDate: string;
+  endDate: string;
+  expectedReturnDate: string;
+  materiels: BorrowerSpaceMateriel[];
+  notes: string;
+  returnNotes: string;
+  returnedAt: string;
+  completedAt: string;
+  completedByName: string;
+  modifications: BorrowerSpaceModification[];
+}
+
+export interface BorrowerSpace {
+  status: BorrowerSpaceStatus;
+  team?: BorrowerSpaceTeam;
+  settings?: BorrowerSpaceSettings;
+  loans?: BorrowerSpaceLoan[];
+  contactUrl: string;
+}
+
+export interface BorrowerSpaceRequestOptions {
+  /** Jour local du client (`YYYY-MM-DD`), borné côté serveur ; défaut : aujourd'hui local. */
+  clientToday?: string;
+  /** Période de disponibilité du catalogue (jour local `YYYY-MM-DD`). */
+  startDate?: string;
+  endDate?: string;
+}
+
+// ===========================================================================
+//  ERREURS
+// ===========================================================================
+
+/** Appel emprunteur tenté sans session (les routes exigent une identité). */
+export class BorrowerSpaceAuthRequiredError extends Error {
+  constructor() {
+    super("Authentification requise pour l'Espace emprunteur");
+    this.name = "BorrowerSpaceAuthRequiredError";
+  }
+}
+
+/** Payload invalide refusé avant tout appel réseau (équipe absente). */
+export class BorrowerSpaceValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BorrowerSpaceValidationError";
+  }
+}
+
+/** Équipe inconnue côté serveur (404). */
+export class BorrowerSpaceNotFoundError extends Error {
+  constructor() {
+    super("Équipe introuvable.");
+    this.name = "BorrowerSpaceNotFoundError";
+  }
+}
+
+// ===========================================================================
+//  HELPERS PURS
+// ===========================================================================
+
+function currentUserId(): string | null {
+  const record = pb.authStore.record;
+  return record && typeof record.id === "string" && record.id
+    ? record.id
+    : null;
+}
+
+function requireUserId(): void {
+  if (!currentUserId()) throw new BorrowerSpaceAuthRequiredError();
+}
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function isJoinResult(value: unknown): value is BorrowerJoinResult {
+  return (
+    typeof value === "string" &&
+    (JOIN_RESULTS as readonly string[]).includes(value)
+  );
+}
+
+function isSpaceStatus(value: unknown): value is BorrowerSpaceStatus {
+  return (
+    typeof value === "string" &&
+    (SPACE_STATUSES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Normalise la réponse de `borrower-join`. Une issue inconnue retombe sur
+ * `invalid_token` (aucune équipe) ; `invalid_token` ne porte jamais
+ * `teamId`/`teamName`.
+ */
+export function normalizeBorrowerJoinResponse(
+  raw: unknown,
+): BorrowerJoinResponse {
+  const source = asRecord(raw);
+  const result = isJoinResult(source.result) ? source.result : "invalid_token";
+  if (result === "invalid_token") return { result };
+  return {
+    result,
+    teamId: asText(source.teamId),
+    teamName: asText(source.teamName),
+  };
+}
+
+function normalizeMateriels(raw: unknown): BorrowerSpaceMateriel[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BorrowerSpaceMateriel[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    out.push({
+      materielId: asText(entry.materielId),
+      materielName: asText(entry.materielName),
+      quantity: asNumber(entry.quantity),
+      lostQuantity: asNumber(entry.lostQuantity),
+      brokenQuantity: asNumber(entry.brokenQuantity),
+    });
+  }
+  return out;
+}
+
+function normalizeModifications(raw: unknown): BorrowerSpaceModification[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BorrowerSpaceModification[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    out.push({
+      at: asText(entry.at),
+      actorName: asText(entry.actorName),
+      action: asText(entry.action),
+    });
+  }
+  return out;
+}
+
+/** Projette un prêt à la forme minimale attendue par l'espace (sans actorId). */
+export function normalizeBorrowerSpaceLoan(raw: unknown): BorrowerSpaceLoan {
+  const source = asRecord(raw);
+  return {
+    id: asText(source.id),
+    status: asText(source.status),
+    startDate: asText(source.startDate),
+    endDate: asText(source.endDate),
+    expectedReturnDate: asText(source.expectedReturnDate),
+    materiels: normalizeMateriels(source.materiels),
+    notes: asText(source.notes),
+    returnNotes: asText(source.returnNotes),
+    returnedAt: asText(source.returnedAt),
+    completedAt: asText(source.completedAt),
+    completedByName: asText(source.completedByName),
+    modifications: normalizeModifications(source.modifications),
+  };
+}
+
+function normalizeLoans(raw: unknown): BorrowerSpaceLoan[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((loan) => normalizeBorrowerSpaceLoan(loan));
+}
+
+/**
+ * Normalise la réponse de `borrower-space` selon le statut :
+ *  - `none` : ni équipe, ni réglages, ni prêts (aucune fuite) ;
+ *  - `member` : équipe seule ;
+ *  - `active` / `revoked` : équipe, réglages (défaut faux), prêts projetés ;
+ *    `contactUrl` n'est retenu que pour `revoked`.
+ */
+export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
+  const source = asRecord(raw);
+  const status = isSpaceStatus(source.status) ? source.status : "none";
+  if (status === "none") {
+    return { status: "none", contactUrl: "" };
+  }
+  const teamSource = asRecord(source.team);
+  const team: BorrowerSpaceTeam = {
+    id: asText(teamSource.id),
+    name: asText(teamSource.name),
+  };
+  if (status === "member") {
+    return { status: "member", team, contactUrl: "" };
+  }
+  const settingsSource = asRecord(source.settings);
+  return {
+    status,
+    team,
+    settings: {
+      allowBorrowerReturn: settingsSource.allowBorrowerReturn === true,
+    },
+    loans: normalizeLoans(source.loans),
+    contactUrl: status === "revoked" ? asText(source.contactUrl) : "",
+  };
+}
+
+// ===========================================================================
+//  ROUTES SERVEUR
+// ===========================================================================
+
+/**
+ * Adhésion par Lien emprunteur. Le jeton est soumis tel quel au serveur
+ * (une chaîne vide ou inconnue rend `invalid_token`). Session requise.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ */
+export async function joinBorrowerByLink(
+  token: string,
+): Promise<BorrowerJoinResponse> {
+  requireUserId();
+  const response = await pb.send(BORROWER_JOIN_ROUTE, {
+    method: "POST",
+    body: { token: typeof token === "string" ? token : "" },
+  });
+  return normalizeBorrowerJoinResponse(response);
+}
+
+/**
+ * État et projection de l'Espace emprunteur de l'équipe. Session requise ;
+ * équipe inconnue → `BorrowerSpaceNotFoundError`.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ * @throws BorrowerSpaceValidationError `teamId` vide
+ * @throws BorrowerSpaceNotFoundError équipe inconnue (404)
+ */
+export async function getBorrowerSpace(
+  teamId: string,
+  options: BorrowerSpaceRequestOptions = {},
+): Promise<BorrowerSpace> {
+  requireUserId();
+  const id = typeof teamId === "string" ? teamId.trim() : "";
+  if (!id) throw new BorrowerSpaceValidationError("Équipe requise.");
+  const body: Record<string, unknown> = {
+    teamId: id,
+    clientToday:
+      typeof options.clientToday === "string"
+        ? options.clientToday
+        : todayInputDate(),
+  };
+  if (typeof options.startDate === "string") body.startDate = options.startDate;
+  if (typeof options.endDate === "string") body.endDate = options.endDate;
+  let response: unknown;
+  try {
+    response = await pb.send(BORROWER_SPACE_ROUTE, {
+      method: "POST",
+      body,
+    });
+  } catch (err) {
+    if (statusOf(err) === 404) throw new BorrowerSpaceNotFoundError();
+    throw err;
+  }
+  return normalizeBorrowerSpaceResponse(response);
+}

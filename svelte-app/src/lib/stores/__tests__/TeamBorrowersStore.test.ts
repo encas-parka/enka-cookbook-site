@@ -25,7 +25,10 @@ import {
   teamBorrowersStore,
   BORROWER_SETTINGS_CACHE_TTL_MS,
 } from "$lib/stores/TeamBorrowersStore.svelte";
-import type { TeamBorrowerSettingsRecord } from "$lib/types/pb-generated";
+import type {
+  TeamBorrowerSettingsRecord,
+  TeamBorrowersRecord,
+} from "$lib/types/pb-generated";
 
 const TEAM_ID = "t123team0000001";
 const OTHER_TEAM_ID = "t123team0000002";
@@ -398,5 +401,239 @@ describe("TeamBorrowersStore — identité et absence de Dexie", () => {
 
     expect(db.tables.map((table) => table.name).sort()).toEqual(tablesBefore);
     expect("teamBorrowerSettings" in db).toBe(false);
+  });
+});
+
+// ===========================================================================
+//  LISTE DES EMPRUNTEURS, INVITATION, RÉVOCATION
+// ===========================================================================
+
+const LINE_ID = "line00000000001";
+const OTHER_LINE_ID = "line00000000002";
+
+function borrowerRecord(
+  overrides: Partial<TeamBorrowersRecord> & {
+    expand?: { user?: { id?: string; name?: string } };
+  } = {},
+): TeamBorrowersRecord {
+  const now = pbDate(new Date(Date.UTC(2026, 11, 25, 9)));
+  return {
+    id: LINE_ID,
+    collectionId: "pbc_team_borrowers",
+    collectionName: "team_borrowers",
+    created: now,
+    updated: now,
+    team: TEAM_ID,
+    user: "user00000000001",
+    status: "active",
+    source: "link",
+    invitedBy: "",
+    revokedAt: "",
+    revokedBy: "",
+    ...overrides,
+  } as TeamBorrowersRecord;
+}
+
+describe("TeamBorrowersStore — liste des emprunteurs", () => {
+  it("loadBorrowers : cache par équipe, TTL, force et erreur par équipe", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [
+      {
+        ...borrowerRecord(),
+        expand: { user: { id: "user00000000001", name: "Marion" } },
+      },
+      borrowerRecord({
+        id: OTHER_LINE_ID,
+        team: OTHER_TEAM_ID,
+        user: "user00000000002",
+      }),
+    ]);
+    const now = vi.spyOn(Date, "now").mockReturnValue(NOW_MS);
+
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    expect(teamBorrowersStore.areBorrowersLoaded(TEAM_ID)).toBe(true);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toHaveLength(1);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]).toMatchObject({
+      id: LINE_ID,
+      team: TEAM_ID,
+      userName: "Marion",
+      status: "active",
+    });
+
+    fake.seed("team_borrowers", [
+      borrowerRecord({
+        status: "revoked",
+        revokedAt: "2026-12-25 09:00:00.000Z",
+      }),
+    ]);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("active");
+
+    now.mockReturnValue(NOW_MS + BORROWER_SETTINGS_CACHE_TTL_MS + 1);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("revoked");
+
+    await teamBorrowersStore.loadBorrowers(TEAM_ID, { force: true });
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("revoked");
+
+    fake.failNextFetch("team_borrowers", new TypeError("réseau"));
+    await teamBorrowersStore.loadBorrowers(TEAM_ID, { force: true });
+    expect(teamBorrowersStore.borrowersReadError(TEAM_ID)).toBe(
+      "Serveur injoignable — données du cache",
+    );
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toHaveLength(1);
+    expect(teamBorrowersStore.writeError).toBeNull();
+  });
+
+  it("une lecture en vol d'une identité quittée n'écrit pas le cache de la liste", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [borrowerRecord()]);
+    const original = fake.collection.bind(fake);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_borrowers") return api;
+      return {
+        ...api,
+        async getFullList(options?: { filter?: string }) {
+          await gate;
+          return api.getFullList(options);
+        },
+      };
+    });
+
+    const pending = teamBorrowersStore.loadBorrowers(TEAM_ID);
+    teamBorrowersStore.setIdentity(OTHER_USER_ID);
+    release();
+    await pending;
+
+    expect(teamBorrowersStore.areBorrowersLoaded(TEAM_ID)).toBe(false);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toEqual([]);
+  });
+
+  it("changement d'identité : vide aussi la liste des emprunteurs", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [borrowerRecord()]);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toHaveLength(1);
+
+    teamBorrowersStore.setIdentity(OTHER_USER_ID);
+    expect(teamBorrowersStore.areBorrowersLoaded(TEAM_ID)).toBe(false);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toEqual([]);
+  });
+});
+
+describe("TeamBorrowersStore — invitation et révocation", () => {
+  it("invite : route puis relecture forcée de la liste (même sous TTL)", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [borrowerRecord()]);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    const fetchesBefore = fake.fetchCalls("team_borrowers").length;
+    const sent: Array<{ path: string; options?: { body?: unknown } }> = [];
+
+    vi.spyOn(fake, "send").mockImplementation(async (path, options) => {
+      sent.push({ path, options });
+      fake.seed("team_borrowers", [
+        borrowerRecord(),
+        borrowerRecord({
+          id: OTHER_LINE_ID,
+          user: "user00000000002",
+          source: "invitation",
+        }),
+      ]);
+      return {
+        results: [
+          { email: "new@example.test", result: "invited" },
+          { email: "old@example.test", result: "reactivated" },
+        ],
+      } as never;
+    });
+
+    const results = await teamBorrowersStore.invite(TEAM_ID, [
+      "New@Example.Test",
+    ]);
+
+    expect(sent).toEqual([
+      {
+        path: "/api/enka/borrower-invite",
+        options: {
+          method: "POST",
+          body: { teamId: TEAM_ID, emails: ["new@example.test"] },
+        },
+      },
+    ]);
+    expect(results).toEqual([
+      { email: "new@example.test", result: "invited" },
+      { email: "old@example.test", result: "reactivated" },
+    ]);
+    expect(fake.fetchCalls("team_borrowers").length).toBe(fetchesBefore + 1);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)).toHaveLength(2);
+    expect(teamBorrowersStore.writeError).toBeNull();
+  });
+
+  it("revoke : route puis relecture forcée de la liste révoquée", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [borrowerRecord()]);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    const fetchesBefore = fake.fetchCalls("team_borrowers").length;
+    const sent: Array<{ path: string; options?: { body?: unknown } }> = [];
+
+    vi.spyOn(fake, "send").mockImplementation(async (path, options) => {
+      sent.push({ path, options });
+      fake.seed("team_borrowers", [
+        borrowerRecord({
+          status: "revoked",
+          revokedAt: "2026-12-25 10:00:00.000Z",
+          revokedBy: USER_ID,
+        }),
+      ]);
+      return {
+        id: LINE_ID,
+        team: TEAM_ID,
+        user: "user00000000001",
+        status: "revoked",
+        source: "link",
+        invitedBy: "",
+        revokedAt: "2026-12-25 10:00:00.000Z",
+        revokedBy: USER_ID,
+        created: "2026-12-25 09:00:00.000Z",
+        updated: "2026-12-25 10:00:00.000Z",
+      } as never;
+    });
+
+    const line = await teamBorrowersStore.revoke(TEAM_ID, LINE_ID);
+
+    expect(sent).toEqual([
+      {
+        path: "/api/enka/borrower-revoke",
+        options: { method: "POST", body: { borrowerId: LINE_ID } },
+      },
+    ]);
+    expect(line.id).toBe(LINE_ID);
+    expect(line.status).toBe("revoked");
+    expect(fake.fetchCalls("team_borrowers").length).toBe(fetchesBefore + 1);
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("revoked");
+  });
+
+  it("échec d'invitation/révocation : writeError posé, liste inchangée", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_borrowers", [borrowerRecord()]);
+    await teamBorrowersStore.loadBorrowers(TEAM_ID);
+    vi.spyOn(fake, "send").mockRejectedValue(
+      new Error("Réservé aux responsables de l'équipe."),
+    );
+
+    await expect(
+      teamBorrowersStore.invite(TEAM_ID, ["a@example.test"]),
+    ).rejects.toThrow("Réservé aux responsables de l'équipe.");
+    expect(teamBorrowersStore.writeError).toBe(
+      "Réservé aux responsables de l'équipe.",
+    );
+    await expect(teamBorrowersStore.revoke(TEAM_ID, LINE_ID)).rejects.toThrow();
+    expect(teamBorrowersStore.writeError).toBeTruthy();
+    expect(teamBorrowersStore.borrowers(TEAM_ID)[0]?.status).toBe("active");
   });
 });

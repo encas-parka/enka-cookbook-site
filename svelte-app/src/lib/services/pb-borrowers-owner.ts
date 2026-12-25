@@ -9,19 +9,30 @@
  * sont `null`. Le jeton est secret : il ne quitte jamais le serveur autrement
  * que vers un owner de l'équipe.
  *
- * Module des accès owner aux emprunteurs (réglages ici ; liste/invitation/
- * révocation dans les tickets suivants) : aucun état local, aucun Dexie.
+ * Module des accès owner aux emprunteurs : lecture de la liste
+ * `team_borrowers` (règle owner de la collection), réglages du lien
+ * (ensure / update / rotate) et écritures par routes serveur — invitation
+ * (`borrower-invite`, comptes résolus côté serveur, résultats par email) et
+ * révocation (`borrower-revoke`, ligne tracée et demandes `asked` annulées
+ * côté serveur). Aucun état local, aucun Dexie.
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
-import type { TeamBorrowerSettingsRecord } from "$lib/types/pb-generated";
+import type {
+  TeamBorrowerSettingsRecord,
+  TeamBorrowersRecord,
+} from "$lib/types/pb-generated";
 
 // ===========================================================================
 //  TYPES ET CONSTANTES
 // ===========================================================================
 
 export const BORROWER_SETTINGS_COLLECTION = "team_borrower_settings";
+export const BORROWERS_COLLECTION = "team_borrowers";
 export const BORROWER_SETTINGS_ROUTE = "/api/enka/borrower-settings";
+export const BORROWER_INVITE_ROUTE = "/api/enka/borrower-invite";
+export const BORROWER_REVOKE_ROUTE = "/api/enka/borrower-revoke";
+export const MAX_INVITE_EMAILS = 20;
 
 export type BorrowerSettingsAction = "ensure" | "update" | "rotate";
 
@@ -39,6 +50,48 @@ export interface BorrowerSettingsPatch {
   linkEnabled?: boolean;
   allowBorrowerReturn?: boolean;
 }
+
+/** Issue d'invitation d'un destinataire (forme `result` de la route). */
+export type BorrowerInviteOutcome =
+  | "not_found"
+  | "already_member"
+  | "already_borrower"
+  | "reactivated"
+  | "invited";
+
+export const BORROWER_INVITE_OUTCOMES: readonly BorrowerInviteOutcome[] = [
+  "not_found",
+  "already_member",
+  "already_borrower",
+  "reactivated",
+  "invited",
+];
+
+export interface BorrowerInviteResult {
+  email: string;
+  result: BorrowerInviteOutcome;
+}
+
+/** Ligne `team_borrowers` normalisée (liste owner et réponse de révocation). */
+export interface BorrowerLine {
+  id: string;
+  team: string;
+  /** Nom du compte emprunteur quand l'expand le fournit (best-effort). */
+  userName: string;
+  user: string;
+  status: "active" | "revoked";
+  source: "link" | "invitation";
+  invitedBy: string;
+  revokedAt: string;
+  revokedBy: string;
+  created: string;
+  updated: string;
+}
+
+/** Record `team_borrowers` avec son `expand.user` optionnel. */
+export type TeamBorrowerWithExpand = TeamBorrowersRecord & {
+  expand?: { user?: { id?: string; name?: string } };
+};
 
 // ===========================================================================
 //  ERREURS
@@ -234,4 +287,157 @@ export async function rotateBorrowerSettings(
   teamId: string,
 ): Promise<BorrowerSettings> {
   return postSettings(teamId, "rotate");
+}
+
+// ===========================================================================
+//  EMPRUNTEURS — LISTE, INVITATION, RÉVOCATION
+// ===========================================================================
+
+/**
+ * Normalise et dédoublonne une saisie d'emails (espaces retirés, casse
+ * abaissée, ordre d'apparition conservé). Miroir de la normalisation serveur
+ * de `borrower-invite` : non-chaîne et vide ignorés, non-tableau → `[]`.
+ */
+export function normalizeBorrowerInviteEmails(emails: unknown): string[] {
+  if (!Array.isArray(emails)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of emails) {
+    if (typeof raw !== "string") continue;
+    const email = raw.trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    out.push(email);
+  }
+  return out;
+}
+
+/** Normalise une ligne `team_borrowers` (ou une réponse de route) en `BorrowerLine`. */
+export function normalizeBorrowerLine(
+  raw: unknown,
+  fallbackTeamId = "",
+): BorrowerLine {
+  const source =
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const rawStatus = source.status === "revoked" ? "revoked" : "active";
+  const rawSource = source.source === "invitation" ? "invitation" : "link";
+  return {
+    id: typeof source.id === "string" ? source.id : "",
+    team: typeof source.team === "string" ? source.team : fallbackTeamId,
+    userName: typeof source.userName === "string" ? source.userName : "",
+    user: typeof source.user === "string" ? source.user : "",
+    status: rawStatus,
+    source: rawSource,
+    invitedBy: typeof source.invitedBy === "string" ? source.invitedBy : "",
+    revokedAt: typeof source.revokedAt === "string" ? source.revokedAt : "",
+    revokedBy: typeof source.revokedBy === "string" ? source.revokedBy : "",
+    created: typeof source.created === "string" ? source.created : "",
+    updated: typeof source.updated === "string" ? source.updated : "",
+  };
+}
+
+/** Projette un record `team_borrowers` (avec `expand.user` éventuel). */
+export function mapBorrowerLineRecord(
+  record: TeamBorrowerWithExpand,
+): BorrowerLine {
+  return normalizeBorrowerLine({
+    ...record,
+    userName:
+      record.expand?.user && typeof record.expand.user.name === "string"
+        ? record.expand.user.name
+        : "",
+  });
+}
+
+function normalizeInviteOutcome(value: unknown): BorrowerInviteOutcome {
+  return BORROWER_INVITE_OUTCOMES.includes(value as BorrowerInviteOutcome)
+    ? (value as BorrowerInviteOutcome)
+    : "not_found";
+}
+
+/**
+ * Liste des emprunteurs d'une équipe (actifs et révoqués, historique
+ * conservé). Règle API : lecture owner seulement ; `expand: "user"` apporte
+ * le nom d'affichage du compte (best-effort, les `users` ne livrent pas
+ * d'email).
+ *
+ * `requestKey: null` : deux lectures d'équipes ne se concurrencent pas.
+ */
+export async function listBorrowers(teamId: string): Promise<BorrowerLine[]> {
+  const id = requireTeamId(teamId);
+  const records = await pb
+    .collection(BORROWERS_COLLECTION)
+    .getFullList<TeamBorrowerWithExpand>({
+      filter: pb.filter("team = {:team}", { team: id }),
+      expand: "user",
+      requestKey: null,
+    });
+  return records.map(mapBorrowerLineRecord);
+}
+
+/**
+ * Invite des comptes existants à devenir Emprunteurs d'équipe (ou réactive
+ * une ligne révoquée). La résolution des comptes se fait côté serveur ; la
+ * réponse donne l'issue par destinataire dédoublonné.
+ *
+ * @throws BorrowerSettingsAuthRequiredError sans session
+ * @throws BorrowerSettingsValidationError liste vide ou > 20 adresses
+ */
+export async function inviteBorrowers(
+  teamId: string,
+  emails: string[],
+): Promise<BorrowerInviteResult[]> {
+  requireUserId();
+  const id = requireTeamId(teamId);
+  const normalized = normalizeBorrowerInviteEmails(emails);
+  if (normalized.length === 0) {
+    throw new BorrowerSettingsValidationError(
+      "Au moins une adresse email requise.",
+    );
+  }
+  if (normalized.length > MAX_INVITE_EMAILS) {
+    throw new BorrowerSettingsValidationError(
+      "20 adresses email au maximum par invitation.",
+    );
+  }
+  const response = await pb.send(BORROWER_INVITE_ROUTE, {
+    method: "POST",
+    body: { teamId: id, emails: normalized },
+  });
+  const rawResults = Array.isArray(
+    (response as { results?: unknown } | null)?.results,
+  )
+    ? ((response as { results: unknown[] }).results as unknown[])
+    : [];
+  const out: BorrowerInviteResult[] = [];
+  for (const item of rawResults) {
+    const source =
+      item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    out.push({
+      email: typeof source.email === "string" ? source.email : "",
+      result: normalizeInviteOutcome(source.result),
+    });
+  }
+  return out;
+}
+
+/**
+ * Révoque un emprunteur (statut `revoked`, trace `revokedAt`/`revokedBy`) ;
+ * ses demandes `asked` sont annulées côté serveur, ses emprunts `accepted`
+ * restent intacts. Renvoie la ligne projetée.
+ *
+ * @throws BorrowerSettingsAuthRequiredError sans session
+ * @throws BorrowerSettingsValidationError identifiant vide
+ */
+export async function revokeBorrower(
+  borrowerId: string,
+): Promise<BorrowerLine> {
+  requireUserId();
+  const id = String(borrowerId ?? "").trim();
+  if (!id) throw new BorrowerSettingsValidationError("Emprunteur requis.");
+  const response = await pb.send(BORROWER_REVOKE_ROUTE, {
+    method: "POST",
+    body: { borrowerId: id },
+  });
+  return normalizeBorrowerLine(response);
 }

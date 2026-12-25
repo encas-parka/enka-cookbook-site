@@ -26,17 +26,29 @@ import {
   type FakePocketBase,
 } from "../../stores/__tests__/harness/stub-pb";
 import {
+  BORROWER_INVITE_ROUTE,
+  BORROWER_REVOKE_ROUTE,
   BORROWER_SETTINGS_ROUTE,
+  BORROWERS_COLLECTION,
   BorrowerSettingsAuthRequiredError,
   BorrowerSettingsValidationError,
   ensureBorrowerSettings,
   getBorrowerSettings,
+  inviteBorrowers,
+  listBorrowers,
+  mapBorrowerLineRecord,
   mapBorrowerSettingsRecord,
+  normalizeBorrowerInviteEmails,
+  normalizeBorrowerLine,
   normalizeBorrowerSettings,
+  revokeBorrower,
   rotateBorrowerSettings,
   updateBorrowerSettings,
 } from "$lib/services/pb-borrowers-owner";
-import type { TeamBorrowerSettingsRecord } from "$lib/types/pb-generated";
+import type {
+  TeamBorrowerSettingsRecord,
+  TeamBorrowersRecord,
+} from "$lib/types/pb-generated";
 
 const TEAM_ID = "t123team0000001";
 const OTHER_TEAM_ID = "t123team0000002";
@@ -318,5 +330,241 @@ describe("pb-borrowers-owner — écriture par la route", () => {
     await expect(ensureBorrowerSettings(TEAM_ID)).rejects.toThrow(
       "Réservé aux responsables de l'équipe.",
     );
+  });
+});
+
+// ===========================================================================
+//  EMPRUNTEURS — LISTE, INVITATION, RÉVOCATION
+// ===========================================================================
+
+function borrowerRecord(
+  overrides: Partial<TeamBorrowersRecord> = {},
+): TeamBorrowersRecord {
+  const now = pbDate(new Date(Date.UTC(2026, 11, 25, 9)));
+  return {
+    id: "line00000000001",
+    collectionId: "pbc_team_borrowers",
+    collectionName: "team_borrowers",
+    created: now,
+    updated: now,
+    team: TEAM_ID,
+    user: "user00000000001",
+    status: "active",
+    source: "link",
+    invitedBy: "",
+    revokedAt: "",
+    revokedBy: "",
+    ...overrides,
+  } as TeamBorrowersRecord;
+}
+
+const REVOKED_LINE = {
+  id: "line00000000001",
+  team: TEAM_ID,
+  user: "user00000000001",
+  status: "revoked",
+  source: "invitation",
+  invitedBy: "owner0000000001",
+  revokedAt: "2026-12-25 10:00:00.000Z",
+  revokedBy: "owner0000000001",
+  created: "2026-12-24 09:00:00.000Z",
+  updated: "2026-12-25 10:00:00.000Z",
+};
+
+describe("pb-borrowers-owner — normalisation des lignes et emails", () => {
+  it("normalise et dédoublonne les emails (casse, espaces, ordre)", () => {
+    expect(
+      normalizeBorrowerInviteEmails([
+        " A@Example.Test ",
+        "b@example.test",
+        "a@example.test",
+        "",
+        42,
+        null,
+      ]),
+    ).toEqual(["a@example.test", "b@example.test"]);
+    expect(normalizeBorrowerInviteEmails("a@example.test")).toEqual([]);
+  });
+
+  it("normalise une ligne défensivement (statuts/sources inconnus)", () => {
+    expect(normalizeBorrowerLine(REVOKED_LINE)).toEqual({
+      id: "line00000000001",
+      team: TEAM_ID,
+      userName: "",
+      user: "user00000000001",
+      status: "revoked",
+      source: "invitation",
+      invitedBy: "owner0000000001",
+      revokedAt: "2026-12-25 10:00:00.000Z",
+      revokedBy: "owner0000000001",
+      created: "2026-12-24 09:00:00.000Z",
+      updated: "2026-12-25 10:00:00.000Z",
+    });
+    expect(normalizeBorrowerLine(null, TEAM_ID)).toMatchObject({
+      id: "",
+      team: TEAM_ID,
+      userName: "",
+      status: "active",
+      source: "link",
+    });
+    expect(
+      mapBorrowerLineRecord({
+        ...borrowerRecord(),
+        expand: { user: { id: "user00000000001", name: "Marion" } },
+      }),
+    ).toMatchObject({ userName: "Marion", status: "active", source: "link" });
+  });
+});
+
+describe("pb-borrowers-owner — liste des emprunteurs", () => {
+  it("lit team_borrowers filtré par équipe, expand user, requestKey null", async () => {
+    const fake = currentFakePb();
+    const original = fake.collection.bind(fake);
+    const calls: Array<{ name: string; options?: Record<string, unknown> }> =
+      [];
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== BORROWERS_COLLECTION) return api;
+      return {
+        ...api,
+        getFullList: (options?: Record<string, unknown>) => {
+          calls.push({ name, options });
+          return api.getFullList(options);
+        },
+      };
+    });
+    fake.seed(BORROWERS_COLLECTION, [
+      {
+        ...borrowerRecord(),
+        expand: { user: { id: "user00000000001", name: "Marion" } },
+      },
+      {
+        ...borrowerRecord({
+          id: "line00000000002",
+          team: OTHER_TEAM_ID,
+          status: "revoked",
+        }),
+      },
+    ]);
+
+    const lines = await listBorrowers(TEAM_ID);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options).toMatchObject({
+      expand: "user",
+      requestKey: null,
+    });
+    expect(String(calls[0]?.options?.filter)).toContain(TEAM_ID);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({
+      id: "line00000000001",
+      team: TEAM_ID,
+      userName: "Marion",
+      status: "active",
+    });
+  });
+
+  it("refuse un teamId vide avant tout appel réseau", async () => {
+    const fake = currentFakePb();
+    const spy = vi.spyOn(fake, "collection");
+    await expect(listBorrowers("  ")).rejects.toBeInstanceOf(
+      BorrowerSettingsValidationError,
+    );
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("pb-borrowers-owner — invitation", () => {
+  it("POST borrower-invite { teamId, emails normalisés } et renvoie les résultats", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, {
+      results: [
+        { email: "a@example.test", result: "invited" },
+        { email: "b@example.test", result: "already_member" },
+        { email: "c@example.test", result: "inconnu" },
+      ],
+    });
+
+    const results = await inviteBorrowers(TEAM_ID, [
+      " A@Example.Test ",
+      "b@example.test",
+      "a@example.test",
+    ]);
+
+    expect(sent).toEqual([
+      {
+        path: BORROWER_INVITE_ROUTE,
+        options: {
+          method: "POST",
+          body: {
+            teamId: TEAM_ID,
+            emails: ["a@example.test", "b@example.test"],
+          },
+        },
+      },
+    ]);
+    expect(results).toEqual([
+      { email: "a@example.test", result: "invited" },
+      { email: "b@example.test", result: "already_member" },
+      { email: "c@example.test", result: "not_found" },
+    ]);
+  });
+
+  it("refuse localement liste vide, > 20 adresses, équipe vide ou session absente", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake);
+    const twentyOne = Array.from(
+      { length: 21 },
+      (_, i) => `u${i}@example.test`,
+    );
+
+    await expect(inviteBorrowers(TEAM_ID, [])).rejects.toBeInstanceOf(
+      BorrowerSettingsValidationError,
+    );
+    await expect(
+      inviteBorrowers("  ", ["a@example.test"]),
+    ).rejects.toBeInstanceOf(BorrowerSettingsValidationError);
+    await expect(inviteBorrowers(TEAM_ID, twentyOne)).rejects.toBeInstanceOf(
+      BorrowerSettingsValidationError,
+    );
+    signOut();
+    await expect(
+      inviteBorrowers(TEAM_ID, ["a@example.test"]),
+    ).rejects.toBeInstanceOf(BorrowerSettingsAuthRequiredError);
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("pb-borrowers-owner — révocation", () => {
+  it("POST borrower-revoke { borrowerId } et renvoie la ligne projetée", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, REVOKED_LINE);
+
+    const line = await revokeBorrower(" line00000000001 ");
+
+    expect(sent).toEqual([
+      {
+        path: BORROWER_REVOKE_ROUTE,
+        options: {
+          method: "POST",
+          body: { borrowerId: "line00000000001" },
+        },
+      },
+    ]);
+    expect(line).toEqual(normalizeBorrowerLine(REVOKED_LINE));
+  });
+
+  it("refuse borrowerId vide ou session absente avant tout appel réseau", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake);
+
+    await expect(revokeBorrower("  ")).rejects.toBeInstanceOf(
+      BorrowerSettingsValidationError,
+    );
+    signOut();
+    await expect(revokeBorrower("line00000000001")).rejects.toBeInstanceOf(
+      BorrowerSettingsAuthRequiredError,
+    );
+    expect(sent).toHaveLength(0);
   });
 });

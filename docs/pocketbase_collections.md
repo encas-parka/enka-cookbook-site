@@ -11,8 +11,7 @@
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
 > **surprenants** du couplage schéma / règles / app. Les règles font foi dans
-> `pocketbase/pb_migrations/` ; `.agents/plans/1_pocketbase-schema.md` en décrit
-> le modèle d'ensemble.
+> `pocketbase/pb_migrations/`.
 
 Scope: schéma des collections, règles API, champs morts et asymétries, hooks et
 routes serveur, checklist d'ajout au sync. Lire avant d'écrire une migration ou

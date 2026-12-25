@@ -450,6 +450,16 @@ tombstone ni SSE :
   `getBorrowerLoanPolicy`) : testée en parité contre la lib serveur réelle ;
   l'UI calcule les actions avec un `now` injectable. Chaque geste d'écriture
   appelle `allowWrite()` en tête (refus hors ligne avant réseau, ADR 0016).
+  Les formulaires d'édition et de retour remontent leur `dirty` (liaison
+  `$bindable`) : la fermeture (bouton ou bascule) demande confirmation
+  (`ConfirmModal` warning) seulement si sale, `onSaved` replie sans
+  confirmation ; l'édition se vide quand `policy.canEditAny` devient faux, la
+  déclaration de retour suit `canReturnBorrowerLoan` (réglage
+  `allowBorrowerReturn` et statut du prêt). Les échecs d'action passent par
+  `reportActionError` avec résolveur métier (`responseMessageOf`, ou
+  `resolveBorrowerSettingsError` de `services/pb-borrowers-owner.ts`) et
+  alimentent l'erreur inline ; les refus de validation locale restent des
+  messages locaux.
 - **Onglet « Emprunteurs » du responsable** dans `TeamDetailModal.svelte`
   (onglet `borrowers`, owner seul comme `invitations` ; un non-owner ramené à
   `members`), panneau `components/teams/TeamBorrowersPanel.svelte` : liste des
@@ -460,13 +470,19 @@ tombstone ni SSE :
   les emprunteurs à déclarer un retour » (défaut désactivé, explication de
   l'effet et du chemin). L'ouverture de l'onglet déclenche `ensure` des
   réglages et le chargement de la liste ; liste et réglages se rafraîchissent
-  après chaque écriture.
+  après chaque écriture. L'`ensure` d'ouverture est une initialisation
+  idempotente sans `allowWrite()` (exception dans
+  `docs/ui-conventions.md` § Écriture hors ligne) ; `TeamBorrowersStore::writeError`
+  est normalisé (résolveur métier → `describeActionError`, détail brut en
+  console).
 - **Lien emprunteur, QR et impression** :
   `components/teams/BorrowerLinkModal.svelte`, ouverte depuis l'onglet
   Emprunteurs et depuis un
   bouton `data-action="open-borrower-link"` de la navbar des pages matériel
   (`MaterielPage.svelte`) et réservations (`LoansPage.svelte`), visible du
-  seul owner (`globalState.isTeamOwner`). À l'ouverture : `ensure`. Affiche
+  seul owner (`globalState.isTeamOwner`). À l'ouverture : `ensure`. Dialogue
+  centré (`fullscreenOnMobile={false}`, `maxWidth="sm"`, en-tête
+  `presentation="dialog"` — invariant 13 de `docs/ui-conventions.md`). Affiche
   l'URL complète `/emprunter/{teamId}?token={token}` et un QR SVG généré côté
   client par `uqr` (`utils/borrower-link.ts::buildBorrowerLinkUrl`,
   `renderBorrowerQrSvg`), propose l'impression (planche isolée ne contenant

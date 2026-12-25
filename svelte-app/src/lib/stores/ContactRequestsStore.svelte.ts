@@ -8,12 +8,13 @@
  * ni `globalState` ni `pb.authStore` : l'identité lui est notifiée
  * (`setIdentity` / `clearIdentity`).
  *
- * Temps réel (ADR 0012 §4, ADR 0011) : une déclaration de **session** sur
- * `team_contact_requests/*` est posée au superviseur unique depuis le chemin
- * de données du store (`load`). Le SSE est un signal de refetch — le payload
- * n'est jamais appliqué au cache ; le handler lit l'équipe du record et force
- * une relecture, uniquement pour une équipe déjà chargée. La déclaration
- * appartient à la session : le reset (`logout`/`identity`) la retire, et une
+ * Temps réel (ADR 0012 — SSE = signal de refetch, ADR 0011 — superviseur
+ * unique) : une déclaration de **session** sur `team_contact_requests/*` est
+ * posée au superviseur unique depuis le chemin de données du store (`load`).
+ * Le SSE est un signal de refetch — le payload n'est jamais appliqué au cache ;
+ * le handler lit l'équipe du record et force une relecture, uniquement pour
+ * une équipe déjà chargée. La déclaration appartient à la session : le reset
+ * (`logout`/`identity`) la retire, et une
  * livraison tardive est ignorée par la garde d'identité (mandat de la
  * barrière) et la présence de la déclaration au superviseur.
  *
@@ -59,9 +60,9 @@ const CONTACT_REQUESTS_DECLARATION_TOPIC = "team_contact_requests/*";
  * l'événement n'est pas un signal exploitable. Seuls `action` et
  * `record.team` sont lus : le reste du payload (message, `messages`, champs
  * du visiteur) n'est jamais parcouru — le SSE déclenche une relecture, il
- * n'alimente pas le cache (ADR 0012 §4). `create` et `update` sont les deux
- * signaux utiles : la conversation par lien à jeton ajoute des messages en
- * update côté visiteur comme côté équipe (ADR 0031).
+ * n'alimente pas le cache (ADR 0012 — SSE = signal de refetch). `create` et
+ * `update` sont les deux signaux utiles : la conversation par lien à jeton
+ * ajoute des messages en update côté visiteur comme côté équipe (ADR 0031).
  */
 export function contactRequestEventTeamId(event: unknown): string | null {
   if (typeof event !== "object" || event === null) return null;

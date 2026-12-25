@@ -21,6 +21,7 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { currentFakePb, pbDate } from "./harness/stub-pb";
 import { db } from "$lib/db-sync/pb-sync";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import {
   contactRequestsStore,
   CONTACT_REQUESTS_CACHE_TTL_MS,
@@ -65,16 +66,18 @@ function signIn(userId = USER_ID): void {
   fake.authStore.record = { id: userId } as never;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  await resetSessionRealtime("logout");
   const fake = currentFakePb();
   fake.reset();
-  vi.restoreAllMocks();
   signIn();
   contactRequestsStore.softReset();
   contactRequestsStore.setIdentity(USER_ID);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await resetSessionRealtime("logout");
   vi.restoreAllMocks();
 });
 

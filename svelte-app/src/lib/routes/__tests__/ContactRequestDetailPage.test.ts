@@ -64,6 +64,7 @@ import {
 } from "$lib/stores/__tests__/harness/stub-pb";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
 import { presence } from "$lib/db-sync/presence";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { contactRequestsStore } from "$lib/stores/ContactRequestsStore.svelte";
@@ -158,10 +159,11 @@ function buttonByAction(
   return el;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  await resetSessionRealtime("logout");
   const fake = currentFakePb();
   fake.reset();
-  vi.restoreAllMocks();
   presence.reset();
   toastStub.reset();
   routeMock.params = { teamId: TEAM_ID, requestId: REQUEST_ID };
@@ -176,8 +178,9 @@ beforeEach(() => {
   signIn();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanupSvelte();
+  await resetSessionRealtime("logout");
   vi.restoreAllMocks();
 });
 

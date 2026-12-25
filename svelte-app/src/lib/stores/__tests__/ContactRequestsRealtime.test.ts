@@ -24,7 +24,7 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { currentFakePb, pbDate, type FakePocketBase } from "./harness/stub-pb";
 import { waitForCondition } from "./harness/wait-for-condition";
 import { waitForTick } from "./harness/wait-for-tick";
 import {
@@ -88,6 +88,32 @@ async function waitForDeclared(): Promise<void> {
     () => declared() && declarations().some((d) => d.state === "acked"),
     "la déclaration team_contact_requests est accusée",
   );
+}
+
+/**
+ * Capture l'écouteur réellement branché sur `team_contact_requests` : la
+ * livraison déjà en file que le SDK peut encore remettre au handler après le
+ * reset ou le changement d'identité.
+ */
+function captureContactRequestsListener(fake: FakePocketBase) {
+  const originalCollection = fake.collection;
+  let listener: ((event: unknown) => void) | null = null;
+  fake.collection = function (name: string) {
+    const collection = originalCollection.call(fake, name);
+    if (name !== "team_contact_requests") return collection;
+    const originalSubscribe = collection.subscribe;
+    collection.subscribe = (topic, cb, options) => {
+      listener = cb as (event: unknown) => void;
+      return originalSubscribe(topic, cb, options);
+    };
+    return collection;
+  } as typeof fake.collection;
+  return {
+    captured: () => listener,
+    restore: () => {
+      fake.collection = originalCollection;
+    },
+  };
 }
 
 beforeEach(async () => {
@@ -238,27 +264,14 @@ describe("ContactRequestsStore — déclaration SSE de session", () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord()]);
 
-    // Capture l'écouteur réellement branché : la livraison déjà en file que
-    // le SDK peut encore remettre au handler après le reset.
-    const originalCollection = fake.collection;
-    let lateListener: ((event: unknown) => void) | null = null;
-    fake.collection = function (name: string) {
-      const collection = originalCollection.call(fake, name);
-      if (name !== "team_contact_requests") return collection;
-      const originalSubscribe = collection.subscribe;
-      collection.subscribe = (topic, cb, options) => {
-        lateListener = cb as (event: unknown) => void;
-        return originalSubscribe(topic, cb, options);
-      };
-      return collection;
-    } as typeof fake.collection;
+    const capture = captureContactRequestsListener(fake);
 
     try {
       await contactRequestsStore.load(TEAM_ID);
       await waitForDeclared();
-      expect(lateListener).not.toBeNull();
+      expect(capture.captured()).not.toBeNull();
 
-      const inFlight = lateListener!;
+      const inFlight = capture.captured()!;
       const fetchesBefore = fake.fetchCalls("team_contact_requests").length;
 
       await resetSessionRealtime("logout");
@@ -274,7 +287,7 @@ describe("ContactRequestsStore — déclaration SSE de session", () => {
         fetchesBefore,
       );
     } finally {
-      fake.collection = originalCollection;
+      capture.restore();
     }
   });
 
@@ -282,23 +295,12 @@ describe("ContactRequestsStore — déclaration SSE de session", () => {
     const fake = currentFakePb();
     fake.seed("team_contact_requests", [requestRecord()]);
 
-    const originalCollection = fake.collection;
-    let listener: ((event: unknown) => void) | null = null;
-    fake.collection = function (name: string) {
-      const collection = originalCollection.call(fake, name);
-      if (name !== "team_contact_requests") return collection;
-      const originalSubscribe = collection.subscribe;
-      collection.subscribe = (topic, cb, options) => {
-        listener = cb as (event: unknown) => void;
-        return originalSubscribe(topic, cb, options);
-      };
-      return collection;
-    } as typeof fake.collection;
+    const capture = captureContactRequestsListener(fake);
 
     try {
       await contactRequestsStore.load(TEAM_ID);
       await waitForDeclared();
-      expect(listener).not.toBeNull();
+      expect(capture.captured()).not.toBeNull();
 
       const fetchesBefore = fake.fetchCalls("team_contact_requests").length;
 
@@ -310,14 +312,14 @@ describe("ContactRequestsStore — déclaration SSE de session", () => {
       expect(declared()).toBe(true);
       expect(contactRequestsStore.isLoaded(TEAM_ID)).toBe(true);
 
-      listener!({ action: "update", record: { team: TEAM_ID } });
+      capture.captured()!({ action: "update", record: { team: TEAM_ID } });
       await waitForTick(5);
 
       expect(fake.fetchCalls("team_contact_requests")).toHaveLength(
         fetchesBefore,
       );
     } finally {
-      fake.collection = originalCollection;
+      capture.restore();
     }
   });
 });

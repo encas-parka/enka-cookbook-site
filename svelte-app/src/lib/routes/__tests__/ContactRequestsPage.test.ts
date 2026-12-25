@@ -54,6 +54,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
+import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { contactRequestsStore } from "$lib/stores/ContactRequestsStore.svelte";
 import {
   mountSvelte,
@@ -98,10 +99,11 @@ function rows(target: HTMLElement): HTMLElement[] {
   );
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  await resetSessionRealtime("logout");
   const fake = currentFakePb();
   fake.reset();
-  vi.restoreAllMocks();
   signIn();
   routeMock.params = { teamId: TEAM_ID };
   navigateMock.mockReset();
@@ -115,8 +117,9 @@ beforeEach(() => {
   contactRequestsStore.setIdentity(USER_ID);
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanupSvelte();
+  await resetSessionRealtime("logout");
   vi.restoreAllMocks();
 });
 

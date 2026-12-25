@@ -171,7 +171,7 @@ describe("TeamPublicPageFields — présentation, localisation et événements",
     const { target } = mountFields({
       fieldError: {
         role: "public-page-contact-email",
-        message: "Adresse invalide.",
+        text: "Adresse invalide.",
       },
     });
     const input = target.querySelector<HTMLInputElement>(

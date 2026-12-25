@@ -14,7 +14,7 @@
 
   interface FieldError {
     role: string;
-    message: string;
+    text: string;
   }
 
   interface Props {
@@ -81,7 +81,7 @@
         <span
           id="public-page-name-error"
           class="fieldset-label text-error text-xs"
-          role="alert">{fieldError?.message}</span
+          role="alert">{fieldError?.text}</span
         >
       {/if}
       <span class="fieldset-label text-xs"
@@ -291,7 +291,7 @@
         <span
           id="public-page-contact-email-error"
           class="fieldset-label text-error text-xs"
-          role="alert">{fieldError?.message}</span
+          role="alert">{fieldError?.text}</span
         >
       {/if}
       <span class="fieldset-label text-xs"

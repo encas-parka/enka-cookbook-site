@@ -63,7 +63,7 @@
   let previewSlug = $state<string | null>(null);
   let validationError = $state<{
     role: string;
-    message: string;
+    text: string;
     signature: string;
   } | null>(null);
 
@@ -189,18 +189,17 @@
   }
 
   /** Validation locale ordonnée avant écriture : nom public, puis email si formulaire actif. */
-  function validationProblem(): { role: string; message: string } | null {
+  function validationProblem(): { role: string; text: string } | null {
     if (!nameValid) {
       return {
         role: "public-page-name",
-        message: "Renseignez un nom public pour enregistrer la page.",
+        text: "Renseignez un nom public pour enregistrer la page.",
       };
     }
     if (!contactEmailValid) {
       return {
         role: "public-page-contact-email",
-        message:
-          "Renseignez une adresse email valide pour enregistrer la page avec le formulaire de contact.",
+        text: "Renseignez une adresse email valide pour enregistrer la page avec le formulaire de contact.",
       };
     }
     return null;
@@ -222,7 +221,7 @@
     const problem = validationProblem();
     if (problem) {
       validationError = { ...problem, signature: signature() };
-      toastService.error(problem.message);
+      toastService.error(problem.text);
       revealField(problem.role);
       return;
     }

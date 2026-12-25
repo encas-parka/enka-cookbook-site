@@ -356,6 +356,82 @@ export function getLoanEditPolicy(
 }
 
 /**
+ * Droit d'édition du champ « Événement lié » d'un prêt existant : politique de
+ * phase (`getLoanEditPolicy`) plus autorité d'identité — seul le créateur du
+ * prêt peut modifier l'événement lié, quand bien même la règle API autorise
+ * tout membre de l'équipe propriétaire. Un `createdBy` vide (données
+ * historiques) retombe sur `borrowerUser` ; sans utilisateur courant ni
+ * identité du prêt, l'édition est refusée.
+ */
+export function canEditLoanEvent(
+  loan: LoanLifecycleInput & {
+    createdBy?: string | null;
+    borrowerUser?: string | null;
+  },
+  currentUserId: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!currentUserId) return false;
+  const creatorId = loan.createdBy || loan.borrowerUser || null;
+  if (!creatorId || creatorId !== currentUserId) return false;
+  return getLoanEditPolicy(loan, now).canEditEvent;
+}
+
+export interface LoanEventPatch {
+  eventId?: string | null;
+  eventName?: string | null;
+}
+
+/**
+ * Delta d'événement lié entre le prêt chargé et la sélection du formulaire.
+ * `selectedEvent` est l'événement résolu dans le store, ou `null` s'il y est
+ * absent : dans ce cas, à sélection inchangée, le snapshot `eventName` est
+ * conservé (jamais écrasé à null). Un changement d'identifiant porte les deux
+ * champs ; un simple renommage d'un événement visible ne porte que le nom.
+ */
+export function getLoanEventPatch(
+  existing: { eventId?: string | null; eventName?: string | null },
+  selectedEventId: string | null | undefined,
+  selectedEvent: { name?: string | null } | null,
+): LoanEventPatch {
+  const nextId = selectedEventId ?? null;
+  const currentId = existing.eventId ?? null;
+  if (nextId !== currentId) {
+    return { eventId: nextId, eventName: selectedEvent?.name ?? null };
+  }
+  if (!selectedEvent) return {};
+  const nextName = selectedEvent.name ?? null;
+  if (nextName !== (existing.eventName ?? null)) {
+    return { eventName: nextName };
+  }
+  return {};
+}
+
+/**
+ * Égalité sémantique d'une liste de matériels de prêt : identifiants et
+ * quantités, sans tenir compte de l'ordre ni du snapshot de nom.
+ */
+export function loanMaterielsEqual(
+  left: readonly { materielId: string; quantity: number }[],
+  right: readonly { materielId: string; quantity: number }[],
+): boolean {
+  const toMap = (
+    items: readonly { materielId: string; quantity: number }[],
+  ): Map<string, number> => {
+    const map = new Map<string, number>();
+    for (const item of items) map.set(item.materielId, item.quantity);
+    return map;
+  };
+  const leftMap = toMap(left);
+  const rightMap = toMap(right);
+  if (leftMap.size !== rightMap.size) return false;
+  for (const [materielId, quantity] of leftMap) {
+    if (rightMap.get(materielId) !== quantity) return false;
+  }
+  return true;
+}
+
+/**
  * Journée locale d'un horodatage de retour. `returnedAt` est un fait horodaté,
  * contrairement aux dates sans heure (`startDate`/`endDate`) : on lit la
  * journée locale de l'instant, pas la date lexicale UTC.

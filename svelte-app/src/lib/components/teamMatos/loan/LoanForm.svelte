@@ -44,9 +44,12 @@
     loanTypeLabel,
   } from "$lib/utils/materiel-list.utils";
   import {
+    canEditLoanEvent,
     getLoanClosure,
     getLoanEditPolicy,
+    getLoanEventPatch,
     getLoanOtherModifierNames,
+    loanMaterielsEqual,
   } from "$lib/utils/loan-lifecycle";
   import LoanMaterielList from "../LoanMaterielList.svelte";
   import MaterielTypeGroup from "../MaterielTypeGroup.svelte";
@@ -271,7 +274,12 @@
   );
   const canEditItems = $derived(mode === "create" || !!policy?.canEditItems);
   const canEditNotes = $derived(mode === "create" || !!policy?.canEditNotes);
-  const canEditEvent = $derived(mode === "create" || !!policy?.canEditEvent);
+  // Édition de l'événement lié réservée au créateur du prêt (repli
+  // historique sur l'emprunteur), en plus de la fenêtre de phase.
+  const canEditEvent = $derived(
+    mode === "create" ||
+      (!!existingLoan && canEditLoanEvent(existingLoan, globalState.userId)),
+  );
   const canCancelReservation = $derived(mode === "edit" && !!policy?.canCancel);
   /** Traçabilité : acteurs tiers du journal, et tampon de clôture s'il existe. */
   const otherModifierNames = $derived(
@@ -712,11 +720,12 @@
       }
 
       const evt = selectedEventId
-        ? availableEvents.find((e) => e.id === selectedEventId)
+        ? (availableEvents.find((e) => e.id === selectedEventId) ?? null)
         : null;
 
       // Patch champ par champ : après le début, seuls la fin et les champs
-      // encore éditables partent — une projection event inutile est évitée.
+      // encore éditables partent. Les champs inchangés sont omis — pas de
+      // réécriture inutile ni de projection event déclenchée pour rien.
       const patch: {
         startDate?: string;
         endDate?: string;
@@ -731,11 +740,26 @@
       } = {};
       if (canEditStartDate) patch.startDate = startDate;
       if (canEditEndDate) patch.endDate = endDate;
-      if (canEditItems) patch.materiels = materielItems;
+      if (
+        canEditItems &&
+        (!existingLoan ||
+          !loanMaterielsEqual(materielItems, existingLoan.materielItems))
+      ) {
+        patch.materiels = materielItems;
+      }
       if (canEditNotes) patch.notes = notes.trim();
-      if (canEditEvent) {
-        patch.eventId = selectedEventId;
-        patch.eventName = evt?.name || null;
+      if (canEditEvent && existingLoan) {
+        const eventPatch = getLoanEventPatch(
+          existingLoan,
+          selectedEventId,
+          evt,
+        );
+        if (eventPatch.eventId !== undefined) {
+          patch.eventId = eventPatch.eventId;
+        }
+        if (eventPatch.eventName !== undefined) {
+          patch.eventName = eventPatch.eventName;
+        }
       }
 
       await materielStore.updateLoan(loanId, patch);

@@ -1,15 +1,18 @@
 import { describe, it, expect } from "vitest";
 import {
+  canEditLoanEvent,
   getImpactedLoans,
   getLoanBlockingWindow,
   getLoanClosure,
   getLoanEditPolicy,
+  getLoanEventPatch,
   getLoanOtherModifierNames,
   getLoanPhase,
   getLoanReferenceIdentity,
   getTeamEventReservationLoan,
   isTerminalLoanStatus,
   loanBlocksPeriod,
+  loanMaterielsEqual,
   type LoanWithLifecycleItems,
 } from "../loan-lifecycle";
 import type { MaterielLoanItem } from "$lib/types/materiel.types";
@@ -620,6 +623,137 @@ describe("getImpactedLoans — réservations touchées par le prolongement", () 
       "asked-early",
       "asked-late",
     ]);
+  });
+});
+
+describe("canEditLoanEvent — événement lié réservé au créateur du prêt", () => {
+  const upcoming = () =>
+    makeLoan({ startDate: "2026-11-14", endDate: "2026-11-16" });
+
+  it("le créateur peut éditer pendant la fenêtre de phase", () => {
+    const loan = { ...upcoming(), createdBy: "alice", borrowerUser: "bob" };
+    expect(canEditLoanEvent(loan, "alice", NOW)).toBe(true);
+  });
+
+  it("un autre membre de l'équipe ne peut pas éditer, même en phase ouverte", () => {
+    const loan = { ...upcoming(), createdBy: "alice", borrowerUser: "alice" };
+    expect(canEditLoanEvent(loan, "bob", NOW)).toBe(false);
+  });
+
+  it("createdBy vide (données historiques) : repli sur borrowerUser", () => {
+    expect(
+      canEditLoanEvent(
+        { ...upcoming(), createdBy: null, borrowerUser: "bob" },
+        "bob",
+        NOW,
+      ),
+    ).toBe(true);
+    expect(
+      canEditLoanEvent(
+        { ...upcoming(), createdBy: "", borrowerUser: "bob" },
+        "alice",
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("sans utilisateur courant ou sans identité du prêt : pas d'édition", () => {
+    const loan = { ...upcoming(), createdBy: "alice" };
+    expect(canEditLoanEvent(loan, null, NOW)).toBe(false);
+    expect(canEditLoanEvent(loan, undefined, NOW)).toBe(false);
+    expect(canEditLoanEvent(loan, "", NOW)).toBe(false);
+    expect(
+      canEditLoanEvent(
+        { ...upcoming(), createdBy: null, borrowerUser: null },
+        "alice",
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("le créateur reste soumis à la politique de phase (après le début)", () => {
+    const loan = {
+      ...makeLoan({ startDate: "2026-11-08", endDate: "2026-11-15" }),
+      createdBy: "alice",
+    };
+    expect(getLoanEditPolicy(loan, NOW).canEditEvent).toBe(false);
+    expect(canEditLoanEvent(loan, "alice", NOW)).toBe(false);
+  });
+});
+
+describe("getLoanEventPatch — delta de l'événement lié", () => {
+  it("sélection inchangée de l'événement visible : aucun champ", () => {
+    expect(
+      getLoanEventPatch({ eventId: "evt-1", eventName: "Fête" }, "evt-1", {
+        name: "Fête",
+      }),
+    ).toEqual({});
+  });
+
+  it("sélection inchangée mais événement absent du store : snapshot conservé", () => {
+    expect(
+      getLoanEventPatch({ eventId: "evt-1", eventName: "Fête" }, "evt-1", null),
+    ).toEqual({});
+  });
+
+  it("événement choisi : id et nom partent ensemble", () => {
+    expect(
+      getLoanEventPatch({ eventId: null, eventName: null }, "evt-2", {
+        name: "Mariage",
+      }),
+    ).toEqual({ eventId: "evt-2", eventName: "Mariage" });
+    expect(
+      getLoanEventPatch({ eventId: "evt-1", eventName: "Fête" }, null, null),
+    ).toEqual({ eventId: null, eventName: null });
+  });
+
+  it("événement visible renommé : seul le nom part", () => {
+    expect(
+      getLoanEventPatch({ eventId: "evt-1", eventName: "Ancien" }, "evt-1", {
+        name: "Nouveau",
+      }),
+    ).toEqual({ eventName: "Nouveau" });
+  });
+});
+
+describe("loanMaterielsEqual — égalité ids + quantités", () => {
+  it("même contenu dans un autre ordre ou avec un autre nom : égal", () => {
+    expect(
+      loanMaterielsEqual(
+        [
+          { materielId: "m1", quantity: 2 },
+          { materielId: "m2", quantity: 1 },
+        ],
+        [
+          { materielId: "m2", quantity: 1 },
+          { materielId: "m1", quantity: 2 },
+        ],
+      ),
+    ).toBe(true);
+  });
+
+  it("quantité, identifiant ou cardinalité différent : non égal", () => {
+    expect(
+      loanMaterielsEqual(
+        [{ materielId: "m1", quantity: 2 }],
+        [{ materielId: "m1", quantity: 1 }],
+      ),
+    ).toBe(false);
+    expect(
+      loanMaterielsEqual(
+        [{ materielId: "m1", quantity: 1 }],
+        [{ materielId: "m2", quantity: 1 }],
+      ),
+    ).toBe(false);
+    expect(
+      loanMaterielsEqual(
+        [
+          { materielId: "m1", quantity: 1 },
+          { materielId: "m2", quantity: 1 },
+        ],
+        [{ materielId: "m1", quantity: 1 }],
+      ),
+    ).toBe(false);
   });
 });
 

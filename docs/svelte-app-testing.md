@@ -112,6 +112,16 @@ toujours requis : la suite ne type pas les `.svelte`.
   de cohérence schéma (`team_pages`, `team_contact_requests`, champs publics
   `events`, `mailings`) pour que les quatre suites rejouent les mêmes
   migrations sur la même surface d'API PB.
+- **Sondes PocketBase réelles** (hors Vitest, instance jetable) : le harnais
+  `scripts_dev/probe-borrower-harness.ts` (`createBorrowerProbe`) copie
+  `pb_data`/`pb_migrations`/`pb_hooks`, démarre sur un port dédié (18099 par
+  défaut), expose comptes de rôles, équipe et matériels de référence, fixtures
+  (`createUser`, `createTeam`, `createMateriel`, `createBorrowerLine`,
+  `createBorrowerSettings`, `createLoan`), `extraHooks` (p. ex. pour prouver
+  un rollback) et `stop()` ; un script par zone (`probe-borrower-access`,
+  `-settings`, `-join-space`, `-space-catalogue`, `-loans`, `-admin`, `-mails`).
+  Patron pour ce que les tests jsdom ne prouvent pas : règles API et hooks
+  d'une instance réelle, transactions, SSE et courses.
 - **Stubs d'environnement**
   (`src/lib/stores/__tests__/harness/setup.ts`) : `matchMedia`,
   `scrollIntoView`, `IntersectionObserver` (sv-router), `getAnimations` —

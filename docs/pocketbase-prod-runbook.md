@@ -406,6 +406,13 @@ configure pas.
 - `ENKA_CONTACT_MAIL_DRY_RUN=1` — dev seulement : aucun SMTP, succès simulé
   loggé `[contact][dry-run]` pour la notification d'une nouvelle demande et
   pour la réponse (`emailOk: true`, statut `answered`). Jamais en prod.
+- `ENKA_BORROWER_MAIL_DRY_RUN=1` — dev seulement, **distincte** de
+  `ENKA_CONTACT_MAIL_DRY_RUN` : aucun SMTP pour les quatre emails emprunteurs
+  (nouvel emprunteur, nouvelle Demande d'emprunt, Invitation d'emprunteur,
+  Révocation d'accès emprunteur), log stable
+  `[borrower-mail][dry-run] kind=… destinataires=… sujet=… lien=…` ; les
+  emails de contact et d'invitation d'équipe restent inchangés (chacun sa
+  variable). Jamais en prod.
 - `TZ=Europe/Paris` — heure murale des crons serveur (`review_digest`
   `0 7 * * *`, `purge_team_contact_requests` `30 3 * * *`). Le prédicat des
   dates publiques d'événements n'en dépend pas : arithmétique pure Europe/Paris
@@ -417,7 +424,8 @@ configure pas.
   (gitignoré) s'il existe ; lignes attendues localement :
   `ENKA_BASE_URL=http://localhost:5173`,
   `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
-  `ENKA_CONTACT_MAIL_DRY_RUN=1`.
+  `ENKA_CONTACT_MAIL_DRY_RUN=1`, `ENKA_BORROWER_MAIL_DRY_RUN=1` (simulation
+  locale des emails emprunteurs, distincte de la ligne précédente).
 
 ### 10.4 Rate-limit
 

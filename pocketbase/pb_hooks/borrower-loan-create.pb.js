@@ -20,8 +20,10 @@
  *     partiel (transaction atomique).
  *
  * La décision est pure (`decideBorrowerLoanCreate`) : faits frais injectés,
- * testée sous Vitest. Les notifications email (ticket ultérieur) partiront
- * après le commit de la transaction, hors de ce hook.
+ * testée sous Vitest. Pour une création emprunteur acceptée, les responsables
+ * (owners) sont notifiés par email APRÈS le commit de la transaction (un
+ * rollback n'envoie rien ; destinataires figés dans la transaction, échec
+ * avalé — lib `lib/borrower-notifications.js`).
  *
  * Chargé par `require(__hooks + "/lib/borrower-loan-create.js")` DANS le
  * handler (les handlers JSVM sont sérialisés puis rejoués isolément).
@@ -33,6 +35,11 @@
 onRecordCreateRequest(function (e) {
   var create = require(__hooks + "/lib/borrower-loan-create.js");
   var jsonField = require(__hooks + "/lib/json-field.js");
+  var borrowerNotifications = require(
+    __hooks + "/lib/borrower-notifications.js",
+  );
+  var emailTemplates = require(__hooks + "/lib/email-templates.js");
+  var mailer = require(__hooks + "/lib/mailer.js");
 
   if (e.hasSuperuserAuth() || !e.auth || !e.auth.id) {
     e.next();
@@ -57,6 +64,7 @@ onRecordCreateRequest(function (e) {
   };
   var record = e.record;
   var ownerId = record.getString("ownerId") || "";
+  var notification = null;
 
   e.app.runInTransaction(function (txApp) {
     e.app = txApp;
@@ -69,6 +77,7 @@ onRecordCreateRequest(function (e) {
           id: team.id,
           name: team.getString("name") || "",
           members: team.getStringSlice("members") || [],
+          owners: team.getStringSlice("owners") || [],
         };
       } catch (err) {
         teamFact = null;
@@ -157,6 +166,14 @@ onRecordCreateRequest(function (e) {
       throw new BadRequestError(decision.message);
     }
 
+    // Destinataires figés DANS la transaction (snapshot owners) avant la
+    // sauvegarde ; l'envoi partira après le commit seulement.
+    var recipientSnapshot = borrowerNotifications.collectOwnerRecipients({
+      app: txApp,
+      team: teamFact,
+    });
+    var teamSnapshot = { id: teamFact.id, name: teamFact.name };
+
     var fields = decision.fields;
     for (var key in fields) {
       if (Object.prototype.hasOwnProperty.call(fields, key)) {
@@ -165,5 +182,38 @@ onRecordCreateRequest(function (e) {
     }
 
     e.next();
+
+    notification = {
+      recipients: recipientSnapshot,
+      team: teamSnapshot,
+      borrowerName: authFact.name,
+      loan: {
+        id: record.id || record.getString("id") || "",
+        startDate: record.getString("startDate") || "",
+        endDate: record.getString("endDate") || "",
+        notes: record.getString("notes") || "",
+        materiels: decision.items || [],
+      },
+    };
   });
+
+  if (notification) {
+    try {
+      borrowerNotifications.notifyNewBorrowerLoan({
+        recipients: notification.recipients,
+        team: notification.team,
+        borrowerName: notification.borrowerName,
+        loan: notification.loan,
+        templates: emailTemplates,
+        mailer: mailer,
+        baseUrl: emailTemplates.getBaseUrl(),
+        dryRun: $os.getenv("ENKA_BORROWER_MAIL_DRY_RUN") === "1",
+        log: function (message) {
+          console.log(message);
+        },
+      });
+    } catch (err) {
+      console.log("[borrower-loan-create] notification email échouée: " + err);
+    }
+  }
 }, "materiel_loan");

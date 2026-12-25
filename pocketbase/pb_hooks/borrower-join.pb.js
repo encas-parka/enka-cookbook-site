@@ -21,8 +21,9 @@
  * d'unicité sur `(team, user)` est rattrapée par relecture fraîche de la
  * ligne gagnante et issue idempotente (`already_borrower`/`revoked`), jamais
  * exposée en 400. Les écritures passent par `$app.save` (bump `updated` +
- * SSE) ; aucun SQL brut. Les notifications email aux responsables partiront
- * après le commit de la transaction, hors de ce handler.
+ * SSE) ; aucun SQL brut. Pour `joined` seulement, les responsables (owners)
+ * sont notifiés par email après le commit de la transaction (destinataires
+ * figés dans la transaction, échec avalé — lib `lib/borrower-notifications.js`).
  *
  * Décision pure : `lib/borrower-join.js` (`decideBorrowerJoin`,
  * `buildJoinResponse`, `isUniqueViolation`). Contraintes JSVM : CommonJS,
@@ -35,14 +36,22 @@ routerAdd(
   "/api/enka/borrower-join",
   function (e) {
     var join = require(__hooks + "/lib/borrower-join.js");
+    var borrowerNotifications = require(
+      __hooks + "/lib/borrower-notifications.js",
+    );
+    var emailTemplates = require(__hooks + "/lib/email-templates.js");
+    var mailer = require(__hooks + "/lib/mailer.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
     }
     var userId = e.auth.id;
+    var authName = e.auth.getString("name") || "";
     var body = e.requestInfo().body || {};
     var token = typeof body.token === "string" ? body.token : "";
     var outcome = null;
+    var teamSnapshot = null;
+    var recipientSnapshot = [];
 
     $app.runInTransaction(function (txApp) {
       // --- Jeton, équipe et ligne emprunteur relus frais ----------------
@@ -160,6 +169,14 @@ routerAdd(
         );
         throw new Error("Impossible d'enregistrer l'adhésion emprunteur.");
       }
+
+      if (outcome.result === "joined") {
+        teamSnapshot = { id: teamFact.id, name: teamFact.name };
+        recipientSnapshot = borrowerNotifications.collectOwnerRecipients({
+          app: txApp,
+          team: teamFact,
+        });
+      }
     });
 
     console.log(
@@ -168,6 +185,25 @@ routerAdd(
       "userId=" + userId,
       "teamId=" + (outcome.teamId || ""),
     );
+
+    if (outcome.result === "joined") {
+      try {
+        borrowerNotifications.notifyNewBorrower({
+          recipients: recipientSnapshot,
+          team: teamSnapshot,
+          borrowerName: authName,
+          templates: emailTemplates,
+          mailer: mailer,
+          baseUrl: emailTemplates.getBaseUrl(),
+          dryRun: $os.getenv("ENKA_BORROWER_MAIL_DRY_RUN") === "1",
+          log: function (message) {
+            console.log(message);
+          },
+        });
+      } catch (err) {
+        console.log("[borrower-join] notification email échouée: " + err);
+      }
+    }
 
     return e.json(200, join.buildJoinResponse(outcome));
   },

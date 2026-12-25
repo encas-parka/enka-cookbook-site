@@ -20,8 +20,10 @@
  *
  * Écritures par `$app.save` uniquement (bump `updated` + SSE), jamais de SQL
  * brut ; le hook requête de traçabilité ne s'exécute pas sur ces écritures,
- * d'où la fusion du journal par la lib partagée. Notification email à
- * l'emprunteur branchée hors de ce handler.
+ * d'où la fusion du journal par la lib partagée. Pour une révocation
+ * effective seulement (jamais une ligne déjà révoquée), l'emprunteur est
+ * notifié par email après le commit de la transaction (destinataire figé dans
+ * la transaction, échec avalé — lib `lib/borrower-notifications.js`).
  */
 
 routerAdd(
@@ -31,6 +33,11 @@ routerAdd(
     var admin = require(__hooks + "/lib/borrower-admin.js");
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
+    var borrowerNotifications = require(
+      __hooks + "/lib/borrower-notifications.js",
+    );
+    var emailTemplates = require(__hooks + "/lib/email-templates.js");
+    var mailer = require(__hooks + "/lib/mailer.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -52,6 +59,7 @@ routerAdd(
 
     var nowIso = new Date().toISOString();
     var response = null;
+    var notification = null;
 
     var projectRow = function (record) {
       return admin.projectBorrowerLine({
@@ -98,6 +106,7 @@ routerAdd(
       }
       var teamFact = {
         id: team.id,
+        name: team.getString("name") || "",
         owners: team.getStringSlice("owners") || [],
         members: team.getStringSlice("members") || [],
       };
@@ -168,8 +177,44 @@ routerAdd(
         txApp.save(loan);
       }
 
+      var recipient = [];
+      if (borrowerUserId) {
+        var targetUser = null;
+        try {
+          targetUser = txApp.findRecordById("users", borrowerUserId);
+        } catch (err) {
+          targetUser = null;
+        }
+        var targetEmail = targetUser ? targetUser.getString("email") || "" : "";
+        if (targetEmail) {
+          recipient.push({ userId: borrowerUserId, email: targetEmail });
+        }
+      }
+      notification = {
+        recipients: recipient,
+        team: { id: teamFact.id, name: teamFact.name },
+      };
+
       response = projectRow(txApp.findRecordById("team_borrowers", row.id));
     });
+
+    if (notification) {
+      try {
+        borrowerNotifications.notifyBorrowerRevocation({
+          recipients: notification.recipients,
+          team: notification.team,
+          templates: emailTemplates,
+          mailer: mailer,
+          baseUrl: emailTemplates.getBaseUrl(),
+          dryRun: $os.getenv("ENKA_BORROWER_MAIL_DRY_RUN") === "1",
+          log: function (message) {
+            console.log(message);
+          },
+        });
+      } catch (err) {
+        console.log("[borrower-revoke] notification email échouée: " + err);
+      }
+    }
 
     return e.json(200, response);
   },

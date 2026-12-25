@@ -22,9 +22,10 @@
  * Tout se déroule dans une transaction (`runInTransaction`) : équipe et
  * lignes relues fraîches ; une collision d'unicité `(team, user)` est
  * rattrapée par relecture et convertie en `already_borrower`, jamais exposée
- * en 400. Les écritures passent par `$app.save` (bump `updated` + SSE). Les
- * notifications email au compte invité/réactivé sont branchées hors de ce
- * handler.
+ * en 400. Les écritures passent par `$app.save` (bump `updated` + SSE). Pour
+ * chaque issue `invited` ou `reactivated` seulement, le compte concerné est
+ * notifié par email après le commit de la transaction (destinataires figés
+ * dans la transaction, échec avalé — lib `lib/borrower-notifications.js`).
  */
 
 routerAdd(
@@ -32,6 +33,11 @@ routerAdd(
   "/api/enka/borrower-invite",
   function (e) {
     var admin = require(__hooks + "/lib/borrower-admin.js");
+    var borrowerNotifications = require(
+      __hooks + "/lib/borrower-notifications.js",
+    );
+    var emailTemplates = require(__hooks + "/lib/email-templates.js");
+    var mailer = require(__hooks + "/lib/mailer.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -51,6 +57,8 @@ routerAdd(
     }
     var teamId = validation.teamId;
     var results = [];
+    var teamName = "";
+    var notificationJobs = [];
 
     $app.runInTransaction(function (txApp) {
       var team;
@@ -59,6 +67,7 @@ routerAdd(
       } catch (err) {
         throw new NotFoundError(admin.MESSAGES.teamNotFound);
       }
+      teamName = team.getString("name") || "";
       var teamFact = {
         id: team.id,
         owners: team.getStringSlice("owners") || [],
@@ -139,9 +148,67 @@ routerAdd(
             decision = { result: "already_borrower", email: email };
           }
         }
+        if (
+          decision.result === "invited" ||
+          decision.result === "reactivated"
+        ) {
+          var targetEmail =
+            (targetUser && targetUser.getString("email")) || email;
+          notificationJobs.push({
+            userId: targetId,
+            email: targetEmail,
+            reactivated: decision.result === "reactivated",
+          });
+        }
         results.push({ email: email, result: decision.result });
       }
     });
+
+    if (notificationJobs.length > 0) {
+      try {
+        var notified = [];
+        var reactivated = [];
+        for (var j = 0; j < notificationJobs.length; j++) {
+          var job = notificationJobs[j];
+          var recipient = { userId: job.userId, email: job.email };
+          if (job.reactivated) reactivated.push(recipient);
+          else notified.push(recipient);
+        }
+        var baseUrl = emailTemplates.getBaseUrl();
+        var dryRun = $os.getenv("ENKA_BORROWER_MAIL_DRY_RUN") === "1";
+        var teamSnapshot = { id: teamId, name: teamName };
+        if (notified.length > 0) {
+          borrowerNotifications.notifyBorrowerInvitation({
+            recipients: notified,
+            team: teamSnapshot,
+            reactivated: false,
+            templates: emailTemplates,
+            mailer: mailer,
+            baseUrl: baseUrl,
+            dryRun: dryRun,
+            log: function (message) {
+              console.log(message);
+            },
+          });
+        }
+        if (reactivated.length > 0) {
+          borrowerNotifications.notifyBorrowerInvitation({
+            recipients: reactivated,
+            team: teamSnapshot,
+            reactivated: true,
+            templates: emailTemplates,
+            mailer: mailer,
+            baseUrl: baseUrl,
+            dryRun: dryRun,
+            log: function (message) {
+              console.log(message);
+            },
+          });
+        }
+      } catch (err) {
+        console.log("[borrower-invite] notification email échouée: " + err);
+      }
+    }
 
     return e.json(200, admin.buildInviteResponse(results));
   },

@@ -44,7 +44,8 @@ export interface KeyedCache<V> {
   load(key: string, options?: KeyedCacheLoadOptions): Promise<void>;
   /**
    * Remplace la valeur et réarme le TTL, sans garde d'identité : l'appelant
-   * (une écriture du store) a déjà vérifié `isSameIdentity`.
+   * (une écriture du store) a déjà vérifié `isSameIdentity`. L'erreur de
+   * lecture de la clé est effacée : une valeur fraîche n'est pas en erreur.
    */
   setEntry(key: string, value: V): void;
   /**
@@ -138,6 +139,7 @@ export function createKeyedCache<V>(
 
   function setEntry(key: string, loaded: V): void {
     entries.set(key, { value: loaded, fetchedAt: Date.now() });
+    readErrors.delete(key);
   }
 
   function invalidate(key: string): void {

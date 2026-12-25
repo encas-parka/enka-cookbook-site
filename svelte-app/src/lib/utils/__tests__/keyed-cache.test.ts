@@ -319,6 +319,25 @@ describe("createKeyedCache — setEntry", () => {
     expect(cache.value(KEY_A)).toBe("serveur");
   });
 
+  it("setEntry efface l'erreur de lecture de la clé, pas celle des autres clés", async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError("réseau indisponible");
+    });
+    const cache = createKeyedCache<string>({ ttlMs: TTL_MS, fetch });
+    cache.setIdentity(USER_ID);
+
+    await cache.load(KEY_A);
+    await cache.load(KEY_B);
+    expect(cache.readError(KEY_A)).toBe(NETWORK_ERROR_MESSAGE);
+    expect(cache.readError(KEY_B)).toBe(NETWORK_ERROR_MESSAGE);
+
+    cache.setEntry(KEY_A, "écriture locale");
+
+    expect(cache.readError(KEY_A)).toBeNull();
+    expect(cache.value(KEY_A)).toBe("écriture locale");
+    expect(cache.readError(KEY_B)).toBe(NETWORK_ERROR_MESSAGE);
+  });
+
   it("invalidate retire l'entrée : la clé redevient non chargée et refetch au prochain load", async () => {
     const fetch = vi.fn(async () => "valeur");
     const cache = createKeyedCache<string>({ ttlMs: TTL_MS, fetch });

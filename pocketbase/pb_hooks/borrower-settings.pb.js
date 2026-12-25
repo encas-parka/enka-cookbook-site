@@ -16,7 +16,8 @@
  *
  * Toute action assure d'abord la ligne : absente → création avec jeton frais
  * de 48 caractères alphanumériques, `linkEnabled: true`,
- * `allowBorrowerReturn: false` (défauts de la spec). Ensuite :
+ * `allowBorrowerReturn: false` (défauts du contrat, voir
+ * docs/pocketbase_collections.md). Ensuite :
  *   - `ensure` s'arrête là (idempotent, aucune écriture si la ligne existe) ;
  *   - `update` bascule les booléens fournis, jeton et `rotatedAt` intacts ;
  *   - `rotate` remplace le jeton et pose `rotatedAt` (l'ancien jeton cesse de
@@ -212,7 +213,7 @@ routerAdd(
       }
     });
 
-    return e.json(200, settings.buildResponse(teamId, response));
+    return e.json(200, response);
   },
   $apis.requireAuth(),
   $apis.bodyLimit(32 * 1024),

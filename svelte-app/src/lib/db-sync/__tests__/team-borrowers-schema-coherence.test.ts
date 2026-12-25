@@ -87,7 +87,7 @@ describe("team_borrowers — cohérence du schéma", () => {
     );
   });
 
-  it("champs du contrat spec § 2", () => {
+  it("champs du contrat : relations, statuts et dates système", () => {
     const team = borrowers.fields.getByName("team");
     expect(team.type).toBe("relation");
     expect(team.collectionId).toBe("pbc_1568971955");
@@ -169,7 +169,7 @@ describe("team_borrower_settings — cohérence du schéma", () => {
     );
   });
 
-  it("champs du contrat spec § 2", () => {
+  it("champs du contrat : jeton, bascules et dates système", () => {
     const team = settings.fields.getByName("team");
     expect(team.type).toBe("relation");
     expect(team.collectionId).toBe("pbc_1568971955");

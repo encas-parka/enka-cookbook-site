@@ -2,7 +2,7 @@
 
 /**
  * Hook requête : création de `materiel_loan` par un Emprunteur d'équipe —
- * autorité serveur de la demande d'emprunt (spec § 3).
+ * autorité serveur de la demande d'emprunt (voir docs/pocketbase_collections.md).
  *
  * La règle API `createRule` est évaluée AVANT ce hook : la branche non-membre
  * laisse passer la seule forme `status = "asked"` ; le hook tranche ensuite,

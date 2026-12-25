@@ -511,6 +511,16 @@ par la coquille
 **sœur** du conteneur de contenu : jamais dans le header, qui est transformé et
 masqué au scroll (un descendant `fixed` y serait positionné relativement).
 
+**Modale jamais dans le chrome.** Un composant rendu par un snippet
+`actions`/`dockActions` ne porte pas de modale : `ModalContainer` rend toujours
+son `<div class="modal">` (même fermé), qui devient alors enfant direct du
+header ou de `.page-action-dock__actions` — les règles du dock
+(`> :global(:not(.btn))` : `flex`, `align-items: stretch`, `gap`) s'appliquent à
+lui et le contexte d'empilement `z-40` de la barre l'emporte sur le `z-index`
+local de la modale (sous le header `z-1000`). Le bouton déclencheur vit dans le
+snippet ; l'état d'ouverture et la modale vivent au niveau de la page ou du
+panneau.
+
 **Contrat de config.** `NavBarStore` porte trois clés lues par la barre :
 `actions` (header), `dockActions` (barre, repli `?? actions`) et `dockSearch`
 (recherche intégrée). Toutes passent par la même garde d'estampille de chemin

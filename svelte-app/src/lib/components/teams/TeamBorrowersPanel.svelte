@@ -275,6 +275,7 @@
               type="button"
               class="btn btn-ghost btn-sm"
               data-action="borrower-link-toggle"
+              data-link-enabled={settings.linkEnabled}
               onclick={toggleLink}
               disabled={actionBusy}
             >
@@ -306,6 +307,7 @@
                 ? 'badge-success'
                 : 'badge-ghost'}"
               data-role="allow-borrower-return-status"
+              data-allow-borrower-return={settings.allowBorrowerReturn}
             >
               {settings.allowBorrowerReturn ? "Autorisé" : "Désactivé"}
             </span>

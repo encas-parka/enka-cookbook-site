@@ -207,6 +207,7 @@
             type="button"
             class="btn btn-ghost btn-sm gap-2"
             data-action="borrower-link-toggle"
+            data-link-enabled={settings.linkEnabled}
             onclick={toggleLink}
             disabled={busy}
           >

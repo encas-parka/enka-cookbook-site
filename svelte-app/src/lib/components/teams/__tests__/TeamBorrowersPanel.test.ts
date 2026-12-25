@@ -322,9 +322,10 @@ describe("TeamBorrowersPanel — ouverture, liste et réglages", () => {
       target.querySelector('[data-role="borrower-link-status"]')?.textContent,
     ).toContain("Lien actif");
     expect(
-      target.querySelector('[data-role="allow-borrower-return-status"]')
-        ?.textContent,
-    ).toContain("Désactivé");
+      target.querySelector<HTMLElement>(
+        '[data-role="allow-borrower-return-status"]',
+      )?.dataset.allowBorrowerReturn,
+    ).toBe("false");
     const help = target.querySelector(
       '[data-role="allow-borrower-return-help"]',
     );
@@ -538,16 +539,17 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
     const target = mountPanel();
     await waitForLoaded(target);
 
-    target
-      .querySelector<HTMLButtonElement>('[data-action="borrower-link-toggle"]')!
-      .click();
+    const toggle = target.querySelector<HTMLButtonElement>(
+      '[data-action="borrower-link-toggle"]',
+    )!;
+    expect(toggle.dataset.linkEnabled).toBe("true");
+    toggle.click();
 
     await waitForCondition(
       () =>
-        (
-          target.querySelector('[data-role="borrower-link-status"]')
-            ?.textContent ?? ""
-        ).includes("Lien désactivé"),
+        target.querySelector<HTMLButtonElement>(
+          '[data-action="borrower-link-toggle"]',
+        )?.dataset.linkEnabled === "false",
       "lien désactivé",
       800,
       flushSync,
@@ -558,10 +560,10 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
       body: { teamId: TEAM_ID, action: "update", linkEnabled: false },
     });
     expect(
-      target
-        .querySelector('[data-action="borrower-link-toggle"]')
-        ?.textContent?.trim(),
-    ).toBe("Activer le lien");
+      target.querySelector<HTMLButtonElement>(
+        '[data-action="borrower-link-toggle"]',
+      )?.dataset.linkEnabled,
+    ).toBe("false");
   });
 
   it("bascule du retour emprunteur : update inverse et statut mis à jour", async () => {
@@ -576,10 +578,9 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
 
     await waitForCondition(
       () =>
-        (
-          target.querySelector('[data-role="allow-borrower-return-status"]')
-            ?.textContent ?? ""
-        ).includes("Autorisé"),
+        target.querySelector<HTMLElement>(
+          '[data-role="allow-borrower-return-status"]',
+        )?.dataset.allowBorrowerReturn === "true",
       "retour emprunteur autorisé",
       800,
       flushSync,
@@ -593,6 +594,11 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
         allowBorrowerReturn: true,
       },
     });
+    expect(
+      target.querySelector<HTMLElement>(
+        '[data-role="allow-borrower-return-status"]',
+      )?.dataset.allowBorrowerReturn,
+    ).toBe("true");
     expect(
       target
         .querySelector('[data-action="toggle-allow-borrower-return"]')

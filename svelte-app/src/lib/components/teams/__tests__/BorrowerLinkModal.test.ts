@@ -250,6 +250,7 @@ describe("BorrowerLinkModal — ouverture et états", () => {
     const toggle = target.querySelector<HTMLButtonElement>(
       '[data-action="borrower-link-toggle"]',
     );
+    expect(toggle?.dataset.linkEnabled).toBe("false");
 
     toggle!.click();
     await waitForCondition(
@@ -267,10 +268,10 @@ describe("BorrowerLinkModal — ouverture et états", () => {
       buildBorrowerLinkUrl(TEAM_ID, TOKEN_A, window.location.origin),
     );
     expect(
-      target
-        .querySelector('[data-action="borrower-link-toggle"]')
-        ?.textContent?.trim(),
-    ).toBe("Désactiver le lien");
+      target.querySelector<HTMLButtonElement>(
+        '[data-action="borrower-link-toggle"]',
+      )?.dataset.linkEnabled,
+    ).toBe("true");
   });
 
   it("bascule : update avec l'état inverse puis état désactivé", async () => {

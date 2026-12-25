@@ -770,3 +770,114 @@ describe("BorrowerSpacePage — état actif : catalogue, demande et liste", () =
     ).not.toBeNull();
   });
 });
+
+describe("BorrowerSpacePage — déclaration de retour emprunteur", () => {
+  it("active, réglage désactivé : action de retour masquée et texte explicatif affiché", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () =>
+        activeSpace({
+          settings: { allowBorrowerReturn: false },
+          loans: [
+            makeLoan({
+              id: "loan-accepted",
+              status: "accepted",
+              startDate: "2099-01-10 00:00:00.000Z",
+              endDate: "2099-01-12 00:00:00.000Z",
+            }),
+          ],
+        }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const row = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-accepted"]',
+    );
+    expect(
+      row?.querySelector('[data-action="borrower-loan-return"]'),
+    ).toBeNull();
+    const note = target.querySelector('[data-role="borrower-return-disabled"]');
+    expect(note?.textContent).toContain(
+      "Seul un membre de l'équipe peut enregistrer le retour",
+    );
+    expect(note?.textContent).toContain("responsable peut activer");
+  });
+
+  it("active, réglage actif : action visible pour un accepted seulement, sans note désactivée", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () =>
+        activeSpace({
+          settings: { allowBorrowerReturn: true },
+          loans: [
+            makeLoan({
+              id: "loan-accepted",
+              status: "accepted",
+              startDate: "2099-01-10 00:00:00.000Z",
+              endDate: "2099-01-12 00:00:00.000Z",
+            }),
+            makeLoan({
+              id: "loan-asked",
+              status: "asked",
+              startDate: "2099-01-10 00:00:00.000Z",
+              endDate: "2099-01-12 00:00:00.000Z",
+            }),
+          ],
+        }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const accepted = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-accepted"]',
+    );
+    expect(
+      accepted?.querySelector('[data-action="borrower-loan-return"]'),
+    ).not.toBeNull();
+    const asked = target.querySelector(
+      '[data-section="borrower-loans"] [data-loan-id="loan-asked"]',
+    );
+    expect(
+      asked?.querySelector('[data-action="borrower-loan-return"]'),
+    ).toBeNull();
+    expect(
+      target.querySelector('[data-role="borrower-return-disabled"]'),
+    ).toBeNull();
+  });
+
+  it("revoked, réglage actif : action visible pour un accepted, sans note désactivée", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () => ({
+        status: "revoked",
+        team: { id: TEAM_ID, name: TEAM_NAME },
+        settings: { allowBorrowerReturn: true },
+        loans: [
+          makeLoan({
+            id: "loan-revoked",
+            status: "accepted",
+            startDate: "2099-01-10 00:00:00.000Z",
+            endDate: "2099-01-12 00:00:00.000Z",
+          }),
+        ],
+        contactUrl: "",
+      }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-revoked"]');
+
+    const row = target.querySelector(
+      '[data-section="borrower-loans-current"] [data-loan-id="loan-revoked"]',
+    );
+    expect(
+      row?.querySelector('[data-action="borrower-loan-return"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-role="borrower-return-disabled"]'),
+    ).toBeNull();
+  });
+});

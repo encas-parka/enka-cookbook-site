@@ -28,6 +28,7 @@ export const BORROWER_JOIN_ROUTE = "/api/enka/borrower-join";
 export const BORROWER_SPACE_ROUTE = "/api/enka/borrower-space";
 export const BORROWER_LOAN_UPDATE_ROUTE = "/api/enka/borrower-loan-update";
 export const BORROWER_LOAN_CANCEL_ROUTE = "/api/enka/borrower-loan-cancel";
+export const BORROWER_LOAN_RETURN_ROUTE = "/api/enka/borrower-loan-return";
 export const BORROWER_LOAN_COLLECTION = "materiel_loan";
 
 export type BorrowerJoinResult =
@@ -139,6 +140,21 @@ export interface BorrowerLoanUpdateInput {
 /** Annulation d'un prêt par son emprunteur. */
 export interface BorrowerLoanCancelInput {
   entryId: string;
+  clientToday?: string;
+}
+
+/** Déclaration de retour d'un item du prêt (`lost`/`broken` omis valent 0). */
+export interface BorrowerLoanReturnItemInput {
+  materielId: string;
+  lostQuantity?: number;
+  brokenQuantity?: number;
+}
+
+/** Déclaration de retour d'un prêt par son emprunteur. */
+export interface BorrowerLoanReturnInput {
+  entryId: string;
+  items: BorrowerLoanReturnItemInput[];
+  returnNotes?: string;
   clientToday?: string;
 }
 
@@ -532,6 +548,46 @@ export async function cancelBorrowerLoan(
           ? input.clientToday
           : todayInputDate(),
       entryId,
+    },
+  });
+  return normalizeBorrowerSpaceLoan(response);
+}
+
+/**
+ * Déclare le retour d'un prêt de l'emprunteur (route serveur
+ * `borrower-loan-return`, hors sync) : `lostQuantity`/`brokenQuantity` par
+ * item du prêt et note de retour optionnelle. Le réglage
+ * `allowBorrowerReturn`, le stock frais, la clôture et l'idempotence
+ * (`entryId`) sont tranchés côté serveur.
+ *
+ * @throws BorrowerSpaceAuthRequiredError sans session
+ * @throws BorrowerSpaceValidationError `loanId` ou `entryId` vide
+ */
+export async function returnBorrowerLoan(
+  loanId: string,
+  input: BorrowerLoanReturnInput,
+): Promise<BorrowerSpaceLoan> {
+  requireUserId();
+  const id = requireLoanId(loanId);
+  const entryId = requireEntryId(input?.entryId ?? "");
+  const items = (Array.isArray(input?.items) ? input.items : [])
+    .map((item) => ({
+      materielId: asText(item?.materielId).trim(),
+      lostQuantity: asNumber(item?.lostQuantity),
+      brokenQuantity: asNumber(item?.brokenQuantity),
+    }))
+    .filter((item) => item.materielId !== "");
+  const response = await pb.send(BORROWER_LOAN_RETURN_ROUTE, {
+    method: "POST",
+    body: {
+      loanId: id,
+      clientToday:
+        typeof input.clientToday === "string"
+          ? input.clientToday
+          : todayInputDate(),
+      entryId,
+      return: items,
+      returnNotes: asText(input?.returnNotes).trim(),
     },
   });
   return normalizeBorrowerSpaceLoan(response);

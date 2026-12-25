@@ -133,6 +133,20 @@ export function canCancelBorrowerLoan(
 }
 
 /**
+ * Déclaration de retour autorisée pour ce prêt : réglage `allowBorrowerReturn`
+ * de l'équipe actif, prêt `accepted` non retourné (emprunteur actif ou
+ * révoqué). Miroir de `canReturnLoan` de la lib serveur.
+ */
+export function canReturnBorrowerLoan(
+  loan: BorrowerLoanPolicyInput,
+  allowBorrowerReturn: boolean,
+): boolean {
+  if (allowBorrowerReturn !== true) return false;
+  if (isClosedLoan(loan)) return false;
+  return loan.status === "accepted";
+}
+
+/**
  * Politique complète pour l'UI : édition seulement pour un emprunteur actif,
  * annulation selon le statut d'accès.
  */

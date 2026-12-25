@@ -46,6 +46,7 @@ import { presence } from "$lib/db-sync/presence";
 import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
 import {
   BORROWER_LOAN_CANCEL_ROUTE,
+  BORROWER_LOAN_RETURN_ROUTE,
   BORROWER_LOAN_UPDATE_ROUTE,
   type BorrowerSpaceLoan,
 } from "$lib/services/pb-borrowers-space";
@@ -92,11 +93,13 @@ function interceptRoutes(
   handlers: {
     update?: (body: Record<string, unknown>) => unknown;
     cancel?: (body: Record<string, unknown>) => unknown;
+    return?: (body: Record<string, unknown>) => unknown;
   } = {},
 ) {
   const calls = {
     update: [] as Array<Record<string, unknown>>,
     cancel: [] as Array<Record<string, unknown>>,
+    return: [] as Array<Record<string, unknown>>,
   };
   vi.spyOn(fake, "send").mockImplementation(async (path, options) => {
     const body = (options?.body ?? {}) as Record<string, unknown>;
@@ -110,6 +113,11 @@ function interceptRoutes(
       if (!handlers.cancel) throw new Error("cancel inattendu");
       return handlers.cancel(body) as never;
     }
+    if (path === BORROWER_LOAN_RETURN_ROUTE) {
+      calls.return.push(body);
+      if (!handlers.return) throw new Error("return inattendu");
+      return handlers.return(body) as never;
+    }
     throw new Error(`route inattendue : ${path}`);
   });
   return calls;
@@ -121,6 +129,7 @@ function mountActions(
     borrowerStatus?: "active" | "revoked";
     now?: Date;
     catalogue?: Array<{ id: string; name: string; available: number }> | null;
+    allowBorrowerReturn?: boolean;
     onChanged?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
   } = {},
 ): HTMLElement {
@@ -129,6 +138,7 @@ function mountActions(
     borrowerStatus: options.borrowerStatus ?? "active",
     now: options.now ?? NOW,
     catalogue: options.catalogue ?? null,
+    allowBorrowerReturn: options.allowBorrowerReturn ?? false,
     onChanged: options.onChanged ?? vi.fn(),
   });
 }
@@ -138,15 +148,19 @@ function button(
   action:
     | "borrower-loan-edit"
     | "borrower-loan-cancel"
+    | "borrower-loan-return"
     | "borrower-edit-submit"
-    | "borrower-edit-close",
+    | "borrower-edit-close"
+    | "borrower-return-submit"
+    | "borrower-return-close",
 ): HTMLButtonElement | null {
   return target.querySelector<HTMLButtonElement>(`[data-action="${action}"]`);
 }
 
 function clickAction(
   target: HTMLElement,
-  action: "borrower-loan-edit" | "borrower-loan-cancel",
+  action:
+    "borrower-loan-edit" | "borrower-loan-cancel" | "borrower-loan-return",
 ): void {
   const el = button(target, action);
   if (!el) throw new Error(`bouton ${action} introuvable`);
@@ -159,6 +173,15 @@ function submitEdit(target: HTMLElement): void {
     '[data-role="borrower-edit-form"]',
   );
   if (!form) throw new Error("formulaire d'édition introuvable");
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  flushSync();
+}
+
+function submitReturn(target: HTMLElement): void {
+  const form = target.querySelector<HTMLFormElement>(
+    '[data-role="borrower-return-form"]',
+  );
+  if (!form) throw new Error("formulaire de retour introuvable");
   form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   flushSync();
 }
@@ -637,5 +660,257 @@ describe("BorrowerLoanActions — garde d'écriture hors ligne", () => {
       autoCloseDelay: 3000,
     });
     expect(calls.cancel).toEqual([]);
+  });
+});
+
+describe("BorrowerLoanActions — déclaration de retour", () => {
+  function acceptedLoan(overrides: Record<string, unknown> = {}) {
+    return makeLoan({
+      status: "accepted",
+      startDate: "2026-11-10 00:00:00.000Z",
+      endDate: "2026-11-16 00:00:00.000Z",
+      materiels: [
+        {
+          materielId: "mat1",
+          materielName: "Ballon",
+          quantity: 2,
+          lostQuantity: 0,
+          brokenQuantity: 0,
+        },
+        {
+          materielId: "mat2",
+          materielName: "Tente",
+          quantity: 1,
+          lostQuantity: 0,
+          brokenQuantity: 0,
+        },
+      ],
+      ...overrides,
+    });
+  }
+
+  it("action masquée quand le réglage est désactivé, visible quand actif pour un accepted non retourné", () => {
+    const disabled = mountActions(acceptedLoan(), {
+      allowBorrowerReturn: false,
+    });
+    expect(button(disabled, "borrower-loan-return")).toBeNull();
+
+    const enabled = mountActions(acceptedLoan(), {
+      allowBorrowerReturn: true,
+    });
+    expect(button(enabled, "borrower-loan-return")).not.toBeNull();
+
+    const asked = mountActions(makeLoan({ status: "asked" }), {
+      allowBorrowerReturn: true,
+    });
+    expect(button(asked, "borrower-loan-return")).toBeNull();
+
+    const completed = mountActions(makeLoan({ status: "completed" }), {
+      allowBorrowerReturn: true,
+    });
+    expect(button(completed, "borrower-loan-return")).toBeNull();
+
+    const returned = mountActions(
+      acceptedLoan({ returnedAt: "2026-11-11T09:00:00.000Z" }),
+      { allowBorrowerReturn: true },
+    );
+    expect(button(returned, "borrower-loan-return")).toBeNull();
+  });
+
+  it("révoqué : action de retour visible pour un accepted quand le réglage est actif", () => {
+    const target = mountActions(acceptedLoan(), {
+      borrowerStatus: "revoked",
+      allowBorrowerReturn: true,
+    });
+    expect(button(target, "borrower-loan-edit")).toBeNull();
+    expect(button(target, "borrower-loan-return")).not.toBeNull();
+  });
+
+  it("formulaire : quantités bornées par item (somme ≤ quantité prêtée), note ≤ 500 et payload déclaré", async () => {
+    const fake = currentFakePb();
+    const loan = acceptedLoan();
+    const calls = interceptRoutes(fake, {
+      return: () => ({ ...loan, status: "completed" }),
+    });
+    const onChanged = vi.fn();
+    const target = mountActions(loan, {
+      allowBorrowerReturn: true,
+      onChanged,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    const lost = input(
+      target,
+      '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+    ) as HTMLInputElement;
+    const broken = input(
+      target,
+      '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-broken"]',
+    ) as HTMLInputElement;
+
+    // Borne par la quantité prêtée (2) : 5 est ramené à 2, puis 1 à réparer
+    // est ramené à 0 tant que la perte occupe toute la quantité.
+    setInputValue(lost, "5");
+    expect(lost.value).toBe("2");
+    setInputValue(broken, "1");
+    expect(broken.value).toBe("0");
+
+    setInputValue(lost, "1");
+    setInputValue(broken, "1");
+    expect(lost.value).toBe("1");
+    expect(broken.value).toBe("1");
+
+    const notes = input(
+      target,
+      '[data-role="borrower-return-notes"]',
+    ) as HTMLTextAreaElement;
+    setInputValue(notes, "  Une perte et une casse  ");
+    submitReturn(target);
+
+    await waitForCondition(
+      () => onChanged.mock.calls.length > 0,
+      "onChanged appelé après retour",
+      1000,
+      flushSync,
+    );
+    expect(calls.return).toHaveLength(1);
+    expect(calls.return[0]).toMatchObject({
+      loanId: loan.id,
+      return: [
+        { materielId: "mat1", lostQuantity: 1, brokenQuantity: 1 },
+        { materielId: "mat2", lostQuantity: 0, brokenQuantity: 0 },
+      ],
+      returnNotes: "Une perte et une casse",
+    });
+    expect(calls.return[0]?.entryId).toEqual(expect.any(String));
+    expect(calls.return[0]?.clientToday).toEqual(expect.any(String));
+    expect(toastStub.success).toHaveBeenCalledWith("Retour déclaré");
+  });
+
+  it("note de retour > 500 : refusée avant tout appel réseau", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(acceptedLoan(), {
+      allowBorrowerReturn: true,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-notes"]',
+      ) as HTMLTextAreaElement,
+      "a".repeat(501),
+    );
+    submitReturn(target);
+
+    expect(calls.return).toEqual([]);
+    expect(
+      target.querySelector('[data-role="borrower-return-error"]')?.textContent,
+    ).toContain("500");
+  });
+
+  it("entryId stable au rejeu, renouvelé si le payload change, erreurs serveur affichées", async () => {
+    const fake = currentFakePb();
+    const loan = acceptedLoan();
+    let attempts = 0;
+    const calls = interceptRoutes(fake, {
+      return: (body) => {
+        attempts++;
+        if (attempts <= 2) {
+          throw Object.assign(new Error("Bad Request"), {
+            status: 400,
+            response: {
+              code: 400,
+              message:
+                attempts === 1
+                  ? "Déclaration supérieure au stock pour Ballon."
+                  : "Refus 2",
+              data: {},
+            },
+          });
+        }
+        return { ...loan, status: "completed", returnNotes: body.returnNotes };
+      },
+    });
+    const onChanged = vi.fn();
+    const target = mountActions(loan, {
+      allowBorrowerReturn: true,
+      onChanged,
+    });
+
+    clickAction(target, "borrower-loan-return");
+    const lost = input(
+      target,
+      '[data-role="borrower-return-item"][data-materiel-id="mat1"] [data-role="borrower-return-lost"]',
+    ) as HTMLInputElement;
+    setInputValue(lost, "1");
+    submitReturn(target);
+
+    await waitForCondition(
+      () =>
+        target.querySelector('[data-role="borrower-return-error"]') !== null,
+      "erreur serveur affichée",
+      1000,
+      flushSync,
+    );
+    expect(
+      target.querySelector('[data-role="borrower-return-error"]')?.textContent,
+    ).toContain("Déclaration supérieure au stock pour Ballon.");
+    expect(onChanged).not.toHaveBeenCalled();
+
+    // Même payload : même entryId (rejeu idempotent).
+    submitReturn(target);
+    await waitForCondition(
+      () =>
+        (
+          target.querySelector('[data-role="borrower-return-error"]')
+            ?.textContent ?? ""
+        ).includes("Refus 2"),
+      "second refus affiché",
+      1000,
+      flushSync,
+    );
+    expect(calls.return).toHaveLength(2);
+    expect(calls.return[0]?.entryId).toEqual(expect.any(String));
+    expect(calls.return[1]?.entryId).toBe(calls.return[0]?.entryId);
+
+    // Payload différent (note ajoutée) : nouvel entryId.
+    setInputValue(
+      input(
+        target,
+        '[data-role="borrower-return-notes"]',
+      ) as HTMLTextAreaElement,
+      "Note ajoutée",
+    );
+    submitReturn(target);
+    await waitForCondition(
+      () => onChanged.mock.calls.length > 0,
+      "succès après changement de payload",
+      1000,
+      flushSync,
+    );
+    expect(calls.return).toHaveLength(3);
+    expect(calls.return[2]?.entryId).not.toBe(calls.return[0]?.entryId);
+    expect(calls.return[2]?.returnNotes).toBe("Note ajoutée");
+  });
+
+  it("retour refusé hors ligne avant tout appel réseau", () => {
+    const fake = currentFakePb();
+    const calls = interceptRoutes(fake);
+    const target = mountActions(acceptedLoan(), {
+      allowBorrowerReturn: true,
+      onChanged: vi.fn(),
+    });
+
+    clickAction(target, "borrower-loan-return");
+    presence.recordNetwork(false);
+    flushSync();
+    submitReturn(target);
+
+    expect(toastStub.warning).toHaveBeenCalledWith(OFFLINE_WRITE_MESSAGE, {
+      autoCloseDelay: 3000,
+    });
+    expect(calls.return).toEqual([]);
   });
 });

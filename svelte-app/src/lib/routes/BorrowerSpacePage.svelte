@@ -501,6 +501,8 @@
                       {loan}
                       borrowerStatus="active"
                       {catalogue}
+                      allowBorrowerReturn={space.settings
+                        ?.allowBorrowerReturn === true}
                       onChanged={handleRequestCreated}
                     />
                   </li>
@@ -508,6 +510,18 @@
               </ul>
             {/if}
           </section>
+
+          {#if space.settings?.allowBorrowerReturn === false}
+            <p
+              class="alert alert-info alert-soft text-sm"
+              role="note"
+              data-role="borrower-return-disabled"
+            >
+              Seul un membre de l'équipe peut enregistrer le retour de vos
+              emprunts. Le responsable peut activer la déclaration de retour
+              dans les réglages de l'équipe.
+            </p>
+          {/if}
         </div>
       {:else if space?.status === "revoked"}
         <div class="space-y-4" data-role="borrower-space-revoked">
@@ -550,6 +564,8 @@
                     <BorrowerLoanActions
                       {loan}
                       borrowerStatus="revoked"
+                      allowBorrowerReturn={space.settings
+                        ?.allowBorrowerReturn === true}
                       onChanged={handleRequestCreated}
                     />
                   </li>

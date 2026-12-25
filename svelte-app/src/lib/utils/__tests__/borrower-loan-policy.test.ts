@@ -7,6 +7,7 @@
 import { describe, it, expect } from "vitest";
 import {
   canCancelBorrowerLoan,
+  canReturnBorrowerLoan,
   getBorrowerLoanEditPolicy,
   getBorrowerLoanPolicy,
 } from "../borrower-loan-policy";
@@ -29,6 +30,11 @@ interface ServerEdit {
     loan: Record<string, unknown>,
     today: string,
     borrowerStatus: string,
+  ) => boolean;
+  canReturnLoan: (
+    loan: Record<string, unknown>,
+    borrowerStatus: string,
+    allowBorrowerReturn: unknown,
   ) => boolean;
 }
 
@@ -146,5 +152,27 @@ describe("borrower-loan-policy — politique UI par statut d'accès", () => {
         NOW,
       ).canCancel,
     ).toBe(false);
+  });
+});
+
+describe("borrower-loan-policy — déclaration de retour", () => {
+  it.each(LOANS)("retour : $name (parité avec la lib serveur)", ({ value }) => {
+    for (const allow of [true, false]) {
+      expect(canReturnBorrowerLoan(value, allow)).toBe(
+        server.canReturnLoan(value, "active", allow),
+      );
+      expect(canReturnBorrowerLoan(value, allow)).toBe(
+        server.canReturnLoan(value, "revoked", allow),
+      );
+    }
+  });
+
+  it("réglage désactivé : jamais de retour", () => {
+    expect(canReturnBorrowerLoan(loan({ status: "accepted" }), false)).toBe(
+      false,
+    );
+    expect(canReturnBorrowerLoan(loan({ status: "accepted" }), true)).toBe(
+      true,
+    );
   });
 });

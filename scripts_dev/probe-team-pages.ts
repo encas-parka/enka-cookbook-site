@@ -1798,7 +1798,7 @@ async function main(): Promise<void> {
         !validRecord.eventLocation &&
         Array.isArray(validMessages) &&
         validMessages.length === 0,
-      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, requestType: validRecord?.requestType, eventDate: validRecord?.eventDate, eventCovers: validRecord?.eventCovers, eventLocation: validRecord?.eventLocation, replies: validRecord?.messages })}`,
+      `count ${initialContacts.length}->${afterValidContacts.length}, record=${JSON.stringify({ id: validRecord?.id, status: validRecord?.status, senderName: validRecord?.senderName, message: validRecord?.message, requestType: validRecord?.requestType, eventDate: validRecord?.eventDate, eventCovers: validRecord?.eventCovers, eventLocation: validRecord?.eventLocation, messages: validRecord?.messages })}`,
     );
     const logAfterValid = readFileSync(SERVER_LOG, "utf-8");
     const dryRunLine = logAfterValid
@@ -2210,7 +2210,7 @@ async function main(): Promise<void> {
         afterRead.json?.status === "read" &&
         afterRead.json?.senderName === "Visiteur Test" &&
         (parseMessages(afterRead.json?.messages) ?? []).length === 0,
-      `patch=${readPatch.status}, status=${readPatch.json?.status}, conserve=${JSON.stringify({ status: afterRead.json?.status, senderName: afterRead.json?.senderName, replies: afterRead.json?.messages })}`,
+      `patch=${readPatch.status}, status=${readPatch.json?.status}, conserve=${JSON.stringify({ status: afterRead.json?.status, senderName: afterRead.json?.senderName, messages: afterRead.json?.messages })}`,
     );
 
     const answeredPatch = await patchContact(
@@ -2263,7 +2263,7 @@ async function main(): Promise<void> {
         afterRefusedMutations.json?.senderName === "Visiteur Test" &&
         (parseMessages(afterRefusedMutations.json?.messages) ?? []).length ===
           0,
-      `new=${backToNewPatch.status}, senderName=${senderChangePatch.status}, replies=${messagesChangePatch.status}, conserve=${JSON.stringify({ status: afterRefusedMutations.json?.status, senderName: afterRefusedMutations.json?.senderName, replies: afterRefusedMutations.json?.messages })}`,
+      `new=${backToNewPatch.status}, senderName=${senderChangePatch.status}, messages=${messagesChangePatch.status}, conserve=${JSON.stringify({ status: afterRefusedMutations.json?.status, senderName: afterRefusedMutations.json?.senderName, messages: afterRefusedMutations.json?.messages })}`,
     );
 
     const archivePatch = await patchContact(
@@ -2524,7 +2524,7 @@ async function main(): Promise<void> {
         replyOther.status === 403 &&
         afterRefusedReply.json?.status === "read" &&
         (parseMessages(afterRefusedReply.json?.messages) ?? []).length === 0,
-      `markRead=${markReadReply.status}, anon=${replyAnon.status}, non-membre=${replyOther.status}, status=${afterRefusedReply.json?.status}, replies=${JSON.stringify(afterRefusedReply.json?.messages)}`,
+      `markRead=${markReadReply.status}, anon=${replyAnon.status}, non-membre=${replyOther.status}, status=${afterRefusedReply.json?.status}, messages=${JSON.stringify(afterRefusedReply.json?.messages)}`,
     );
 
     const replyDry = await request("/api/enka/contact-reply", {
@@ -2562,7 +2562,7 @@ async function main(): Promise<void> {
         !!dryReplyLog &&
         dryReplyLog.includes(`destinataire=${replyDryEmail}`) &&
         dryReplyLog.includes("Re : votre demande à Cantine du Port Élégance"),
-      `status=${replyDry.status}, ok=${replyDry.json?.ok}, record=${afterReplyDry.json?.status}, replies=${JSON.stringify(dryMessages)}, log=${JSON.stringify(dryReplyLog ?? "")}`,
+      `status=${replyDry.status}, ok=${replyDry.json?.ok}, record=${afterReplyDry.json?.status}, messages=${JSON.stringify(dryMessages)}, log=${JSON.stringify(dryReplyLog ?? "")}`,
     );
 
     const replyEmpty = await request("/api/enka/contact-reply", {
@@ -2595,7 +2595,7 @@ async function main(): Promise<void> {
         replyUnknown.status === 404 &&
         afterValidationReply.json?.status === "answered" &&
         (parseMessages(afterValidationReply.json?.messages) ?? []).length === 1,
-      `empty=${replyEmpty.status}, long=${replyTooLong.status}, sansId=${replyNoId.status}, inconnue=${replyUnknown.status}, replies=${(parseMessages(afterValidationReply.json?.messages) ?? []).length}`,
+      `empty=${replyEmpty.status}, long=${replyTooLong.status}, sansId=${replyNoId.status}, inconnue=${replyUnknown.status}, messages=${(parseMessages(afterValidationReply.json?.messages) ?? []).length}`,
     );
 
     // Page absente pour l'equipe : erreur explicite, aucune ecriture.
@@ -3866,7 +3866,7 @@ async function main(): Promise<void> {
       failedReply.status >= 500 &&
         afterFailedReply.json?.status === "new" &&
         (parseMessages(afterFailedReply.json?.messages) ?? []).length === 0,
-      `http=${failedReply.status}, body=${failedReply.text.slice(0, 120)}, record=${afterFailedReply.json?.status}, replies=${JSON.stringify(afterFailedReply.json?.messages)}`,
+      `http=${failedReply.status}, body=${failedReply.text.slice(0, 120)}, record=${afterFailedReply.json?.status}, messages=${JSON.stringify(afterFailedReply.json?.messages)}`,
     );
 
     // 14b. SMTP reel via smtp-sink : envoi reussi -> reply + answered et
@@ -3938,7 +3938,7 @@ async function main(): Promise<void> {
           realMessages[0]?.emailOk === true &&
           !!replyMessage &&
           replyToHeader === "equipe-a@example.test",
-        `http=${realReply.status}, record=${afterRealReply.json?.status}, replies=${JSON.stringify(realMessages)}, messages=${sinkMessages.length}, to=${replyMessage?.headers?.to}, replyTo=${JSON.stringify(replyToHeader)}`,
+        `http=${realReply.status}, record=${afterRealReply.json?.status}, messages=${JSON.stringify(realMessages)}, messages=${sinkMessages.length}, to=${replyMessage?.headers?.to}, replyTo=${JSON.stringify(replyToHeader)}`,
       );
     } finally {
       try {

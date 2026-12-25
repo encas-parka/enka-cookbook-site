@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { Users, Mail, Settings, Globe } from "@lucide/svelte";
+  import { Users, Mail, Settings, Globe, UserPlus } from "@lucide/svelte";
   import { navigate } from "$lib/router";
   import type { EnrichedNativeTeam as EnrichedTeam } from "$lib/types/aw_native_team.d";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -16,8 +16,9 @@
   import ModalContent from "$lib/components/ui/modal/ModalContent.svelte";
   import ModalFooter from "$lib/components/ui/modal/ModalFooter.svelte";
   import InviteMembersForm from "./InviteMembersForm.svelte";
+  import TeamBorrowersPanel from "./TeamBorrowersPanel.svelte";
 
-  type TeamModalTab = "members" | "invitations" | "settings";
+  type TeamModalTab = "members" | "invitations" | "borrowers" | "settings";
 
   interface Props {
     teamId: string | null;
@@ -28,7 +29,9 @@
   let { teamId, onClose, initialTab = "members" }: Props = $props();
 
   function normalizeTab(tab: string): TeamModalTab {
-    return tab === "invitations" || tab === "settings" ? tab : "members";
+    return tab === "invitations" || tab === "borrowers" || tab === "settings"
+      ? tab
+      : "members";
   }
 
   // État du modal
@@ -55,10 +58,12 @@
   });
 
   const isOwner = $derived(userRole === "owner");
-  // Un non-owner ne peut pas atteindre l'onglet owner-only (masqué) ni
-  // l'éditer, même quand `initialTab` le vise.
+  // Un non-owner ne peut pas atteindre les onglets owner-only (masqués) ni
+  // les éditer, même quand `initialTab` les vise.
   const activeTab = $derived(
-    !isOwner && currentTab === "invitations" ? "members" : currentTab,
+    !isOwner && (currentTab === "invitations" || currentTab === "borrowers")
+      ? "members"
+      : currentTab,
   );
 
   // État du formulaire de paramètres
@@ -249,6 +254,16 @@
             <Mail class="mr-1 h-5 w-5 shrink-0" />
             Invitations
           </button>
+
+          <button
+            role="tab"
+            aria-selected={activeTab === "borrowers"}
+            class="tab {activeTab === 'borrowers' ? 'tab-active' : ''}"
+            onclick={() => (currentTab = "borrowers")}
+          >
+            <UserPlus class="mr-1 h-5 w-5 shrink-0" />
+            Emprunteurs
+          </button>
         {/if}
 
         <button
@@ -283,6 +298,8 @@
               loading={inviteLoading}
             />
           </div>
+        {:else if activeTab === "borrowers" && isOwner}
+          <TeamBorrowersPanel {team} />
         {:else if activeTab === "settings"}
           <!-- Paramètres (nom + description internes) -->
           <TeamFormFields

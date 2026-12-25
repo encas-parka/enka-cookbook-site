@@ -45,9 +45,29 @@ const globalStateMock = vi.hoisted(() => ({
 
 const navigateMock = vi.hoisted(() => vi.fn());
 
+const teamBorrowersStoreMock = vi.hoisted(() => ({
+  setIdentity: vi.fn(),
+  ensure: vi.fn(),
+  loadBorrowers: vi.fn(),
+  settings: vi.fn(() => null),
+  borrowers: vi.fn(() => []),
+  areBorrowersLoaded: vi.fn(() => false),
+  isLoadingBorrowers: vi.fn(() => false),
+  borrowersReadError: vi.fn(() => null),
+  writeError: null,
+  update: vi.fn(),
+  rotate: vi.fn(),
+  invite: vi.fn(),
+  revoke: vi.fn(),
+}));
+
 vi.mock("$lib/router", () => ({
   navigate: navigateMock,
   p: (path: string) => path,
+}));
+
+vi.mock("$lib/stores/TeamBorrowersStore.svelte", () => ({
+  teamBorrowersStore: teamBorrowersStoreMock,
 }));
 
 vi.mock("$lib/stores/TeamsStore.svelte", () => ({
@@ -147,6 +167,18 @@ beforeEach(() => {
   teamsStoreMock.updateTeam.mockResolvedValue(undefined);
   teamsStoreMock.leaveTeam.mockResolvedValue(undefined);
   teamsStoreMock.removeMember.mockResolvedValue(undefined);
+  teamBorrowersStoreMock.setIdentity.mockReset();
+  teamBorrowersStoreMock.ensure.mockReset().mockResolvedValue(undefined);
+  teamBorrowersStoreMock.loadBorrowers.mockReset().mockResolvedValue(undefined);
+  teamBorrowersStoreMock.settings.mockReset().mockReturnValue(null);
+  teamBorrowersStoreMock.borrowers.mockReset().mockReturnValue([]);
+  teamBorrowersStoreMock.areBorrowersLoaded.mockReset().mockReturnValue(false);
+  teamBorrowersStoreMock.isLoadingBorrowers.mockReset().mockReturnValue(false);
+  teamBorrowersStoreMock.borrowersReadError.mockReset().mockReturnValue(null);
+  teamBorrowersStoreMock.update.mockReset();
+  teamBorrowersStoreMock.rotate.mockReset();
+  teamBorrowersStoreMock.invite.mockReset();
+  teamBorrowersStoreMock.revoke.mockReset();
 });
 afterEach(() => cleanupSvelte());
 
@@ -488,6 +520,47 @@ describe("TeamDetailModal — fermeture", () => {
     expect(
       queryByText(target, "button", "Fermer sans enregistrer"),
     ).not.toBeNull();
+  });
+});
+
+describe("TeamDetailModal — onglet Emprunteurs (owner seul)", () => {
+  it("owner : onglet Emprunteurs visible et ouvre le panneau avec ensure + liste", async () => {
+    const { target } = mountModal(OWNER_TEAM);
+
+    expect(tabLabels(target).join(" ")).toContain("Emprunteurs");
+
+    getByText(target, "button", "Emprunteurs").click();
+    flushSync();
+
+    expect(
+      target.querySelector('[data-section="team-borrowers"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-action="borrower-invite-submit"]'),
+    ).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(teamBorrowersStoreMock.ensure).toHaveBeenCalledWith(TEST_TEAM_ID);
+      expect(teamBorrowersStoreMock.loadBorrowers).toHaveBeenCalledWith(
+        TEST_TEAM_ID,
+      );
+    });
+  });
+
+  it("non-owner : pas d'onglet Emprunteurs", () => {
+    const { target } = mountModal(MEMBER_TEAM);
+
+    expect(tabLabels(target).join(" ")).not.toContain("Emprunteurs");
+  });
+
+  it("non-owner ouvert sur initialTab borrowers : ramené à Membres, panneau absent", () => {
+    const { target } = mountModal(MEMBER_TEAM, "borrowers");
+
+    expect(target.querySelector('[data-section="team-borrowers"]')).toBeNull();
+    expect(
+      target.querySelector('[data-action="borrower-invite-submit"]'),
+    ).toBeNull();
+    const active = target.querySelector<HTMLElement>('[role="tab"].tab-active');
+    expect(active?.textContent).toContain("Membres");
   });
 });
 

@@ -35,7 +35,6 @@
     BorrowerSpaceNotFoundError,
     type BorrowerSpace,
     type BorrowerSpaceCatalogueItem,
-    type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import BorrowerLoanRequestForm from "$lib/components/borrowerSpace/BorrowerLoanRequestForm.svelte";
   import BorrowerLoanActions from "$lib/components/borrowerSpace/BorrowerLoanActions.svelte";
@@ -49,8 +48,10 @@
   } from "$lib/utils/sync-error-messages";
   import { reportReadError } from "$lib/utils/report-read-error";
   import { toInputDate } from "$lib/utils/date-helpers";
-  import { getLoanPhase } from "$lib/utils/loan-lifecycle";
-  import { getLoanPhaseLabel } from "$lib/utils/materiel.utils";
+  import {
+    loanItemsLabel,
+    loanPhaseLabel,
+  } from "$lib/utils/borrower-presentation";
 
   type Step =
     | "loading"
@@ -313,28 +314,6 @@
     step = "auth-required";
     authModalOpen = true;
   });
-
-  function loanPhaseLabel(loan: BorrowerSpaceLoan): string {
-    return getLoanPhaseLabel(
-      getLoanPhase(
-        {
-          id: loan.id,
-          status: loan.status,
-          startDate: loan.startDate,
-          endDate: loan.endDate,
-          expectedReturnDate: loan.expectedReturnDate,
-          returnedAt: loan.returnedAt,
-        },
-        new Date(),
-      ),
-    );
-  }
-
-  function loanItemsLabel(loan: BorrowerSpaceLoan): string {
-    return loan.materiels
-      .map((item) => `${item.materielName} ×${item.quantity}`)
-      .join(", ");
-  }
 </script>
 
 <div

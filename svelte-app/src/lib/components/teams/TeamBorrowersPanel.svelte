@@ -38,6 +38,12 @@
     type BorrowerLine,
   } from "$lib/services/pb-borrowers-owner";
   import { BORROWER_RETURN_SETTING_NAME } from "$lib/utils/borrower-accept-reminder";
+  import {
+    formatDay,
+    lineName,
+    outcomeLabel,
+    sourceLabel,
+  } from "$lib/utils/borrower-presentation";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -188,42 +194,12 @@
     }
   }
 
-  function lineName(line: BorrowerLine): string {
-    return line.userName || line.user;
-  }
-
-  function formatDay(value: string): string {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-    return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
-  }
-
-  function sourceLabel(line: BorrowerLine): string {
-    return line.source === "invitation"
-      ? "Invitation d'un responsable"
-      : "Lien emprunteur";
-  }
-
   function lineDates(line: BorrowerLine): string {
     const parts = [`Depuis le ${formatDay(line.created)}`];
     if (line.status === "revoked" && line.revokedAt) {
       parts.push(`révoqué le ${formatDay(line.revokedAt)}`);
     }
     return parts.join(" — ");
-  }
-
-  function outcomeLabel(outcome: BorrowerInviteOutcome): string {
-    switch (outcome) {
-      case "not_found":
-        return "Compte introuvable";
-      case "already_member":
-        return "Déjà membre";
-      case "already_borrower":
-        return "Déjà emprunteur";
-      case "reactivated":
-        return "Réactivé";
-      case "invited":
-        return "Invité";
-    }
   }
 
   function outcomeBadgeClass(outcome: BorrowerInviteOutcome): string {

@@ -35,6 +35,13 @@
   } from "$lib/utils/loan-list.utils";
   import { getLoanEditPolicy, getLoanPhase } from "$lib/utils/loan-lifecycle";
   import { getLoanPhaseLabel } from "$lib/utils/materiel.utils";
+  import {
+    buildBorrowerAcceptReminder,
+    isBorrowerDepositedLoan,
+  } from "$lib/utils/borrower-accept-reminder";
+
+  const ACCEPT_CONFIRM_MESSAGE =
+    "Cette demande en attente va être confirmée : la réservation devient ferme sur la période indiquée.";
 
   let activeTeamId = $state<string | null>(null);
   let isRedirecting = $state(false);
@@ -177,6 +184,18 @@
 
   const pendingAcceptLoan = $derived(
     pendingAcceptId ? materielStore.getLoanById(pendingAcceptId) : undefined,
+  );
+  // Rappel du réglage `allowBorrowerReturn` pour un prêt déposé par un
+  // emprunteur (compte hors membres de l'équipe) ; aucun rappel pour un membre.
+  const pendingAcceptIsBorrower = $derived(
+    pendingAcceptLoan
+      ? isBorrowerDepositedLoan(pendingAcceptLoan, activeTeam?.members)
+      : false,
+  );
+  const pendingAcceptMessage = $derived(
+    pendingAcceptIsBorrower
+      ? `${ACCEPT_CONFIRM_MESSAGE}\n\n${buildBorrowerAcceptReminder()}`
+      : ACCEPT_CONFIRM_MESSAGE,
   );
   const pendingCancelLoan = $derived(
     pendingCancelId ? materielStore.getLoanById(pendingCancelId) : undefined,
@@ -419,7 +438,8 @@
   <ConfirmModal
     isOpen={!!pendingAcceptLoan}
     title="Confirmer la réservation"
-    message="Cette demande en attente va être confirmée : la réservation devient ferme sur la période indiquée."
+    message={pendingAcceptMessage}
+    denseMessage={pendingAcceptIsBorrower}
     variant="info"
     confirmLabel="Confirmer"
     onConfirm={confirmAcceptLoan}

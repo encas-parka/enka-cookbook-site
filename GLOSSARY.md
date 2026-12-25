@@ -164,6 +164,34 @@ _Avoid_: rupture, stock mort
 L'écran de déclaration de l'état du matériel rendu, item par item et en quantités — rendu, à réparer, manquant — complétée de notes de retour. L'export Markdown est l'export de cette fiche ; il reflète la saisie en cours (déclarations non encore enregistrées) autant que l'état persisté.
 _Avoid_: bon de retour, inventaire de retour, export (pour l'écran)
 
+### Emprunteurs d'équipe
+
+**Emprunteur d'équipe**:
+Compte `users` **hors équipe** rattaché à une équipe par une ligne `team_borrowers` (active ou révoquée), autorisé à déposer des Demandes d'emprunt sur le matériel de l'équipe sans accéder aux événements, documents ni recettes. Un membre de l'équipe peut emprunter de fait, **sans ligne** `team_borrowers` : le rôle et l'appartenance ne se chevauchent jamais à ligne (invariant membre ≠ emprunteur).
+_Avoid_: emprunteur (seul)
+
+**Responsable d'emprunt**:
+Porteur d'un Emprunt (`responsibleId` / `responsibleName`) ; pour une Demande d'emprunt, c'est l'emprunteur.
+
+**Lien emprunteur**:
+URL à jeton secret par équipe (`/emprunter/:teamId?token=…`), révocable (désactivable) et régénérable ; elle ouvre l'adhésion comme Emprunteur d'équipe et l'Espace emprunteur.
+_Avoid_: lien de partage, lien public, lien d'invitation (réservés à `/join/:linkId` et aux pages publiques)
+
+**Espace emprunteur**:
+Page `/emprunter/:teamId`, hors tableau de bord : état de l'adhésion, catalogue avec disponibilité sur période, Demandes d'emprunt et Emprunts de l'emprunteur pour cette équipe.
+
+**Demande d'emprunt**:
+Fiche `materiel_loan` créée par un Emprunteur d'équipe, toujours au statut `asked` (phase « En attente »), sans événement. Distincte de l'**Emprunt** (réservation d'un membre).
+_Avoid_: réservation (dans l'Espace emprunteur)
+
+**Révocation d'accès emprunteur**:
+Passage d'un Emprunteur d'équipe au statut `revoked` : accès retiré, demandes en attente auto-annulées, historique conservé (la ligne n'est pas supprimée).
+_Avoid_: révocation (seul, réservé au lien recette ↔ événement), suppression
+
+**Invitation d'emprunteur**:
+Ajout ou réactivation d'un compte existant comme Emprunteur d'équipe par un responsable.
+_Avoid_: invitation (seul, réservé aux événements)
+
 ## Avis et notes
 
 **Avis**:

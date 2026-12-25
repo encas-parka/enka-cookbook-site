@@ -6,7 +6,7 @@
 > 11-12-2026 ; règles de traversée
 > multi-racine corrigées le 10-12-2026 (migration `1796897051`) ; besoins
 > génériques matériel et matériel de recette le 20-12-2026 ; pages
-> publiques d'équipes le 24-12-2026.
+> publiques d'équipes le 24-12-2026 ; emprunteurs d'équipe le 25-12-2026.
 > Méthode : extraction directe de `_collections` dans `pocketbase/pb_data/data.db`,
 > croisée avec l'usage runtime (stores, services, hooks JSVM, routes).
 > Ce document signale les **champs et collections inutilisés** et les points
@@ -28,8 +28,8 @@ les avis, les notes et l'historique des recettes dans
 ## Vue d'ensemble
 
 18 collections applicatives (+ `users` built-in), plus `ingredient_prices`,
-`ingredient_nutrition`, `materiel_catalog`, `mailings`, `team_pages` et
-`team_contact_requests` (hors sync). Modèle d'accès dominant : règles OR
+`ingredient_nutrition`, `materiel_catalog`, `mailings`, `team_pages`,
+`team_contact_requests`, `team_borrowers` et `team_borrower_settings` (hors sync). Modèle d'accès dominant : règles OR
 participant (`?~` sur traversée de relation multi, `~` sur champ multi
 direct, `=` sur relation mono). Le `~` direct sur un champ multi est un LIKE
 sur le JSON des ids (non indexable) ; sur une traversée à racine multiple il
@@ -46,7 +46,7 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `event_materiel`   | EventMaterielStore             | via `eventId.*`                                                                                                                                                                  |
 | `event_todos`      | EventTodosStore                | via `eventId.*` (membre/invité/créateur)                                                                                                                                         |
 | `materiel`         | MaterielStore                  | owner ou équipe                                                                                                                                                                  |
-| `materiel_loan`    | MaterielStore                  | emprunteur / équipe propriétaire ; create = responsable ou équipe                                                                                                                |
+| `materiel_loan`    | MaterielStore                  | équipe propriétaire (`ownerId.members ~`) ; create = équipe propriétaire ou `status = "asked"` (hook serveur autorité pour un non-membre)                                |
 | `recipes`          | RecipesStore                   | **lecture publique** (list/view vides) ; update = créateur, `permissionWrite ~` ou participant d'un `eventIds` lié — non-auteur : `createdBy`/`permissionWrite`/`eventIds` figés |
 | `recipe_reviews`   | service `pb-reviews`           | lecture publique hors brouillon ; create = auteur revendiqué ; update = auteur ; delete = auteur ou créateur de la recette                                                       |
 | `recipe_stats`     | service `pb-reviews`           | **lecture publique** ; écriture serveur uniquement (`null`)                                                                                                                      |
@@ -63,6 +63,8 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `mailings`         | console superuser (hors sync)  | 5 règles `null` — lecture/écriture superuser uniquement ; envoi par hook sur transition de statut                                                                                |
 | `team_pages`       | service `pb-team-pages` (hors sync) | lecture/écriture owners seuls (`team.owners ~`) ; `delete: null` ; aucune règle anonyme — lecture publique par routes HTML serveur                                          |
 | `team_contact_requests` | service `pb-contact-requests` (hors sync) | lecture/statut membres (`team.members ~`) ; `create: null` (route POST publique) ; `replies` et champs visiteur figés ; `delete` owners                             |
+| `team_borrowers`   | services `pb-borrowers-owner` / `pb-borrowers-space` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (routes et hooks serveur) ; unique `(team, user)`                                                      |
+| `team_borrower_settings` | service `pb-borrowers-owner` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (route serveur) ; unique `team`, unique `token`                                                 |
 
 ## Modèle de règles API
 
@@ -91,7 +93,10 @@ famille.
   gouverne le grant de recette par audience, pas l'édition d'un événement.
 - **Garde d'identité au create** : le client revendique sa propre identité
   (`@request.body.createdBy = @request.auth.id`, ou `userId` /
-  `responsibleId` selon la collection).
+  `responsibleId` selon la collection). Pour `materiel_loan`, la règle de
+  création ne porte plus `responsibleId = auth` : la branche non-membre est
+  bornée à `status = "asked"` et le hook requête est l'autorité (ADR 0029,
+  § Collection `materiel_loan` — traçabilité des acteurs).
 - **Aucun champ d'emails dénormalisé** : la visibilité invité est une relation
   (`events.guestUsers`), l'état RSVP un json (`events.contributors`, non
   traversable par le moteur de règles). Il n'y a pas de `guestEmails` ni de
@@ -142,10 +147,20 @@ recipe.draft != true` (les brouillons restent réservés aux connectés) ;
 ~ auth` ; `create` = `@request.body.teamId.members ~ auth ||
 @request.body.ownerUser = auth`, plus la garde `@request.body.createdBy =
 auth` ; `delete` = `createdBy = auth || teamId.members ~ auth`.
-- **`materiel_loan`** — `list`/`view`/`update` = `borrowerUser = auth ||
-ownerId.members ~ auth` ; `create` = `@request.body.responsibleId = auth ||
-@request.body.ownerId.members ~ auth` ; `delete` = `createdBy = auth ||
-ownerId.members ~ auth`.
+- **`materiel_loan`** — `list`/`view`/`update`/`delete` =
+`@request.auth.id != "" && ownerId.members ~ @request.auth.id` ; `create` =
+`@request.auth.id != "" && (@request.body.ownerId.members ~ @request.auth.id
+|| @request.body.status = "asked")`. Plus aucun droit implicite
+`borrowerUser = auth`, `responsibleId = auth` ou `createdBy = auth` : la
+branche non-membre de `create` laisse passer la seule forme `asked`, puis le
+hook requête `onRecordCreateRequest` est l'autorité (ADR 0029 ; § Collection
+`materiel_loan` — traçabilité des acteurs et § Routes emprunteur et gestion des emprunteurs). Migration
+`1797800700_materiel_loan_rules_hardening.js`. Les routes emprunteur
+écrivent hors règles API (`$app.save`).
+- **`team_borrowers` / `team_borrower_settings`** — lecture owners seuls
+(`@request.auth.id != "" && team.owners ~ @request.auth.id`) ; `create`/
+`update`/`delete` = `null` (routes et hooks serveur seuls). Voir § Collections
+`team_borrowers` et `team_borrower_settings` — hors sync, emprunteurs d'équipe.
 - **`locks`** — `list`/`view`/`delete` = authentifié ; `create` =
   `@request.body.userId = auth` ; `update` = détenteur, lock libéré (`userId =
 ""`) ou expiré (`expiresAt < @now`).
@@ -345,6 +360,54 @@ journal seulement si l'acteur diffère de l'identité de référence
 terminale ; tampon optimiste posé aux trois sites de clôture (le serveur le
 re-force). Voir `docs/pocketbase-flux-metier.md` § Cycle de vie des emprunts
 pour la sémantique métier (`completedAt` vs `returnedAt`, prêt vidé conservé).
+
+### Règles API durcies et création par un Emprunteur d'équipe
+
+Migration `1797800700_materiel_loan_rules_hardening.js` (postérieure au
+snapshot) : les règles ne portent plus que le droit de l'équipe propriétaire
+(plus aucun droit implicite `borrowerUser = auth`, `responsibleId = auth`,
+`createdBy = auth` — ADR 0029) :
+
+| Règle | Valeur |
+| --- | --- |
+| `list` / `view` / `update` / `delete` | `@request.auth.id != "" && ownerId.members ~ @request.auth.id` |
+| `create` | `@request.auth.id != "" && (@request.body.ownerId.members ~ @request.auth.id \|\| @request.body.status = "asked")` |
+
+La règle API est évaluée **avant** le hook requête : une règle en échec
+répond 400 sans exécuter le hook (mesuré). La branche non-membre de `create`
+laisse donc passer toute forme `asked` et le hook `onRecordCreateRequest`
+(`borrower-loan-create.pb.js`, décision pure `lib/borrower-loan-create.js`)
+est l'autorité :
+
+- superuser, session sans compte `users` ou membre de `ownerId.members` :
+  l'appel passe inchangé (`e.next()`) ;
+- appelant non membre : dans `e.app.runInTransaction` (`e.app = txApp`),
+  l'équipe est relue fraîche et doit porter une ligne `team_borrowers`
+  **active** pour l'appelant — sinon 403 « Accès emprunteur requis. » (ligne
+  révoquée ou absente : même refus) ;
+- champs forcés côté serveur : `status = "asked"`, `borrowerUser = auth`,
+  `createdBy = auth`, `responsibleId = auth`, `responsibleName` = nom du
+  compte (jamais l'email), `ownerName` = nom de l'équipe, `eventId = ""`,
+  `eventName = ""`, `modifications = []`, `returnedAt = ""`,
+  `returnNotes = ""`, `expectedReturnDate = ""`, tampons de clôture vides ;
+  un `eventId` non vide soumis est refusé en 400 ;
+- validation métier (400, messages français stables) : dates `YYYY-MM-DD`
+  valides avec `startDate < endDate` strict ; `materiels` non vide, items à
+  `materielId` uniques du catalogue `materiel` de l'équipe (relu frais),
+  `quantity` entier ≥ 1 et ≤ stock exploitable (`quantity − repairQuantity`,
+  stock exploitable ≤ 0 refusé), nom d'item écrasé par le nom courant du
+  catalogue ; `notes` ≤ 500 points de code ; plafond de **5 Demandes
+  d'emprunt `asked` simultanées** par couple (équipe, emprunteur) ; la
+  disponibilité sur période n'est pas un contrôle serveur de création
+  (indicative, comme pour un membre) ;
+- un refus après écriture annule toute la transaction (aucun orphelin) ; la
+  notification email aux responsables part après le commit seulement
+  (`lib/borrower-notifications.js`).
+
+Les routes emprunteur qui écrivent un prêt (`borrower-loan-update`,
+`borrower-loan-cancel`, `borrower-loan-return`) ne déclenchent pas ce hook
+requête : elles appliquent les mêmes invariants dans la lib partagée
+`lib/borrower-loan-edit.js` (voir § Routes emprunteur et gestion des emprunteurs).
 
 ## Collection `ingredient_prices` — hors sync, lecture publique
 
@@ -614,6 +677,83 @@ publics. La page publique ne lit que le nom + ces quatre champs (jamais
 d'équipes — annuaire, formulaire, réponse et rétention ; arbitrage
 [ADR 0028](adr/0028-evenements-publies-champs-publics.md).
 
+## Collections `team_borrowers` et `team_borrower_settings` — hors sync, emprunteurs d'équipe
+
+Migration `1797800800_team_borrowers.js` (postérieure au snapshot). **Hors
+moteur de sync** (ADR 0027, ADR 0029) : ni registre, ni tombstone, ni table
+Dexie, ni SSE ; services directs
+`svelte-app/src/lib/services/pb-borrowers-owner.ts` (côté responsable) et
+`pb-borrowers-space.ts` (Espace emprunteur), store mémoire TTL 60 s par équipe
+(`TeamBorrowersStore.svelte.ts`, identité notifiée par les composants). La
+suppression d'une équipe purge les deux collections
+(`cascade-delete-teams.pb.js`) ; celle d'un compte supprime ses lignes
+`team_borrowers` (`account-deletion.pb.js`) et PocketBase nullifie
+`invitedBy`/`revokedBy` des autres lignes (relations `users` sans cascade —
+ADR 0014).
+
+### Collection `team_borrowers` — état seul, une ligne par couple
+
+| Champ         | Type                | Rôle / contrainte                                                                                       |
+| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `team`        | relation mono `teams` | requis ; équipe qui accorde le droit d'emprunt                                                        |
+| `user`        | relation mono `users` | requis, `cascadeDelete: false` ; compte emprunteur (jamais membre actuel de l'équipe)                 |
+| `status`      | select mono         | `active` ou `revoked` ; requis                                                                          |
+| `source`      | select mono         | `link` ou `invitation` ; requis                                                                         |
+| `invitedBy`   | relation mono `users` | optionnel ; responsable auteur de l'invitation (nullifié à la suppression du compte)                  |
+| `revokedAt`   | date                | date de la révocation (absente tant que la ligne est active)                                            |
+| `revokedBy`   | relation mono `users` | optionnel ; responsable auteur de la révocation                                                       |
+| `created`/`updated` | autodate      | —                                                                                                       |
+
+Index unique composite `idx_team_borrowers_team_user (team, user)` — une seule
+ligne par couple (équipe, compte) pour toujours : la réactivation met à jour
+la ligne existante (jamais de nouvelle ligne).
+
+Règles API : `list`/`view` = `@request.auth.id != "" && team.owners ~
+@request.auth.id` ; `create`/`update`/`delete` = `null` (écritures par routes
+et hooks serveur seuls). Mesuré sur PocketBase 0.41.1 : une règle
+`createRule`/`updateRule` fausse répond **400** ; une règle `null` (écriture
+directe sur `team_borrowers`/`team_borrower_settings`) répond **403**.
+
+**Invariant membre ≠ emprunteur à ligne.** Aucune ligne `team_borrowers`
+n'existe pour un membre actuel de l'équipe. Tenu par : `borrower-join` et
+`borrower-invite` renvoient `already_member` sans écrire ; le hook modèle
+`team-borrowers-invariant.pb.js` (`onRecordCreate`/`onRecordUpdate` sur
+`team_borrowers`, décision `lib/team-borrowers-invariant.js`) refuse une ligne
+dont l'utilisateur est membre (400 « Un membre de l'équipe ne peut pas être
+emprunteur. ») ; un hook modèle `onRecordUpdate` sur `teams` supprime les
+lignes des utilisateurs **nouvellement** ajoutés à `members` (comparaison
+`original().members`) — couvre l'invitation membre, la promotion et toute
+écriture API de `members`. Un membre retiré de l'équipe redevient visiteur
+(plus de ligne) et peut ré-adhérer par lien ou invitation ; les prêts existants
+d'un emprunteur promu membre ne sont pas modifiés (une demande `asked` reste
+une réservation traitée par le flux membre).
+
+### Collection `team_borrower_settings` — réglages par équipe
+
+| Champ                 | Type              | Rôle / contrainte                                                                                       |
+| --------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
+| `team`                | relation mono `teams` | requis ; unique (`idx_team_borrower_settings_team`) — une ligne au plus par équipe                    |
+| `token`               | text              | requis, min 32 ; unique (`idx_team_borrower_settings_token`) ; jeton URL-safe généré côté serveur : 48 caractères alphanumériques |
+| `linkEnabled`         | bool              | lien emprunteur actif ; absence de ligne = défaut effectif faux ; posé vrai à la création par `ensure` |
+| `allowBorrowerReturn` | bool              | autorise l'emprunteur à déclarer un retour ; **défaut faux**                                            |
+| `rotatedAt`           | date              | date de la dernière rotation du jeton                                                                   |
+| `created`/`updated`   | autodate          | —                                                                                                       |
+
+Règles API : `list`/`view` = `@request.auth.id != "" && team.owners ~
+@request.auth.id` ; `create`/`update`/`delete` = `null` (route
+`borrower-settings` seule).
+
+**Absence de ligne = réglages par défaut effectifs** : `linkEnabled: false`,
+`allowBorrowerReturn: false` — aucun jeton n'existe tant que le responsable
+n'a pas ouvert la gestion. L'ouverture de l'onglet « Emprunteurs » ou de la
+modale du Lien emprunteur envoie `borrower-settings` `action: "ensure"`
+(création `linkEnabled: true`, `allowBorrowerReturn: false`, jeton). Un
+emprunteur invité peut exister sans ligne de réglages : son Espace emprunteur
+applique les défauts. Désactiver le lien ou régénérer le jeton n'affecte ni
+les emprunteurs existants (l'accès à l'Espace emprunteur ne dépend pas du
+lien) ni leurs Demandes d'emprunt ou Emprunts : seules les adhésions futures
+avec l'ancien lien sont refusées (`link_disabled` / `invalid_token`).
+
 ## Collection `mailings` — campagnes superuser, hors sync
 
 Une ligne par campagne d'emails. Les cinq règles API sont `null` : ni lecture,
@@ -812,11 +952,11 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `user-topic-guard.pb.js`                   | realtime, onRealtimeSubscribeRequest            | Refuse (403) tout topic `user_*` dont l'identité diffère de `e.auth.id` ; laisse les topics de collection inchangés                                                                                  |
 | `teams-owners-guard.pb.js`                 | teams, model hooks                              | Invariants `owners ⊆ members` / au moins un owner                                                                                                                                                     |
 | `cascade-delete-event.pb.js`               | events, before delete                           | Purge les enfants et `share_links` de l'event                                                                                                                                                         |
-| `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel, teamdocs, share_links, loans, `team_pages` et `team_contact_requests` de l'équipe et la retire des `events.teams`                                                                    |
+| `cascade-delete-teams.pb.js`               | teams, before delete                            | Purge materiel, teamdocs, share_links, loans, `team_pages`, `team_contact_requests`, `team_borrowers` et `team_borrower_settings` de l'équipe et la retire des `events.teams`                    |
 | `materiel-delete-guard.pb.js`              | materiel, before delete                         | Refuse la suppression d'un matériel prêté (référence faible json)                                                                                                                                     |
 | `recipe-delete-guard.pb.js`                | recipes, before delete (requête)                | Refuse (400 + noms) la suppression d'une recette référencée dans `meals` d'un event `proposition`/`confirmed` ; fail-closed sur tout autre statut, tolérance `archive`/`canceled`                     |
 | `recipe-revisions.pb.js`                   | recipes, after update (requête)                 | Écrit une `recipe_revisions` attribuée (snapshot contenu seul) après un update réussi ; ignore superuser et les écritures de droits seuls                                                             |
-| `account-deletion.pb.js`                   | users, before delete                            | Refuse un prêt actif ou un dernier owner sans successeur ; sinon supprime ou re-sauve les équipes (`team_left`) et nettoie les snapshots `events` ; route d'audit `account-deletion-audit` (ADR 0014) |
+| `account-deletion.pb.js`                   | users, before delete                            | Refuse un prêt actif ou un dernier owner sans successeur ; sinon supprime ou re-sauve les équipes (`team_left`), nettoie les snapshots `events` et supprime ses lignes `team_borrowers` ; route d'audit `account-deletion-audit` (ADR 0014) |
 | `reviews.pb.js`                            | recipe_reviews, model / request / after success | Pose `authorName` (nom → email → chaîne vide) ; réinitialise `createdBy`/`recipe`/`authorName` sur update ; recale `recipe_stats` après create/update/delete (recette absente tolérée)                |
 | `review-digest.pb.js`                      | cron `review_digest`, 07:00                     | Résumé quotidien opt-in des avis, un email groupé par auteur et par jour ; inactif sans `ENKA_REVIEW_DIGEST_ENABLED=1`                                                                                |
 | `mailings.pb.js`                           | `mailings`, after update (modèle)               | Campagnes superuser : envoi par lots sur `sending` + `dispatched = false`, garde d'idempotence, trace et rejeu ; inactif sans `ENKA_MAILINGS_ENABLED=1`, transport fictif avec `ENKA_MAILINGS_DRY_RUN=1` |
@@ -827,6 +967,16 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire et prochaines cantines par défaut), validation de publication (nom public, email si formulaire actif ; région facultative), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
 | `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation dont type/date d'événement, stockage `new`, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, réponse par email transactionnelle (`Reply-To`), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
 | `events-public-fields.pb.js`               | events, `onRecordValidate`                      | `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` ; bornes `publicDescription`/`publicLocation` (400 + message)                                                                                                      |
+| `borrower-loan-create.pb.js`               | materiel_loan, `onRecordCreateRequest`          | Autorité de la création d'une Demande d'emprunt par un non-membre : emprunteur actif exigé (403), champs forcés, validation (dates, items, stock exploitable, notes ≤ 500, plafond 5 `asked`), `eventId` refusé, transaction — § Collection `materiel_loan` |
+| `team-borrowers-invariant.pb.js`           | `team_borrowers` create/update, `teams` update   | Invariant membre ≠ emprunteur à ligne : refuse une ligne de membre ; supprime les lignes des membres nouvellement ajoutés à `teams.members` (comparaison `original()`) — § Collections `team_borrowers` et `team_borrower_settings` |
+| `borrower-settings.pb.js`                  | POST `/api/enka/borrower-settings`              | Owner-only : `ensure` / `update` / `rotate` des réglages (`team_borrower_settings`, jeton 48 alphanumérique unique, unicité rattrapée en transaction) — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-join.pb.js`                      | POST `/api/enka/borrower-join`                  | Adhésion par Lien emprunteur (jeton fait foi) : `invalid_token` / `link_disabled` / `already_member` / `revoked` / `already_borrower` / `joined` ; email « nouvel emprunteur » aux owners après commit — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-space.pb.js`                     | POST `/api/enka/borrower-space`                 | État et projection de l'Espace emprunteur : statut (`member`/`active`/`revoked`/`none`), réglage, prêts filtrés serveur, catalogue disponible sur période (`active`), `contactUrl` (`revoked`) — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-loan-update.pb.js`               | POST `/api/enka/borrower-loan-update`           | Édition d'un prêt par un emprunteur actif (fenêtres de la politique miroir, validation, idempotence par état + `entryId`, journal `amended`, ligne résolue par `(loan.ownerId, auth)`) — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-loan-cancel.pb.js`               | POST `/api/enka/borrower-loan-cancel`           | Annulation par l'emprunteur (actif : `asked`/`accepted` jusqu'au jour de début inclus ; révoqué : `accepted` seul), clôture tamponnée, journal `amended`, idempotence par état — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-loan-return.pb.js`               | POST `/api/enka/borrower-loan-return`           | Déclaration de retour par l'emprunteur (actif ou révoqué) si `allowBorrowerReturn` actif : validation des déclarations, stock relatif transactionnel (`quantity −= lost`, `repairQuantity += broken`), refus perte > stock frais, clôture `completed`, journal `amended` — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-invite.pb.js`                    | POST `/api/enka/borrower-invite`                | Owner-only : invitation de comptes existants (résolution email serveur) → `results` par destinataire (`not_found`/`already_member`/`already_borrower`/`reactivated`/`invited`), email au compte pour `invited`/`reactivated` — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-revoke.pb.js`                    | POST `/api/enka/borrower-revoke`                | Owner-only : révocation tracée (`status: revoked`, `revokedAt`, `revokedBy`), annulation transactionnelle des prêts `asked` du couple avec `entryId` généré serveur, `accepted` intacts, email à l'emprunteur — § Routes emprunteur et gestion des emprunteurs |
 
 ### Route `event-loan-reduce` — baisse seule inter-teams
 
@@ -972,6 +1122,76 @@ date (`JJ/MM/AAAA`), les couverts et le lieu — toutes les données du visiteur
 échappées. Ce module est appelé après l'enregistrement, best-effort (jamais
 bloquant pour le visiteur).
 
+### Routes emprunteur et gestion des emprunteurs
+
+Hooks `borrower-*.pb.js` (ADR 0029). Toutes les routes sont
+`$apis.requireAuth()` (401 sans session) + `$apis.bodyLimit(32 * 1024)` ;
+chaque geste s'exécute dans `$app.runInTransaction` (sérialisé par la base) et
+n'écrit que par `$app.save` (bump `updated` + SSE `materiel_loan/*` et
+`materiel/*`, jamais de SQL brut ni de projection `event_materiel` touchée).
+Une collision d'unicité est rattrapée dans la transaction (relecture fraîche
+et issue idempotente, jamais une 400 d'unicité exposée).
+
+Contrat de statut : 404 équipe/prêt/emprunteur inconnu ; 403 droit manquant
+(non-emprunteur, emprunteur non actif sur les gestes réservés aux actifs,
+réglage `allowBorrowerReturn` désactivé sur le retour, non-responsable sur les
+routes owner) ; 400 payload invalide **ou** état interdit (fenêtre dépassée,
+prêt déjà clos, validation métier) ; 200 succès **ou** issue métier connue
+(`borrower-join` renvoie toujours 200 avec `result`). Les clients ne branchent
+que sur statuts et clés `result`/`status`. Messages stables testés mot pour
+mot : « Réservé aux responsables de l'équipe. », « Accès emprunteur
+requis. », « Réglage de retour emprunteur désactivé pour cette équipe. »,
+« Prêt déjà clos. », « Déclaration supérieure au stock pour <matériel>. »,
+« Date de début ou de fin invalide. ». Décisions pures :
+`lib/borrower-settings.js`, `lib/borrower-join.js`, `lib/borrower-space.js`,
+`lib/borrower-loan-edit.js`, `lib/borrower-admin.js`,
+`lib/borrower-availability.js`, `lib/borrower-calendar.js` (jour calendaire,
+copie autonome avec test de parité contre `lib/event-loan-reduce.js`).
+
+Jour calendaire de référence : les dates de prêt sont des jours locaux client
+(`YYYY-MM-DD`, stockés à minuit UTC) ; le `clientToday` envoyé par le client
+n'est accepté que dans ±1 jour du jour UTC serveur, sinon repli sur le jour
+UTC serveur (`resolveClientToday`). Même règle pour les bornes d'édition,
+d'annulation et la fenêtre de disponibilité.
+
+| Route | Body → réponse 200 | Décision |
+| --- | --- | --- |
+| `POST /api/enka/borrower-settings` | `{teamId, action: "ensure"\|"update"\|"rotate", linkEnabled?, allowBorrowerReturn?}` → `{teamId, token, linkEnabled, allowBorrowerReturn, rotatedAt}` | owner ; ordre 401 → 400 payload (`teamId` requis, `action` valide, `update` exige ≥ 1 booléen) → 404 équipe → 403 ; toute action assure la ligne (création : jeton 48 alphanumérique unique, `linkEnabled: true`, `allowBorrowerReturn: false`) ; `ensure` s'arrête là (aucune écriture si la ligne existe) ; `update` bascule les booléens ; `rotate` remplace le jeton et pose `rotatedAt` (ancien jeton écarté ; ligne absente : création avec jeton frais et `rotatedAt`) ; unicité `team`/`token` rattrapée par relecture/régénération |
+| `POST /api/enka/borrower-join` | `{token}` → `{result, teamId?, teamName?}` | jeton fait foi : `invalid_token` (**sans** `teamId`/`teamName`), `link_disabled`, `already_member`, `revoked`, `already_borrower`, `joined` (création `active`/`source: "link"`) ; `teamId`/`teamName` présents dès que le jeton résout une équipe ; aucune écriture hors `joined` ; un révoqué n'est jamais réactivé par le lien ; email « nouvel emprunteur » aux owners après commit |
+| `POST /api/enka/borrower-space` | `{teamId, clientToday, startDate?, endDate?}` → `{status, team?, settings?, loans?, catalogue?, contactUrl}` | `status` = `member`/`active`/`revoked`/`none` ; `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et `loans` pour `active`/`revoked` seulement ; `active` → tous les prêts de l'équipe à `borrowerUser = auth` (tous statuts, y compris historiques d'un ancien membre) ; `revoked` → uniquement les `accepted` ; projection minimale `{id, status, startDate, endDate, expectedReturnDate, materiels: [{materielId, materielName, quantity, lostQuantity, brokenQuantity}], notes, returnNotes, returnedAt, completedAt, completedByName, modifications: [{at, actorName, action}]}` (sans `actorId`/`entryId`) ; `catalogue` pour `active` et dates valides seulement : `{id, name, available}` des matériels de l'équipe à `available > 0` (jamais `quantity`, `repairQuantity`, `type`) ; `contactUrl` = `/cantines/{slug}` si `revoked` et `team_pages` `published && contactFormEnabled`, sinon vide |
+| `POST /api/enka/borrower-loan-update` | `{loanId, clientToday, entryId, startDate?, endDate?, materiels?, notes?}` → prêt projeté | ligne emprunteur résolue par `(loan.ownerId, auth)` (multi-équipes), emprunteur **actif** et `borrowerUser = auth` ; `entryId` requis ; champs `eventId`/`eventName`/`ownerId`/`status`/`borrowerUser`/`responsibleId` refusés en 400 ; fenêtres alignées sur la politique membre et restreintes à `asked` + `accepted` avant/au jour de début (`asked` : dates/items/note ; `accepted` avant début : idem ; `accepted` le jour de début : `endDate` et `materiels` ; après début ou terminal : aucun champ) ; validation items/dates/quantités/notes comme la création (catalogue et stock exploitable relus frais, nom d'item écrasé, plafond 5 `asked` en excluant le prêt courant) ; journal `amended` fusionné (acteur de session) ; idempotence `entryId` + fenêtre ouverte → no-op projeté ; hors fenêtre → 400 |
+| `POST /api/enka/borrower-loan-cancel` | `{loanId, clientToday, entryId}` → prêt projeté | actif : `asked` ou `accepted` jusqu'au jour de début inclus ; révoqué : `accepted` seul, même fenêtre ; `status: canceled`, tampon de clôture, journal `amended` ; idempotence `entryId` + `canceled` → no-op ; `entryId` journalisé dans un autre état → 400 ; terminal sans `entryId` → 400 « Prêt déjà clos. » |
+| `POST /api/enka/borrower-loan-return` | `{loanId, clientToday, entryId, return: [{materielId, lostQuantity?, brokenQuantity?}], returnNotes?}` → prêt projeté | actif ou révoqué, `borrowerUser = auth`, prêt `accepted`, réglage `allowBorrowerReturn = true` requis (403 sinon) ; `returnNotes` ≤ 500 ; chaque item du prêt présent une fois exactement, `lost`/`broken` omis = 0, entiers ≥ 0, somme ≤ quantité prêtée ; transaction : stock frais relu, `lost > stock frais` → 400 « Déclaration supérieure au stock pour <nom>. » ; sinon `quantity −= lost`, `repairQuantity += broken` ; prêt `completed` (`returnedAt`, tampon, `returnNotes`, `materiels` avec déclarations, journal `amended`) ; idempotence `entryId` + `completed` → no-op sans écriture de stock |
+| `POST /api/enka/borrower-invite` | `{teamId, emails: [...]}` → `{results: [{email, result}]}` | owner ; `emails` non vide, ≤ 20 après normalisation/dédoublonnage ; comptes résolus côté serveur par email (la `listRule` `users` est self-only) ; `result` : `not_found` (aucune écriture), `already_member`, `already_borrower`, `reactivated` (ligne révoquée → active, `revokedAt`/`revokedBy` vidés, `source: "invitation"`, `invitedBy: owner`), `invited` (création active/invitation) ; email au compte pour `invited`/`reactivated` après commit |
+| `POST /api/enka/borrower-revoke` | `{borrowerId}` → ligne projetée `{id, team, user, status, source, invitedBy, revokedAt, revokedBy, created, updated}` | owner de l'équipe de la ligne ; transaction : `status: revoked`, `revokedAt`, `revokedBy` ; tous les prêts `asked` du couple (`ownerId`, `borrowerUser`) passent `canceled` avec tampon de clôture et entrée `amended` à `entryId` généré serveur (hasard `$security`, collision vérifiée), acteur = owner ; les `accepted` restent intacts ; déjà révoquée → 200 idempotent sans écriture ni email ; email « accès retiré » à l'emprunteur après commit |
+
+Disponibilité du catalogue emprunteur (`lib/borrower-availability.js`, miroir
+exact de `loan-lifecycle.ts`/`materiel.utils.ts`) :
+`available = max(0, quantity − quantités des prêts qui chevauchent la période
+− repairQuantity)` ; un prêt chevauche selon sa fenêtre bloquante :
+`asked`/`accepted` jusqu'à la fin effective (`max(endDate,
+expectedReturnDate)`) ; `accepted` échu (fin effective < jour résolu) ou sans
+fin = `unbounded` (bloque toute période après son début) ; `asked` sans fin
+calculable = aucun blocage ; `returnedAt` libère le jour du retour (dernier
+jour bloqué la veille) ; `canceled`/`refused` = aucun blocage ; seuls les
+matériels `available > 0` sont renvoyés.
+
+Notifications (lib `lib/borrower-notifications.js`) : quatre emails
+(`buildNewBorrowerEmail`, `buildBorrowerLoanRequestEmail`,
+`buildBorrowerInvitationEmail`, `buildBorrowerRevocationEmail` dans
+`lib/email-templates.js`), destinataires **owners seuls en v1** (opt-in des
+autres membres reporté), dédoublonnés par email insensible à la casse, figés
+dans la transaction et envoyés **après le commit** (un rollback n'envoie rien,
+un échec d'envoi est avalé et logué, sans rollback ni rejeu) ; `baseUrl` =
+`emailTemplates.getBaseUrl()` (repli bruyant, jamais `getPublicBaseUrl`) ;
+liens exacts : `{baseUrl}/dashboard` (nouvel emprunteur → owners),
+`{baseUrl}/dashboard/loans/{teamId}/loan/{loanId}` (nouvelle Demande d'emprunt
+→ owners), `{baseUrl}/emprunter/{teamId}` (invitation → compte, révocation →
+emprunteur) ; contenu sans email d'autrui (nom du compte seulement). Dry-run
+dev `ENKA_BORROWER_MAIL_DRY_RUN=1` (distinct de `ENKA_CONTACT_MAIL_DRY_RUN`).
+Aucun throttling d'email en v1 : le plafond de 5 Demandes `asked` et la
+désactivation/révocation bornent l'abus.
+
 ### Gate des topics SSE custom
 
 Le seul topic custom de l'application est `user_<auth.id>` : déclaré par
@@ -1039,6 +1259,7 @@ Toute nouvelle collection synchronisée passe cette liste avant de fusionner
 | `share_links`                                            | users                     |
 | `recipes`, `ingredients`, `categories`                   | publicData                |
 | `recipe_reviews`, `recipe_stats`                         | exclus (hors sync)        |
+| `team_borrowers`, `team_borrower_settings`               | exclus (hors sync)        |
 | `locks`, `teams`                                         | exclus                    |
 
 ### Rappels

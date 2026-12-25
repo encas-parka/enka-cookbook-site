@@ -29,7 +29,7 @@ PocketBase (remote)  ↔  db-sync (`src/lib/db-sync/`)  ↔  Dexie / IndexedDB  
 - Détail des flux : `src/lib/db-sync/README.md`. Séquence de démarrage d'une session (boot authentifié, boot visiteur, login), déclencheurs et seuils de resync, contrat de statut : [flux-session.md](flux-session.md).
 - Canaux d'erreur (ADR 0009) : transport → StatusBar + bannière de fraîcheur (`SyncFreshnessBanner`, alimentée par le verdict de passe de l'orchestrateur et par les issues de lecture de `runFetch`) ; action → toast/inline ; page non rendable → `#error` scopé ; boot fatal → écran `ERROR` avec `describeBootError` (message de démarrage, sans mention du cache). `describeSyncError` (`utils/sync-error-messages.ts`) traduit les échecs de sync ; la garde d'écriture hors ligne est unique (`utils/write-guard.svelte.ts`). Un échec réseau de session n'est jamais une erreur d'authentification : l'issue se lit sur le verdict d'hydratation (`globalState.hydration`).
 - État vide vs non chargé : les stores de session exposent `syncFailed` (`null` avant la première passe, `false` après une passe réussie, `true` après un échec) et `retry()`. Une page ou une carte n'affirme « Aucun … » qu'après `false` ; sinon elle montre le chargement ou `RetryNotice`. Le cache Dexie n'est pas masqué par `isInitialized`.
-- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`) et l'historique des recettes (`pb-recipe-revisions`) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement. **Lectures concurrentes hors sync** : le SDK 0.29 auto-annule deux requêtes concurrentes de même méthode et même chemin (la query n'entre pas dans la clé : `requestKey` par défaut = `METHODE + chemin`) — toute lecture susceptible de courir (une par équipe) passe `requestKey: null` (patron `services/pb-locks.ts`), et ces stores portent erreur et chargement **par entité** (l'échec d'une équipe ne s'affiche pas sur les autres, et la relance d'une carte n'efface que sa propre erreur).
+- **Hors moteur de sync (exceptions assumées)** : l'auth (`pb-auth`), les invitations (`pb-invitations`), les verrous (`pb-locks`), la résolution de comptes (`pb-users`), les avis (`pb-reviews`), l'historique des recettes (`pb-recipe-revisions`) et les emprunteurs d'équipe (`pb-borrowers-owner`, `pb-borrowers-space`, `TeamBorrowersStore` — voir § Espace emprunteur d'équipe) parlent directement à PocketBase. Pour les avis et notes, `services/pb-reviews.ts` alimente `RecipeReviewsStore` et `RecipeStatsStore` : caches mémoire par onglet (TTL 60 s, page de 10 avis), sans table Dexie, sans participant au registre, sans tombstone ni SSE. L'absence de ligne locale est l'état normal ; un rechargement vide le cache, un échec de lecture s'affiche inline. `recipe_revisions` suit le même modèle (ADR 0006) : `RecipeRevisionsStore` cache 60 s par recette, invalidation après une écriture de contenu, pas de Dexie/SSE/tombstone. Toute autre donnée de recette reste dans `RecipesStore`/Dexie. Décision : [ADR 0013](adr/0013-recipe-reviews.md). **Pages publiques d'équipes et demandes de contact** (ADR 0027) : `services/pb-team-pages.ts` → `TeamPageStore`, `services/pb-contact-requests.ts` → `ContactRequestsStore`, mêmes caches mémoire par équipe (TTL 60 s), vidés au changement d'identité (`setIdentity`/`clearIdentity`, notifiés par les composants qui portent ces stores), aucune table Dexie, aucun participant au registre ni tombstone — les emails des visiteurs ne sont jamais répliqués localement. **Emprunteurs d'équipe** (ADR 0029) : `services/pb-borrowers-owner.ts` et `services/pb-borrowers-space.ts`, store mémoire `TeamBorrowersStore` (réglages et liste `team_borrowers` par équipe, TTL 60 s), même modèle hors sync, aucune table Dexie ni tombstone ; l'identité est injectée dans le store (`setIdentity`/`clearIdentity`). **Lectures concurrentes hors sync** : le SDK 0.29 auto-annule deux requêtes concurrentes de même méthode et même chemin (la query n'entre pas dans la clé : `requestKey` par défaut = `METHODE + chemin`) — toute lecture susceptible de courir (une par équipe) passe `requestKey: null` (patron `services/pb-locks.ts`), et ces stores portent erreur et chargement **par entité** (l'échec d'une équipe ne s'affiche pas sur les autres, et la relance d'une carte n'efface que sa propre erreur).
 
 ### GlobalState : façade et modules
 
@@ -102,7 +102,7 @@ Checklist « ajouter un store » :
 ## Routing — sv-router
 
 - Routes : `src/lib/router/routes.ts` (lazy `import()`), guards : `authGuard`, `eventGuard` (`src/lib/router/guards.ts`).
-- Publiques : `/`, `/recipe`, `/recipe/:uuid`, `/join/:linkId` (magic link), `/verify-email`, `/reset-password`.
+- Publiques : `/`, `/recipe`, `/recipe/:uuid`, `/join/:linkId` (magic link), `/emprunter/:teamId` (Espace emprunteur, connexion en place), `/verify-email`, `/reset-password`.
 - Privées (authGuard) : `/dashboard/*`, `/recipe/my/*`, `/recipe/new`, `/recipe/:uuid/edit`, `/recipe/:uuid/duplicate`, `/eventList`, `/createdocument/*`, `/editdocument/*`, `/documents/*`. Sous `/dashboard` (guard `authGuard` hérité) : `/dashboard/teams/:teamId/contact` et `/dashboard/teams/:teamId/contact/:requestId` — boîte de réception des demandes de contact (membres de l'équipe) ; il n'existe pas de route `/dashboard/teams/:teamId` (la fiche équipe est une modale), la Liste revient à `/dashboard`, le détail à la liste.
 - Events (eventGuard : auth + cache + **matérialisation de la cible** via `eventsStore.ensureEvent`, attente bornée ~2,5 s) : `/event/:id/*`. L'issue est discriminée : `denied` (403/404 — accès refusé ou record absent, indistinguables par la leak-protection PB) → toast « Événement introuvable ou accès refusé » + `throw navigate("/dashboard", { replace: true })` ; `unavailable` (transport, 5xx, timeout, mandat d'identité changé) → la navigation continue, la sync de session peut encore rattraper. L'attente est bornée pour la navigation, pas l'issue : une lecture qui aboutit après le timeout publie son issue réelle (`ready` ou `denied`). La porte d'accès du layout (`EventAccessGate`, `components/eventEdit/`) ne rend les pages qu'une fois `currentEvent` matérialisé : pendant l'attente un spinner unique, sur `unavailable` un `RetryNotice` qui relance `ensureEvent` ; tout 403/404 connu ensuite (issue tardive ou retry) redirige comme le guard — pas de chargement sans fin par page. Le guard garantit l'entité au montage, pas la réactivité du composant : une page event lit `currentEvent` en dépendance (`$derived` + effet qui attend son arrivée), jamais en lecture unique non trackée. Catch-all 404 en dernier.
 - Invariant des pages event : **init par id, jamais par montage d'un composant réutilisé** — sv-router réutilise le composant entre `/event/A` et `/event/B`. `EventEditPage` n'a plus d'effet de cleanup manuel du verrou : l'invariant est porté par le remontage keyé sur `eventId` dans `EventEditRoute` et par le `destroy()` synchrone du bail (désinscription, arrêt du heartbeat, release enfilé). Sans ce remontage, B serait édité puis sauvé sous le verrou de A. Le verrou d'édition est péri-entité éditable : `event_*` dans EventEditPage, `recipe_*` dans RecipeEditPage, `doc_*` dans les pages document — **jamais** sur todos ni materiel (éditions rapides sans verrou). Un futur layout `/event/:id` porterait event + readiness, pas le lock.
@@ -391,6 +391,103 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `globalState`/`pb.authStore` dans le store ; aucun `subscribe`, aucune
   écriture Dexie, aucune table de registre.
 
+## Espace emprunteur d'équipe (hors sync)
+
+Le rôle **Emprunteur d'équipe** et son cycle sont décrits dans
+[pocketbase-flux-metier.md](pocketbase-flux-metier.md) § Emprunteurs d'équipe ;
+schéma, règles et routes dans
+[pocketbase_collections.md](pocketbase_collections.md) § Collections
+`team_borrowers` et `team_borrower_settings` et § Routes emprunteur et gestion
+des emprunteurs ;
+arbitrage : [ADR 0029](adr/0029-emprunteurs-equipe-hors-sync.md). Côté app,
+tout passe par des services directs, sans Dexie, sans registre de sync, sans
+tombstone ni SSE :
+
+- **Service Espace emprunteur** `services/pb-borrowers-space.ts` :
+  `joinBorrowerByLink(token)`,
+  `getBorrowerSpace(teamId, {clientToday, startDate, endDate})`,
+  `createBorrowerLoanRequest` (endpoint collection
+  `materiel_loan`, **jamais** `MaterielStore.createLoan`),
+  `updateBorrowerLoan`, `cancelBorrowerLoan`, `returnBorrowerLoan` ; types et
+  normalisation défensive (`BorrowerSpace`, `BorrowerSpaceLoan`,
+  `BorrowerSpaceCatalogueItem`), erreurs typées (401/403/404) ; `entryId`
+  généré par `newPbId()` stable tant que le payload soumis est identique (rejeu
+  idempotent), renouvelé s'il change.
+- **Service et store côté responsable** `services/pb-borrowers-owner.ts`
+  (`getBorrowerSettings`, `ensureBorrowerSettings`, `updateBorrowerSettings`,
+  `rotateBorrowerSettings`, `listBorrowers`, `inviteBorrowers`,
+  `revokeBorrower`) et `stores/TeamBorrowersStore.svelte.ts` (caches mémoire par
+  équipe `settings` et `borrowers`, TTL 60 s, vidés au changement d'identité
+  via `setIdentity`/`clearIdentity` notifiés par les composants, invalidés après
+  écriture — les réglages sont remplacés depuis la réponse serveur, la liste
+  relue en force après invitation/révocation).
+- **Route `/emprunter/:teamId`** (publique, sans `authGuard` — connexion en
+  place) : `routes/BorrowerSpacePage.svelte`. Le paramètre `?token=` déclenche
+  l'adhésion au montage ; un visiteur non authentifié voit le jeton mémorisé
+  dans la clé `sessionStorage` dédiée `pending_borrower_join_token` (distincte
+  de `pending_join_link`), l'`AuthModal` s'ouvre et l'adhésion reprend après
+  connexion (`refreshAuthAfterLogin`). Dès qu'une issue est connue, `?token=`
+  est retiré de l'URL (`history.replaceState`) ; une réponse portant `teamId`
+  fait foi → redirection vers `/emprunter/{teamId}` sans query. Écrans : lien
+  invalide (`invalid_token`), lien désactivé (`link_disabled` : l'équipe gère
+  les emprunteurs par invitation), « Accès retiré » (`revoked`), accès non
+  accordé (`none`), renvoi vers l'espace équipe (`member`,
+  `/dashboard/materiel/{teamId}`, `/dashboard` en repli sans `teamId`).
+- **États de l'Espace** : `active` — choix de période, catalogue avec
+  Disponibilité sur période, formulaire de **Demande d'emprunt** sans champ
+  événement (`BorrowerLoanRequestForm.svelte`), liste de ses demandes/emprunts
+  avec phase libellée et actions modifier / annuler / déclarer un retour
+  (`BorrowerLoanActions`, `BorrowerLoanEditForm`, `BorrowerLoanReturnForm` —
+  nouveaux composants hors sync ; `LoanForm`/`LoanReturnForm` ne sont pas
+  réemployés) ; `revoked` — « Accès retiré » + section restreinte « Emprunts en
+  cours » (prêts que la route renvoie) avec annulation jusqu'au jour de début et
+  retour si le réglage l'autorise, plus le renvoi `contactUrl` vers la page
+  publique de contact si présente. Quand `allowBorrowerReturn` est faux,
+  l'action de retour est masquée et un texte explique que seul un membre de
+  l'équipe peut enregistrer le retour et que le responsable peut activer le
+  réglage. **Politique miroir** `utils/borrower-loan-policy.ts`
+  (`getBorrowerLoanEditPolicy`, `canCancelBorrowerLoan`, `canReturnBorrowerLoan`,
+  `getBorrowerLoanPolicy`) : testée en parité contre la lib serveur réelle ;
+  l'UI calcule les actions avec un `now` injectable. Chaque geste d'écriture
+  appelle `allowWrite()` en tête (refus hors ligne avant réseau, ADR 0016).
+- **Onglet « Emprunteurs » du responsable** dans `TeamDetailModal.svelte`
+  (onglet `borrowers`, owner seul comme `invitations` ; un non-owner ramené à
+  `members`), panneau `components/teams/TeamBorrowersPanel.svelte` : liste des
+  emprunteurs actifs et révoqués (nom, source, dates), formulaire d'invitation
+  par emails avec retour par destinataire (introuvable, déjà membre, déjà
+  emprunteur, réactivé, invité), révocation confirmée (`ConfirmModal`),
+  réactivation par nouvelle invitation, bascule du lien, bascule « Autoriser
+  les emprunteurs à déclarer un retour » (défaut désactivé, explication de
+  l'effet et du chemin). L'ouverture de l'onglet déclenche `ensure` des
+  réglages et le chargement de la liste ; liste et réglages se rafraîchissent
+  après chaque écriture.
+- **Lien emprunteur, QR et impression** :
+  `components/teams/BorrowerLinkModal.svelte`, ouverte depuis l'onglet
+  Emprunteurs et depuis un
+  bouton `data-action="open-borrower-link"` de la navbar des pages matériel
+  (`MaterielPage.svelte`) et réservations (`LoansPage.svelte`), visible du
+  seul owner (`globalState.isTeamOwner`). À l'ouverture : `ensure`. Affiche
+  l'URL complète `/emprunter/{teamId}?token={token}` et un QR SVG généré côté
+  client par `uqr` (`utils/borrower-link.ts::buildBorrowerLinkUrl`,
+  `renderBorrowerQrSvg`), propose l'impression (planche isolée ne contenant
+  que la carte QR/lien), la bascule du lien et la régénération du jeton avec
+  confirmation. `uqr` (`^0.1.3`, MIT) est une dépendance de
+  `svelte-app/package.json` + `svelte-app/bun.lock`.
+- **Rappel d'acceptation** : `utils/borrower-accept-reminder.ts` —
+  `isBorrowerDepositedLoan(loan, members)` est vrai si `borrowerUser` est
+  renseigné et absent des membres de l'équipe (`team.members`, un prêt
+  historique sans `borrowerUser` ou d'un membre → faux) ;
+  `buildBorrowerAcceptReminder()` nomme le réglage « Autoriser les emprunteurs
+  à déclarer un retour », son effet et où le changer (onglet Emprunteurs).
+  Lors de la confirmation (« Confirmer ») d'un prêt déposé par un emprunteur
+  dans `LoansPage.svelte` (`confirmAcceptLoan`, `ConfirmModal` de
+  `pendingAcceptLoan`), le message affiche ce rappel ; un prêt de membre
+  n'affiche aucun rappel ; le reste du flux d'acceptation est inchangé.
+- **Dashboard inchangé** : une Demande d'emprunt est un `materiel_loan` de
+  l'équipe (`ownerId`) : elle apparaît par le sync existant sur les cartes de
+  tableau de bord et dans les réservations des membres avec le badge
+  « À confirmer » habituel, sans distinction visuelle ni composant nouveau.
+
 ## Parcours compte (suppression) — lot 2
 
 Le socle serveur est [ADR 0014](adr/0014-suppression-de-compte.md) ; la
@@ -440,7 +537,7 @@ La page ne porte que le geste : le refus reste autoritaire au serveur
 
 ## Layout `src/lib/`
 
-`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `pb-team-pages`, `pb-contact-requests`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `recipes/` (orchestration partage recette ↔ event) · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
+`router/` (routes, guards) · `routes/` (pages) · `stores/` · `db-sync/` · `services/` (`pb-auth`, `pb-invitations`, `pb-locks`, `pb-reviews`, `pb-users`, `pb-team-pages`, `pb-contact-requests`, `pb-borrowers-owner`, `pb-borrowers-space`, `toast.service.svelte`) · `components/` (`ui/` + par feature) · `models/` · `recipes/` (orchestration partage recette ↔ event) · `types/` · `constants/` · `utils/` · `data/` · `attachments/` · `test/`.
 
 ## Pistes
 

@@ -396,6 +396,15 @@ pas pour la présentation pure.
   désormais précisément cette erreur de fermeture. Le `[pb]` de `db-sync/pb.ts`
   et tout log de composant peuvent déclencher la course ; ne pas la traiter
   par `dangerouslyIgnoreUnhandledErrors` (masquerait les vraies erreurs).
+- **Corps de test synchrone qui dépasse le budget sous charge** : `withTimeout`
+  rejette un corps purement synchrone dès que `now() - startTime >= timeout` au
+  retour — un montage de composant + recherche catalogue coûte 1,2–2,5 s en
+  isolé et dépasse les 5 s en suite complète (pool `threads`), sans aucune
+  attente implicite à corriger. Correctif de référence : budget par fichier
+  `vi.setConfig({ testTimeout: 12_000 })`, borné et commenté avec les mesures
+  (`AddMaterielNeedsModal.test.ts`, `EventMaterielPage.journey.test.ts`,
+  `QuickAddCatalogModal.test.ts`, 12-2026) — pas un changement de config
+  global.
 
 ## Modales
 

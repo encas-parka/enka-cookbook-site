@@ -35,7 +35,9 @@
     BorrowerSpaceNotFoundError,
     type BorrowerSpace,
     type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
+  import type { BorrowerAccessStatus } from "$lib/utils/borrower-loan-policy";
   import BorrowerLoanRequestForm from "$lib/components/borrowerSpace/BorrowerLoanRequestForm.svelte";
   import BorrowerLoanActions from "$lib/components/borrowerSpace/BorrowerLoanActions.svelte";
   import {
@@ -316,6 +318,40 @@
   });
 </script>
 
+{#snippet loanRow(
+  loan: BorrowerSpaceLoan,
+  borrowerStatus: BorrowerAccessStatus,
+)}
+  <li class="border-line rounded-box border p-3 text-sm" data-loan-id={loan.id}>
+    <div class="flex flex-wrap items-center gap-2">
+      <span
+        class="badge badge-ghost"
+        data-role={borrowerStatus === "active"
+          ? "borrower-loan-phase"
+          : undefined}
+      >
+        {loanPhaseLabel(loan)}
+      </span>
+      <span class="text-base-content/60">
+        {toInputDate(loan.startDate)} → {toInputDate(loan.endDate)}
+      </span>
+    </div>
+    <p class="mt-1">{loanItemsLabel(loan)}</p>
+    {#if borrowerStatus === "active" && loan.notes}
+      <p class="text-base-content/60 mt-1 text-xs">
+        {loan.notes}
+      </p>
+    {/if}
+    <BorrowerLoanActions
+      {loan}
+      {borrowerStatus}
+      catalogue={borrowerStatus === "active" ? catalogue : undefined}
+      allowBorrowerReturn={space?.settings?.allowBorrowerReturn === true}
+      onChanged={handleRequestCreated}
+    />
+  </li>
+{/snippet}
+
 <div
   class="bg-base-200 flex min-h-dvh items-center justify-center p-4"
   transition:fade
@@ -458,38 +494,7 @@
             {:else}
               <ul class="space-y-2">
                 {#each space.loans ?? [] as loan (loan.id)}
-                  <li
-                    class="border-line rounded-box border p-3 text-sm"
-                    data-loan-id={loan.id}
-                  >
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span
-                        class="badge badge-ghost"
-                        data-role="borrower-loan-phase"
-                      >
-                        {loanPhaseLabel(loan)}
-                      </span>
-                      <span class="text-base-content/60">
-                        {toInputDate(loan.startDate)} → {toInputDate(
-                          loan.endDate,
-                        )}
-                      </span>
-                    </div>
-                    <p class="mt-1">{loanItemsLabel(loan)}</p>
-                    {#if loan.notes}
-                      <p class="text-base-content/60 mt-1 text-xs">
-                        {loan.notes}
-                      </p>
-                    {/if}
-                    <BorrowerLoanActions
-                      {loan}
-                      borrowerStatus="active"
-                      {catalogue}
-                      allowBorrowerReturn={space.settings
-                        ?.allowBorrowerReturn === true}
-                      onChanged={handleRequestCreated}
-                    />
-                  </li>
+                  {@render loanRow(loan, "active")}
                 {/each}
               </ul>
             {/if}
@@ -530,29 +535,7 @@
             {:else}
               <ul class="space-y-2">
                 {#each space.loans ?? [] as loan (loan.id)}
-                  <li
-                    class="border-line rounded-box border p-3 text-sm"
-                    data-loan-id={loan.id}
-                  >
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="badge badge-ghost">
-                        {loanPhaseLabel(loan)}
-                      </span>
-                      <span class="text-base-content/60">
-                        {toInputDate(loan.startDate)} → {toInputDate(
-                          loan.endDate,
-                        )}
-                      </span>
-                    </div>
-                    <p class="mt-1">{loanItemsLabel(loan)}</p>
-                    <BorrowerLoanActions
-                      {loan}
-                      borrowerStatus="revoked"
-                      allowBorrowerReturn={space.settings
-                        ?.allowBorrowerReturn === true}
-                      onChanged={handleRequestCreated}
-                    />
-                  </li>
+                  {@render loanRow(loan, "revoked")}
                 {/each}
               </ul>
             {/if}

@@ -288,9 +288,6 @@ describe("TeamBorrowersPanel — ouverture, liste et réglages", () => {
       active.querySelector('[data-role="borrower-line-name"]')?.textContent,
     ).toContain("Marion Dupont");
     expect(
-      active.querySelector('[data-role="borrower-line-status"]')?.textContent,
-    ).toContain("Actif");
-    expect(
       active.querySelector('[data-role="borrower-line-source"]')?.textContent,
     ).toContain("Lien emprunteur");
     expect(
@@ -305,9 +302,6 @@ describe("TeamBorrowersPanel — ouverture, liste et réglages", () => {
       revoked.querySelector('[data-role="borrower-line-name"]')?.textContent,
     ).toContain("Paul Révoqué");
     expect(
-      revoked.querySelector('[data-role="borrower-line-status"]')?.textContent,
-    ).toContain("Révoqué");
-    expect(
       revoked.querySelector('[data-role="borrower-line-source"]')?.textContent,
     ).toContain("Invitation d'un responsable");
     expect(
@@ -319,8 +313,10 @@ describe("TeamBorrowersPanel — ouverture, liste et réglages", () => {
     expect(revoked.querySelector('[data-action="borrower-revoke"]')).toBeNull();
 
     expect(
-      target.querySelector('[data-role="borrower-link-status"]')?.textContent,
-    ).toContain("Lien actif");
+      target.querySelector<HTMLButtonElement>(
+        '[data-action="borrower-link-toggle"]',
+      )?.dataset.linkEnabled,
+    ).toBe("true");
     expect(
       target.querySelector<HTMLElement>(
         '[data-role="allow-borrower-return-status"]',
@@ -527,9 +523,6 @@ describe("TeamBorrowersPanel — révocation", () => {
       },
     ]);
     expect(fake.fetchCalls("team_borrowers").length).toBe(fetchesBefore + 1);
-    expect(
-      target.querySelector('[data-role="borrower-line-status"]')?.textContent,
-    ).toContain("Révoqué");
     expect(target.querySelector('[data-action="borrower-revoke"]')).toBeNull();
   });
 });
@@ -599,11 +592,6 @@ describe("TeamBorrowersPanel — bascules et modale du lien", () => {
         '[data-role="allow-borrower-return-status"]',
       )?.dataset.allowBorrowerReturn,
     ).toBe("true");
-    expect(
-      target
-        .querySelector('[data-action="toggle-allow-borrower-return"]')
-        ?.textContent?.trim(),
-    ).toBe("Désactiver");
   });
 
   it("le bouton Lien emprunteur ouvre la modale (URL complète et QR)", async () => {

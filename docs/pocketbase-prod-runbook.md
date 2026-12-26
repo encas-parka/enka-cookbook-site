@@ -31,6 +31,21 @@ validé localement. Le pipeline n'est pas rejoué contre la prod.
 On promeut `data.db` seul (plus `storage/` si l'import contient des fichiers),
 jamais `pb_data/` en bloc ni `auxiliary.db` (logs et métadonnées de backup).
 
+### Version courante et sources officielles
+
+- **Version courante — source unique** (binaire local `pocketbase/pocketbase`
+  et image prod) : **0.41.1** au 26-12-2026. C'est le seul endroit de `docs/`
+  où la version courante est énoncée ; à chaque montée de version, ne modifier
+  que cette ligne (P4 renvoie ici). Les autres mentions `0.41.1` dans `docs/`
+  sont des **mesures historiques datées**, à conserver sauf re-mesure explicite.
+- **Dépôt officiel** : https://ganigeorgiev.com/pocketbase/pocketbase/ ;
+  releases : https://ganigeorgiev.com/pocketbase/pocketbase/releases. Depuis
+  `v0.41.0`, le projet a quitté GitHub (`pocketbase/pocketbase`, dernières
+  releases `v0.40.6`) : ne plus y chercher les versions ni les notes de release.
+- **Documentation en ligne** : https://pocketbase.io/docs/ — versionnée
+  indépendamment du binaire (ex. v0.43.3 vs binaire 0.41.1 au 26-12-2026) :
+  vérifier l'écart avant de s'appuyer sur un comportement documenté.
+
 ## 2. Préconditions
 
 | #   | Précondition              | Critère                                                                                  |
@@ -38,7 +53,7 @@ jamais `pb_data/` en bloc ni `auxiliary.db` (logs et métadonnées de backup).
 | P1  | Écritures Appwrite gelées | l'app legacy est en lecture seule ; aucun onglet chargé ne peut encore écrire             |
 | P2  | Export Appwrite frais     | `scripts_dev/appwrite-export/*.json` postérieur au gel, exporté du projet Appwrite **prod** (pas du projet de test) |
 | P3  | Contenu Hugo synchronisé  | `content/recipe` du repo site ; ack `--content-synced`                                   |
-| P4  | Même version PB           | `./pocketbase/pocketbase --version` = version de l'image prod (0.41.1 aujourd'hui)        |
+| P4  | Même version PB           | `./pocketbase/pocketbase --version` = version de l'image prod (voir § 1 « Version courante et sources officielles ») |
 | P5  | Même commit migrations    | `pocketbase/pb_migrations/` identique local/prod                                         |
 | P6  | Backup prod               | backup téléchargeable et taille > 0 — si l'instance n'a jamais démarré, noter le volume vide |
 | P7  | Restore drill             | ce backup dézippé dans un `pb_data` jetable démarre et répond 200                        |

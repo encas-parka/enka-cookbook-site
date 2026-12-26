@@ -29,7 +29,9 @@ adjacents ci-dessous (créer `architecture.md`, `pitfalls.md` ou
 - `docs/pocketbase-flux-metier.md` — flux métier (stock, emprunts, parts,
   emprunteurs d'équipe, suppressions, pages publiques).
 - `docs/pocketbase-prod-runbook.md` — cutover, promotion, exploitation prod,
-  variables d'environnement (dont les modes dry-run mail).
+  variables d'environnement (dont les modes dry-run mail) ; source unique de
+  la version courante de PocketBase et des dépôt/releases officiels
+  (§ *Version courante et sources officielles*).
 - `docs/svelte-app.md` — architecture SPA, conventions, pages et espaces hors
   sync (dont l'Espace emprunteur).
 - `docs/ui-conventions.md` — conventions UI/UX effectivement en vigueur

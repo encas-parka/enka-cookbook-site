@@ -788,9 +788,11 @@ est connu au site (restent génériques : boucle de snapshot de
 `recipe-revisions.pb.js`, abstraction `lib/mailings.js` pour doubles de
 test ; canon complet dans
 [pocketbase_collections.md](pocketbase_collections.md) § Hooks et routes
-serveur). Le moteur goja accepte l'ES2020 courant : les contraintes réelles
-sont CommonJS, `require(__hooks + …)` dans le handler, pas d'handler async
-ni d'état mutable partagé. Le probe
+serveur). Le moteur goja accepte l'ES6+ courant (`ECMAScript 5.1(+)`, sans borne
+d'édition officielle ; voir [pocketbase_collections.md](pocketbase_collections.md)
+§ *Hooks et routes serveur*) : les contraintes réelles sont CommonJS,
+`require(__hooks + …)` dans le handler, pas d'handler async ni d'état
+mutable partagé. Le probe
 [`probe-t19-materiel-delete.ts`](../scripts_dev/probe-t19-materiel-delete.ts)
 vérifie le branchement réel (refus, tombstone, détachement, projection
 conservée).

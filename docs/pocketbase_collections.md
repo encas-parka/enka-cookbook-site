@@ -895,14 +895,21 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
 
 ## Hooks et routes serveur
 
-Runtime : **JSVM (goja, PocketBase 0.41.1)** — tous les hooks vivent dans
-`pocketbase/pb_hooks/` en `.pb.js`. Le moteur accepte l'ES2020 courant
-(`const`/`let`, arrows, template literals, déstructuration, optional
-chaining, `Array.at`…) ; le style `var`/function des fichiers existants est
-une cohérence locale, pas une contrainte moteur. Les vraies contraintes,
-mesurées sur 0.41.1 : pas d'ESM (`require()` CommonJS uniquement) ;
-handlers non-async, sérialisés puis rejoués isolément — toute aide se
-charge **dans** le handler par `require(__hooks + "/lib/…")` (chemin absolu
+Runtime : **JSVM (goja)** — tous les hooks vivent dans
+`pocketbase/pb_hooks/` en `.pb.js`. Version courante, dépôt officiel et
+historique des mesures :
+[pocketbase-prod-runbook.md](pocketbase-prod-runbook.md) § *Version courante
+et sources officielles* (les `0.41.1` ci-dessous sont des mesures datées,
+pas une assertion de version courante). Le moteur est `ECMAScript 5.1(+)` :
+ES6+ courant (`const`/`let`, arrows, template literals, déstructuration,
+optional chaining, `Array.at`…) et au-delà partiel, sans borne d'édition
+officielle (goja n'annonce pas « ES2020 ») ; le style `var`/function des
+fichiers existants est une cohérence locale, pas une contrainte moteur.
+Doctrine pour les nouveaux fichiers : CJS moderne (`const`/`let`, arrows,
+`module.exports`), handlers synchrones. Les vraies contraintes, mesurées
+sur 0.41.1 : pas d'ESM (`require()` CommonJS uniquement) ; handlers
+non-async, sérialisés puis rejoués isolément — toute aide se charge
+**dans** le handler par `require(__hooks + "/lib/…")` (chemin absolu
 `__hooks` : les chemins relatifs se résolvent depuis le répertoire de
 travail du processus, pas depuis le fichier) ; pas d'état mutable partagé
 entre handlers. Un `require` relatif inter-libs fonctionnerait en JSVM

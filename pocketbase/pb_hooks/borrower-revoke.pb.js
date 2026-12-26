@@ -9,7 +9,11 @@
  * (`ownerId = team`, `borrowerUser = user`) passent `canceled` dans la même
  * transaction, avec tampon de clôture et entrée journal `amended` portant un
  * `entryId` généré côté serveur (collision vérifiée contre le journal
- * stocké, acteur = owner). Les prêts `accepted` restent intacts.
+ * stocké, acteur = owner). Pour ces prêts `asked` annulés, la projection
+ * `event_materiel` est retirée dans la même transaction
+ * (`lib/event-materiel-projection.js`, mode `remove`, lignes de leurs
+ * événements, `loanIds` de tous les prêts annulés). Les prêts `accepted`
+ * restent intacts.
  *
  * Body : { borrowerId }
  * Réponse 200 : la ligne projetée `{id, team, user, status, source,
@@ -33,6 +37,7 @@ routerAdd(
     var admin = require(__hooks + "/lib/borrower-admin.js");
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
+    var projection = require(__hooks + "/lib/event-materiel-projection.js");
     var borrowerNotifications = require(
       __hooks + "/lib/borrower-notifications.js",
     );
@@ -86,6 +91,19 @@ routerAdd(
         completedAt: record.getString("completedAt") || "",
         completedById: record.getString("completedById") || "",
         completedByName: record.getString("completedByName") || "",
+      };
+    };
+
+    var toRawRow = function (rowRecord) {
+      return {
+        id: rowRecord.id,
+        eventId: rowRecord.getString("eventId") || "",
+        name: rowRecord.getString("name") || "",
+        quantity: rowRecord.getFloat("quantity"),
+        status: rowRecord.getString("status") || "",
+        groupId: rowRecord.getString("groupId") || "",
+        loanId: rowRecord.getString("loanId") || "",
+        sourceMaterielId: rowRecord.getString("sourceMaterielId") || "",
       };
     };
 
@@ -146,6 +164,7 @@ routerAdd(
         0,
         { teamId: teamId, userId: borrowerUserId },
       );
+      var canceledLoanIds = [];
       for (var i = 0; i < askedLoans.length; i++) {
         var loan = askedLoans[i];
         var loanFact = readLoanFact(loan);
@@ -176,6 +195,51 @@ routerAdd(
           }
         }
         txApp.save(loan);
+        canceledLoanIds.push(loan.id);
+      }
+
+      // Projection retirée pour chacun des prêts annulés (allocations par
+      // `loanId`, headers auto-créés devenus vides) dans la même transaction.
+      if (canceledLoanIds.length > 0) {
+        var touchedEventIds = [];
+        var rows = [];
+        for (var c = 0; c < canceledLoanIds.length; c++) {
+          var loanRowRecords = txApp.findRecordsByFilter(
+            "event_materiel",
+            "loanId = {:loanId}",
+            "",
+            999,
+            0,
+            { loanId: canceledLoanIds[c] },
+          );
+          for (var lr = 0; lr < loanRowRecords.length; lr++) {
+            var rowEventId = loanRowRecords[lr].getString("eventId") || "";
+            if (rowEventId && touchedEventIds.indexOf(rowEventId) === -1) {
+              touchedEventIds.push(rowEventId);
+            }
+          }
+        }
+        for (var e = 0; e < touchedEventIds.length; e++) {
+          var eventRows = txApp.findAllRecords(
+            "event_materiel",
+            $dbx.hashExp({ eventId: touchedEventIds[e] }),
+          );
+          for (var r = 0; r < eventRows.length; r++) {
+            rows.push(toRawRow(eventRows[r]));
+          }
+        }
+        var plan = projection.planProjection({
+          mode: "remove",
+          rows: rows,
+          loanIds: canceledLoanIds,
+        });
+        for (var d = 0; d < plan.deleteIds.length; d++) {
+          var toDelete = txApp.findRecordById(
+            "event_materiel",
+            plan.deleteIds[d],
+          );
+          txApp.delete(toDelete);
+        }
       }
 
       var recipient = [];

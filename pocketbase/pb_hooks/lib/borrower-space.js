@@ -11,20 +11,27 @@
  *   - `resolveStatus` : `member` (membre ou owner de l'équipe), `active`
  *     (ligne active), `revoked` (ligne révoquée), `none` sinon ;
  *   - `projectLoan` / `projectLoans` : projection minimale d'un prêt — id,
- *     statut, dates, items réduits à `{materielId, materielName, quantity,
+ *     statut, dates, événement lié (`eventId`/`eventName`, chaînes vides si
+ *     absent), items réduits à `{materielId, materielName, quantity,
  *     lostQuantity, brokenQuantity}`, notes, tampons de clôture, journal
  *     réduit à `{at, actorName, action}` (jamais `actorId` ni `entryId`) ;
+ *   - `projectEvents` : filtre et projette les événements liables de l'Espace
+ *     `active` — participants P1 (prédicat `isEventParticipant` injecté,
+ *     `lib/event-participant.js`), non `canceled`/`archive`, `dateEnd` absent
+ *     ou ≥ `today` — en `{id, name, dateStart, dateEnd}` ;
  *   - `buildContactUrl` : `/cantines/{slug}` seulement pour un statut
  *     `revoked` quand une page d'équipe est publiée avec formulaire de
  *     contact actif ; vide sinon ;
  *   - `buildSpaceResponse` : forme exacte de la réponse 200 —
- *     `{status, team?, settings?, loans?, catalogue?, contactUrl}` : `team`
- *     pour `member`/`active`/`revoked`, absent pour `none` (aucune fuite du
- *     nom) ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et
- *     `loans` pour `active`/`revoked` seulement ; `catalogue` pour `active`
- *     seulement quand une période valide a été calculée côté handler —
- *     projection `{id, name, available}` filtrée à `available > 0`, jamais
- *     `quantity`, `repairQuantity` ni `type` ; clé absente sinon.
+ *     `{status, team?, settings?, loans?, events?, catalogue?, contactUrl}` :
+ *     `team` pour `member`/`active`/`revoked`, absent pour `none` (aucune fuite
+ *     du nom) ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne),
+ *     `loans` et `events` pour `active`/`revoked` — `events` pour `active`
+ *     seulement, toujours présent (tableau, éventuellement vide), absent pour
+ *     `member`/`revoked`/`none` ; `catalogue` pour `active` seulement quand une
+ *     période valide a été calculée côté handler — projection
+ *     `{id, name, available}` filtrée à `available > 0`, jamais `quantity`,
+ *     `repairQuantity` ni `type` ; clé absente sinon.
  *
  * Chargé par `require(__hooks + "/lib/borrower-space.js")` DANS le handler :
  * les handlers JSVM sont sérialisés puis rejoués isolément. Sans état mutable.
@@ -103,6 +110,23 @@ function finiteNumber(value) {
   return typeof value === "number" && isFinite(value) ? value : 0;
 }
 
+/**
+ * Jour `YYYY-MM-DD` extrait lexicalement d'une date PocketBase
+ * (`YYYY-MM-DD HH:mm:ss.SSSZ` ou ISO) ; chaîne vide si absent ou illisible.
+ *
+ * @param {*} value
+ * @returns {string}
+ */
+function dayKey(value) {
+  if (typeof value !== "string") return "";
+  var match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!match) return "";
+  var month = Number(match[2]);
+  var day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "";
+  return match[1] + "-" + match[2] + "-" + match[3];
+}
+
 function projectMateriels(raw) {
   var items = parseArrayOrJson(raw);
   var out = [];
@@ -140,9 +164,9 @@ function projectModifications(raw) {
  * d'acteurs ni données internes d'équipe.
  *
  * @param {{id?: string, status?: string, startDate?: string,
- *   endDate?: string, expectedReturnDate?: string, materiels?: *,
- *   notes?: string, returnNotes?: string, returnedAt?: string,
- *   completedAt?: string, completedByName?: string,
+ *   endDate?: string, expectedReturnDate?: string, eventId?: string,
+ *   eventName?: string, materiels?: *, notes?: string, returnNotes?: string,
+ *   returnedAt?: string, completedAt?: string, completedByName?: string,
  *   modifications?: *}} loan faits plats relus par le handler
  * @returns {object}
  */
@@ -154,6 +178,8 @@ function projectLoan(loan) {
     startDate: text(source.startDate),
     endDate: text(source.endDate),
     expectedReturnDate: text(source.expectedReturnDate),
+    eventId: text(source.eventId),
+    eventName: text(source.eventName),
     materiels: projectMateriels(source.materiels),
     notes: text(source.notes),
     returnNotes: text(source.returnNotes),
@@ -172,6 +198,91 @@ function projectLoans(loans) {
   var list = Array.isArray(loans) ? loans : [];
   var out = [];
   for (var i = 0; i < list.length; i++) out.push(projectLoan(list[i]));
+  return out;
+}
+
+/**
+ * Événements liables de l'Espace emprunteur (`active` seulement) : garde les
+ * événements où l'appelant est participant P1 (prédicat `isEventParticipant`
+ * injecté depuis `lib/event-participant.js`), non `canceled`/`archive`, dont
+ * `dateEnd` est absent ou ≥ `today` (jour résolu `YYYY-MM-DD`). Projette
+ * seulement `{id, name, dateStart, dateEnd}`.
+ *
+ * @param {Array<{id?: string, name?: string, dateStart?: string,
+ *   dateEnd?: string, status?: string, createdBy?: string,
+ *   guestUsers?: string[], teamsMembers?: string[]}>} events faits
+ *   événements relus par le handler (`events.teams` → `teams.members` aplatis)
+ * @param {string} today jour de référence `YYYY-MM-DD`
+ * @param {string} userId appelant
+ * @param {Function} isEventParticipant prédicat P1 obligatoire
+ *   (`isEventParticipant` de `lib/event-participant.js`)
+ * @returns {Array<{id: string, name: string, dateStart: string,
+ *   dateEnd: string}>}
+ */
+function projectEvents(events, today, userId, isEventParticipant) {
+  if (typeof isEventParticipant !== "function") {
+    throw new Error(
+      "projectEvents: isEventParticipant requis (lib/event-participant.js)",
+    );
+  }
+  var list = Array.isArray(events) ? events : [];
+  var referenceDay = dayKey(today);
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var event = list[i];
+    if (!event || typeof event !== "object") continue;
+    var id = text(event.id);
+    if (!id) continue;
+    var status = text(event.status);
+    if (status === "canceled" || status === "archive") continue;
+    var dateEnd = text(event.dateEnd);
+    var endDay = dayKey(dateEnd);
+    if (referenceDay && endDay && endDay < referenceDay) continue;
+    var participant = isEventParticipant(
+      {
+        createdBy: text(event.createdBy),
+        guestUsers: Array.isArray(event.guestUsers) ? event.guestUsers : [],
+        teamsMembers: Array.isArray(event.teamsMembers)
+          ? event.teamsMembers
+          : [],
+      },
+      userId,
+    );
+    if (!participant) continue;
+    out.push({
+      id: id,
+      name: text(event.name),
+      dateStart: text(event.dateStart),
+      dateEnd: dateEnd,
+    });
+  }
+  return out;
+}
+
+/**
+ * Projection défensive des événements de l'Espace : `{id, name, dateStart,
+ * dateEnd}` seulement (aucune fuite de statut, `createdBy`, `guestUsers` ni
+ * `teamsMembers`).
+ *
+ * @param {*} raw
+ * @returns {Array<{id: string, name: string, dateStart: string,
+ *   dateEnd: string}>}
+ */
+function projectEventList(raw) {
+  if (!Array.isArray(raw)) return [];
+  var out = [];
+  for (var i = 0; i < raw.length; i++) {
+    var item = raw[i];
+    if (!item || typeof item !== "object") continue;
+    var id = text(item.id);
+    if (!id) continue;
+    out.push({
+      id: id,
+      name: text(item.name),
+      dateStart: text(item.dateStart),
+      dateEnd: text(item.dateEnd),
+    });
+  }
   return out;
 }
 
@@ -228,6 +339,8 @@ function projectCatalogue(raw) {
  * @param {{id?: string, name?: string}} [facts.team]
  * @param {{allowBorrowerReturn?: boolean}|null} [facts.settings]
  * @param {Array<object>} [facts.loans] faits plats des prêts filtrés
+ * @param {Array<object>} [facts.events] événements filtrés par
+ *   `projectEvents` (statut `active` seulement ; absent = `[]`)
  * @param {{published?: boolean, contactFormEnabled?: boolean,
  *   slug?: string}|null} [facts.teamPage]
  * @param {Array<object>|null} [facts.catalogue] disponibilité calculée par
@@ -260,8 +373,11 @@ function buildSpaceResponse(facts) {
     loans: projectLoans(input.loans),
     contactUrl: buildContactUrl(status, input.teamPage),
   };
-  if (status === "active" && Array.isArray(input.catalogue)) {
-    response.catalogue = projectCatalogue(input.catalogue);
+  if (status === "active") {
+    response.events = projectEventList(input.events);
+    if (Array.isArray(input.catalogue)) {
+      response.catalogue = projectCatalogue(input.catalogue);
+    }
   }
   return response;
 }
@@ -274,6 +390,7 @@ module.exports = {
   resolveStatus: resolveStatus,
   projectLoan: projectLoan,
   projectLoans: projectLoans,
+  projectEvents: projectEvents,
   projectCatalogue: projectCatalogue,
   buildContactUrl: buildContactUrl,
   buildSpaceResponse: buildSpaceResponse,

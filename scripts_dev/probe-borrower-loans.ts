@@ -7,7 +7,8 @@
  *
  * Vérifie le branchement réel :
  *   - enveloppes (401 sans session, 404 prêt inconnu, 400 sans entryId ou
- *     avec un champ interdit) ;
+ *     avec un champ interdit `ownerId`/`status`/`borrowerUser`/`responsibleId` ;
+ *     `eventName` ignoré, forcé serveur) ;
  *   - édition `asked`, `accepted` avant/au jour de début (champs restreints le
  *     jour de début), refus après le jour de début et sur terminal/retourné ;
  *   - validation dates/catalogue/quantités/stock exploitable frais/notes et
@@ -20,12 +21,14 @@
  *   - autorisations : emprunteur actif/révoqué par équipe du prêt,
  *     multi-équipes, autre emprunteur / outsider / membre / équipe sans ligne ;
  *   - annulation active (`asked`/`accepted` jusqu'au jour de début inclus) et
- *     révoquée (`accepted` seulement), aucune projection d'événement ;
+ *     révoquée (`accepted` seulement) — prêts sans événement lié : aucune
+ *     projection d'événement créée ni retirée ;
  *   - déclaration de retour : réglage `allowBorrowerReturn` requis (403 sinon,
  *     actif comme révoqué), validation des déclarations bornées, stock frais
  *     décrémenté / `repairQuantity` incrémenté, refus perte > stock frais,
  *     clôture `completed` tamponnée + journal `amended`, idempotence/rejeu
- *     sans double décrément, aucune projection d'événement ;
+ *     sans double décrément — prêts sans événement lié : aucune projection
+ *     d'événement créée ni retirée ;
  *   - SSE reçu par un membre abonné et bump `updated` (update, cancel et
  *     retour, prêt et matériels).
  *
@@ -169,6 +172,8 @@ const PROJECTED_KEYS = keysOf({
   startDate: "",
   endDate: "",
   expectedReturnDate: "",
+  eventId: "",
+  eventName: "",
   materiels: [],
   notes: "",
   returnNotes: "",
@@ -317,8 +322,6 @@ async function main(): Promise<void> {
     });
     const forbiddenStatuses: number[] = [];
     for (const field of [
-      "eventId",
-      "eventName",
       "ownerId",
       "status",
       "borrowerUser",
@@ -341,7 +344,7 @@ async function main(): Promise<void> {
         unknownLoan.status === 404 &&
         noEntry.status === 400 &&
         noLoanId.status === 400 &&
-        forbiddenStatuses.length === 6 &&
+        forbiddenStatuses.length === 4 &&
         forbiddenStatuses.every((status) => status === 400) &&
         modificationsOf(envelopeAfter).length === 0,
       `sansAuth=${noAuth.status}, inconnu=${unknownLoan.status}, sansEntry=${noEntry.status}, sansLoan=${noLoanId.status}, interdits=${forbiddenStatuses.join(",")}`,
@@ -361,6 +364,7 @@ async function main(): Promise<void> {
         { materielId: ballon.id, materielName: "Faux nom", quantity: 3 },
       ],
       notes: "Note modifiée",
+      eventName: "Nom client piege",
     });
     const updStored = await adminLoan(envelopeLoan.id);
     const updStoredMods = modificationsOf(updStored);
@@ -372,6 +376,8 @@ async function main(): Promise<void> {
         String(updateRes.json?.startDate ?? "").startsWith(day(5)) &&
         String(updateRes.json?.endDate ?? "").startsWith(day(7)) &&
         updateRes.json?.notes === "Note modifiée" &&
+        updateRes.json?.eventId === "" &&
+        updateRes.json?.eventName === "" &&
         Array.isArray(updateRes.json?.materiels) &&
         updateRes.json.materiels[0]?.materielName === ballon.name &&
         updateRes.json.materiels[0]?.quantity === 3 &&
@@ -395,6 +401,8 @@ async function main(): Promise<void> {
         updStored.borrowerUser === actors.borrower.id &&
         updStored.ownerId === teamA.id &&
         updStored.createdBy === actors.borrower.id &&
+        updStored.eventId === "" &&
+        updStored.eventName === "" &&
         updStored.completedAt === "" &&
         updStored.completedById === "",
       `→ ${updateRes.status} ${JSON.stringify({

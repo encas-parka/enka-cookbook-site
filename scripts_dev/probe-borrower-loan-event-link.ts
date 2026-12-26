@@ -16,7 +16,19 @@
  *     d'autres champs modifiés → accepté sans revalidation ; changement hors
  *     fenêtre `canEditEvent` → refusé ; détachement (`eventId` vide) →
  *     projection retirée ; changement vers non P1 / passé refusé ; la réponse
- *     `borrower-loan-update` porte `eventId` et `eventName`.
+ *     `borrower-loan-update` porte `eventId` et `eventName` ;
+ *   - cycle de vie : acceptation par l'équipe (prêt `accepted`) → allocation
+ *     `confirmed` ; retour (`borrower-loan-return`) → projection conservée
+ *     `confirmed` avec `materiels` (`lost`/`broken`) ; annulation
+ *     (`borrower-loan-cancel`) → projection retirée (allocation et header
+ *     auto-créé, aucune orpheline) ; révocation (`borrower-revoke`) → prêts
+ *     `asked` annulés, projection retirée pour chacun ;
+ *   - `borrower-space` `active` : `events` présent (P1 non `canceled`/`archive`
+ *     et non passés ; passés, `canceled`, `archive`, non P1 absents), `loans`
+ *     portant `eventId`/`eventName` ; `revoked` : pas de clé `events`, `loans`
+ *     portant `eventId`/`eventName` ;
+ *   - superuser : routes inchangées (auth hors `users` non atteignable sur ce
+ *     schéma, seule collection d'auth `users` + `_superusers`).
  *
  * Rejouable : `bun run scripts_dev/probe-borrower-loan-event-link.ts`
  * (instance jetable sur port 18099, supprimée en sortie).
@@ -48,6 +60,32 @@ function sortRows(rows: any[]): any[] {
 function messageOf(response: { json?: any }): string {
   return String(response.json?.message ?? "");
 }
+
+function keysOf(value: unknown): string {
+  return JSON.stringify(
+    Object.keys((value ?? {}) as Record<string, unknown>).sort(),
+  );
+}
+
+function jsonArray(value: unknown): any[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string" && value) {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+const EVENT_KEYS = keysOf({
+  id: "",
+  name: "",
+  dateStart: "",
+  dateEnd: "",
+});
 
 async function main(): Promise<void> {
   const failures: CheckFailure[] = [];
@@ -123,6 +161,38 @@ async function main(): Promise<void> {
       json: body,
     });
 
+  const patchLoan = (
+    loanId: string,
+    body: Record<string, unknown>,
+    token = actors.owner.token,
+  ) =>
+    ctx.request(`/api/collections/materiel_loan/records/${loanId}`, {
+      method: "PATCH",
+      token,
+      json: body,
+    });
+
+  const callCancel = (body: Record<string, unknown>) =>
+    ctx.request("/api/enka/borrower-loan-cancel", {
+      method: "POST",
+      token: actors.borrower.token,
+      json: { clientToday: today, ...body },
+    });
+
+  const callReturn = (body: Record<string, unknown>) =>
+    ctx.request("/api/enka/borrower-loan-return", {
+      method: "POST",
+      token: actors.borrower.token,
+      json: { clientToday: today, ...body },
+    });
+
+  const callRevoke = (body: Record<string, unknown>, token: string) =>
+    ctx.request("/api/enka/borrower-revoke", {
+      method: "POST",
+      token,
+      json: body,
+    });
+
   try {
     // --- Équipe, matériel, ligne emprunteur et événements dédiés ---------
     const teamLink = await ctx.createTeam({
@@ -130,12 +200,22 @@ async function main(): Promise<void> {
       owners: [actors.owner.id],
       members: [actors.owner.id],
     });
-    await ctx.createBorrowerLine({
+    const borrowerLine = await ctx.createBorrowerLine({
       team: teamLink.id,
       user: actors.borrower.id,
       status: "active",
       source: "link",
     });
+    await ctx.createBorrowerSettings({
+      team: teamLink.id,
+      allowBorrowerReturn: true,
+    });
+    const callSpace = (body: Record<string, unknown> = {}, token?: string) =>
+      ctx.request("/api/enka/borrower-space", {
+        method: "POST",
+        token: token ?? actors.borrower.token,
+        json: { clientToday: today, teamId: teamLink.id, ...body },
+      });
     const matLink = await ctx.createMateriel({
       name: `Ballon lien ${suffix}`,
       teamId: teamLink.id,
@@ -508,13 +588,400 @@ async function main(): Promise<void> {
         ).length === 0,
       `→ ${detachRes.status}:${messageOf(detachRes)} response=${detachRes.json?.eventId}/${detachRes.json?.eventName} stored=${loan1AfterDetach.eventId}/${loan1AfterDetach.eventName} rows=${loan1RowsAfterDetach.length}`,
     );
+
+    // =====================================================================
+    // 9. Cycle de vie — acceptation par l'équipe : to_check → confirmed
+    // =====================================================================
+    const eventLife = await createEvent({
+      name: `Evenement cycle ${suffix}`,
+      createdBy: actors.owner.id,
+      status: "confirmed",
+      guestUsers: [actors.borrower.id],
+      dateStart: day(0),
+      dateEnd: day(5),
+    });
+    const eventLifeTeams = await createEvent({
+      name: `Evenement cycle equipes ${suffix}`,
+      createdBy: actors.owner.id,
+      status: "proposition",
+      teams: [eventTeam.id],
+      dateStart: day(1),
+      dateEnd: day(6),
+    });
+
+    const cycleCreateRes = await createAsBorrower({
+      eventId: eventLife.id,
+      notes: "cycle-acceptation",
+      materiels: [
+        { materielId: matLink.id, materielName: "Faux", quantity: 2 },
+      ],
+    });
+    const cycleLoan = (cycleCreateRes.json ?? {}) as Record<string, any>;
+    const cycleRowsBefore = cycleLoan.id
+      ? await rowsByLoanInEvent(cycleLoan.id, eventLife.id)
+      : [];
+    const cycleAllocBefore = cycleRowsBefore.find((row) => row.groupId);
+    const acceptRes = cycleLoan.id
+      ? await patchLoan(cycleLoan.id, { status: "accepted" })
+      : null;
+    const cycleStored = cycleLoan.id ? await adminLoan(cycleLoan.id) : null;
+    const cycleRowsAfter = cycleLoan.id
+      ? await rowsByLoanInEvent(cycleLoan.id, eventLife.id)
+      : [];
+    const cycleAllocAfter = cycleRowsAfter.find((row) => row.groupId);
+    const cycleHeaderAfter = cycleRowsAfter.find((row) => !row.groupId);
+    check(
+      failures,
+      "cycle-acceptation-allocation-confirmee",
+      (cycleCreateRes.status === 200 || cycleCreateRes.status === 201) &&
+        !!cycleLoan.id &&
+        cycleRowsBefore.length === 2 &&
+        cycleAllocBefore?.status === "to_check" &&
+        !!acceptRes &&
+        acceptRes.status === 200 &&
+        cycleStored?.status === "accepted" &&
+        cycleRowsAfter.length === 2 &&
+        cycleAllocAfter?.status === "confirmed" &&
+        cycleAllocAfter?.quantity === 2 &&
+        cycleAllocAfter?.eventId === eventLife.id &&
+        cycleHeaderAfter?.loanId === cycleLoan.id &&
+        cycleHeaderAfter?.eventId === eventLife.id,
+      `→ create=${cycleCreateRes.status}:${messageOf(cycleCreateRes)} avant=${cycleRowsBefore.length}/${cycleAllocBefore?.status} accept=${acceptRes?.status}:${acceptRes ? messageOf(acceptRes) : "n/a"} stocke=${cycleStored?.status} apres=${cycleRowsAfter.length}/${cycleAllocAfter?.status}/${cycleAllocAfter?.quantity} header=${cycleHeaderAfter?.loanId}`,
+    );
+
+    // =====================================================================
+    // 10. Cycle de vie — retour : projection conservée confirmed, materiels
+    //     avec lost/broken
+    // =====================================================================
+    const cycleReturnRes = cycleLoan.id
+      ? await callReturn({
+          loanId: cycleLoan.id,
+          entryId: "cycle-retour-0001",
+          return: [
+            { materielId: matLink.id, lostQuantity: 1, brokenQuantity: 0 },
+          ],
+          returnNotes: "Retour cycle",
+        })
+      : null;
+    const cycleAfterReturn = cycleLoan.id
+      ? await adminLoan(cycleLoan.id)
+      : null;
+    const cycleRowsAfterReturn = cycleLoan.id
+      ? await rowsByLoanInEvent(cycleLoan.id, eventLife.id)
+      : [];
+    const cycleAllocReturn = cycleRowsAfterReturn.find((row) => row.groupId);
+    const cycleHeaderReturn = cycleRowsAfterReturn.find((row) => !row.groupId);
+    const cycleMaterielsAfterReturn = jsonArray(cycleAfterReturn?.materiels);
+    const matAfterReturnRes = await ctx.getRecord(
+      "materiel",
+      matLink.id,
+      adminToken,
+    );
+    const matAfterReturn = (matAfterReturnRes.json ?? {}) as Record<
+      string,
+      any
+    >;
+    check(
+      failures,
+      "cycle-retour-conserve-projection-confirmee",
+      cycleReturnRes?.status === 200 &&
+        cycleReturnRes.json?.status === "completed" &&
+        cycleReturnRes.json?.eventId === eventLife.id &&
+        cycleReturnRes.json?.eventName === eventLife.name &&
+        cycleAfterReturn?.status === "completed" &&
+        cycleAfterReturn?.eventId === eventLife.id &&
+        cycleMaterielsAfterReturn.length === 1 &&
+        cycleMaterielsAfterReturn[0]?.materielId === matLink.id &&
+        cycleMaterielsAfterReturn[0]?.quantity === 2 &&
+        cycleMaterielsAfterReturn[0]?.lostQuantity === 1 &&
+        cycleMaterielsAfterReturn[0]?.brokenQuantity === 0 &&
+        matAfterReturn.quantity === 4 &&
+        cycleRowsAfterReturn.length === 2 &&
+        cycleAllocReturn?.status === "confirmed" &&
+        cycleAllocReturn?.quantity === 2 &&
+        cycleAllocReturn?.eventId === eventLife.id &&
+        cycleHeaderReturn?.loanId === cycleLoan.id,
+      `→ ${cycleReturnRes?.status}:${cycleReturnRes ? messageOf(cycleReturnRes) : "n/a"} reponse=${cycleReturnRes?.json?.status}/${cycleReturnRes?.json?.eventId}/${cycleReturnRes?.json?.eventName} stocke=${cycleAfterReturn?.status}/${cycleAfterReturn?.eventId} mat=${JSON.stringify(cycleMaterielsAfterReturn)} stock=${matAfterReturn.quantity} rows=${cycleRowsAfterReturn.length}/${cycleAllocReturn?.status}/${cycleAllocReturn?.quantity} header=${cycleHeaderReturn?.loanId}`,
+    );
+
+    // =====================================================================
+    // 11. Cycle de vie — annulation : projection retirée, aucune orpheline
+    // =====================================================================
+    const cancelCreateRes = await createAsBorrower({
+      eventId: eventP1.id,
+      notes: "cycle-annulation",
+      materiels: [
+        { materielId: matLink.id, materielName: "Faux", quantity: 1 },
+      ],
+    });
+    const cancelLoan = (cancelCreateRes.json ?? {}) as Record<string, any>;
+    const cancelRowsBefore = cancelLoan.id
+      ? await rowsByLoanInEvent(cancelLoan.id, eventP1.id)
+      : [];
+    const cancelAllocBefore = cancelRowsBefore.find((row) => row.groupId);
+    const cancelRes = cancelLoan.id
+      ? await callCancel({
+          loanId: cancelLoan.id,
+          entryId: "cycle-annulation-0001",
+        })
+      : null;
+    const cancelStored = cancelLoan.id ? await adminLoan(cancelLoan.id) : null;
+    const cancelRowsAfter = cancelLoan.id
+      ? await rowsByLoan(cancelLoan.id)
+      : [];
+    const eventP1RowsAfterCancel = await rowsByEvent(eventP1.id);
+    check(
+      failures,
+      "cycle-annulation-retire-projection-sans-orpheline",
+      (cancelCreateRes.status === 200 || cancelCreateRes.status === 201) &&
+        !!cancelLoan.id &&
+        cancelRowsBefore.length === 2 &&
+        cancelAllocBefore?.status === "to_check" &&
+        !!cancelRes &&
+        cancelRes.status === 200 &&
+        cancelRes.json?.status === "canceled" &&
+        cancelRes.json?.eventId === eventP1.id &&
+        cancelRes.json?.eventName === eventP1.name &&
+        cancelStored?.status === "canceled" &&
+        cancelRowsAfter.length === 0 &&
+        eventP1RowsAfterCancel.length === 0,
+      `→ create=${cancelCreateRes.status}:${messageOf(cancelCreateRes)} avant=${cancelRowsBefore.length}/${cancelAllocBefore?.status} cancel=${cancelRes?.status}:${cancelRes ? messageOf(cancelRes) : "n/a"} reponse=${cancelRes?.json?.status}/${cancelRes?.json?.eventId}/${cancelRes?.json?.eventName} stocke=${cancelStored?.status} rows=${cancelRowsAfter.length} event=${eventP1RowsAfterCancel.length}`,
+    );
+
+    // =====================================================================
+    // 12. Préparation révocation + espace active : événements P1 filtrés et
+    //     prêts porteurs d'eventId/eventName
+    // =====================================================================
+    const revLoanACreate = await createAsBorrower({
+      eventId: eventLife.id,
+      notes: "revocation-a",
+      materiels: [
+        { materielId: matLink.id, materielName: "Faux", quantity: 1 },
+      ],
+    });
+    const revLoanA = (revLoanACreate.json ?? {}) as Record<string, any>;
+    const revLoanBCreate = await createAsBorrower({
+      eventId: eventP1.id,
+      notes: "revocation-b",
+      materiels: [
+        { materielId: matLink.id, materielName: "Faux", quantity: 1 },
+      ],
+    });
+    const revLoanB = (revLoanBCreate.json ?? {}) as Record<string, any>;
+    const keptCreateRes = await createAsBorrower({
+      eventId: eventLife.id,
+      notes: "conserve-apres-revocation",
+      materiels: [
+        { materielId: matLink.id, materielName: "Faux", quantity: 1 },
+      ],
+    });
+    const keptLoan = (keptCreateRes.json ?? {}) as Record<string, any>;
+    const keptAcceptRes = keptLoan.id
+      ? await patchLoan(keptLoan.id, { status: "accepted" })
+      : null;
+
+    const spaceActiveRes = await callSpace();
+    const activeEvents = Array.isArray(spaceActiveRes.json?.events)
+      ? (spaceActiveRes.json.events as any[])
+      : [];
+    const activeEventIds = activeEvents
+      .map((event) => String(event?.id ?? ""))
+      .sort();
+    const expectedEventIds = [
+      eventP1.id,
+      eventLife.id,
+      eventLifeTeams.id,
+    ].sort();
+    const excludedEventIds = [
+      eventP1Teams.id,
+      eventCanceled.id,
+      eventArchive.id,
+      eventPast.id,
+      eventNonP1.id,
+    ];
+    const activeLoans = Array.isArray(spaceActiveRes.json?.loans)
+      ? (spaceActiveRes.json.loans as any[])
+      : [];
+    const activeLoanById = (id: string) =>
+      activeLoans.find((loan) => loan?.id === id);
+    check(
+      failures,
+      "space-active-events-p1-et-prets-evenement",
+      spaceActiveRes.status === 200 &&
+        spaceActiveRes.json?.status === "active" &&
+        Object.prototype.hasOwnProperty.call(
+          spaceActiveRes.json ?? {},
+          "events",
+        ) &&
+        activeEventIds.length === expectedEventIds.length &&
+        activeEventIds.every((id, index) => id === expectedEventIds[index]) &&
+        activeEvents.every(
+          (event) => keysOf(event) === EVENT_KEYS && !!event?.name,
+        ) &&
+        excludedEventIds.every((id) => !activeEventIds.includes(id)) &&
+        activeEvents.find((event) => event.id === eventLife.id)?.name ===
+          eventLife.name &&
+        !JSON.stringify(activeEvents).includes("teamsMembers") &&
+        !JSON.stringify(activeEvents).includes("guestUsers") &&
+        activeLoans.length > 0 &&
+        activeLoans.every(
+          (loan) =>
+            Object.prototype.hasOwnProperty.call(loan, "eventId") &&
+            Object.prototype.hasOwnProperty.call(loan, "eventName") &&
+            typeof loan.eventId === "string" &&
+            typeof loan.eventName === "string",
+        ) &&
+        activeLoanById(cycleLoan.id)?.eventId === eventLife.id &&
+        activeLoanById(cycleLoan.id)?.eventName === eventLife.name &&
+        activeLoanById(keptLoan.id)?.eventId === eventLife.id &&
+        activeLoanById(keptLoan.id)?.eventName === eventLife.name &&
+        activeLoanById(loanNoEvent.id)?.eventId === "" &&
+        activeLoanById(loanNoEvent.id)?.eventName === "",
+      `→ ${spaceActiveRes.status}:${messageOf(spaceActiveRes)} status=${spaceActiveRes.json?.status} events=${JSON.stringify(activeEvents.map((e) => [e.id, e.name]))} attendus=${JSON.stringify(expectedEventIds)} loans=${activeLoans.length} cycle=${activeLoanById(cycleLoan.id)?.eventId}/${activeLoanById(cycleLoan.id)?.eventName} sansEvt=${activeLoanById(loanNoEvent.id)?.eventId}/${activeLoanById(loanNoEvent.id)?.eventName}`,
+    );
+
+    // =====================================================================
+    // 13. Révocation : prêts asked annulés, projection retirée pour chacun
+    // =====================================================================
+    const revokeRes = await callRevoke(
+      { borrowerId: borrowerLine.id },
+      actors.owner.token,
+    );
+    const revLoanAAfter = revLoanA.id ? await adminLoan(revLoanA.id) : null;
+    const revLoanBAfter = revLoanB.id ? await adminLoan(revLoanB.id) : null;
+    const keptAfterRevoke = keptLoan.id ? await adminLoan(keptLoan.id) : null;
+    const revRowsA = revLoanA.id ? await rowsByLoan(revLoanA.id) : [];
+    const revRowsB = revLoanB.id ? await rowsByLoan(revLoanB.id) : [];
+    const eventP1RowsAfterRevoke = await rowsByEvent(eventP1.id);
+    const eventLifeRowsAfterRevoke = await rowsByEvent(eventLife.id);
+    const keptRowsAfterRevoke = keptLoan.id
+      ? await rowsByLoanInEvent(keptLoan.id, eventLife.id)
+      : [];
+    const cycleRowsAfterRevoke = cycleLoan.id
+      ? await rowsByLoanInEvent(cycleLoan.id, eventLife.id)
+      : [];
+    check(
+      failures,
+      "revocation-annule-asked-et-retire-projections",
+      revokeRes.status === 200 &&
+        revokeRes.json?.status === "revoked" &&
+        !!revLoanA.id &&
+        revLoanAAfter?.status === "canceled" &&
+        !!revLoanB.id &&
+        revLoanBAfter?.status === "canceled" &&
+        keptAfterRevoke?.status === "accepted" &&
+        revRowsA.length === 0 &&
+        revRowsB.length === 0 &&
+        eventP1RowsAfterRevoke.length === 0 &&
+        eventLifeRowsAfterRevoke.length === 3 &&
+        !eventLifeRowsAfterRevoke.some((row) => row.loanId === revLoanA.id) &&
+        keptRowsAfterRevoke.length === 1 &&
+        keptRowsAfterRevoke[0]?.status === "confirmed" &&
+        cycleRowsAfterRevoke.length === 2 &&
+        cycleRowsAfterRevoke.find((row) => row.groupId)?.status === "confirmed",
+      `→ revoke=${revokeRes.status}:${messageOf(revokeRes)}:${revokeRes.json?.status} revA=${revLoanAAfter?.status} revB=${revLoanBAfter?.status} kept=${keptAfterRevoke?.status} rowsA=${revRowsA.length} rowsB=${revRowsB.length} eventP1=${eventP1RowsAfterRevoke.length} eventLife=${eventLifeRowsAfterRevoke.length} keptRows=${keptRowsAfterRevoke.length}/${keptRowsAfterRevoke[0]?.status} cycleRows=${cycleRowsAfterRevoke.length}/${cycleRowsAfterRevoke.find((row) => row.groupId)?.status}`,
+    );
+
+    // =====================================================================
+    // 14. Espace revoked : pas de clé events, prêts porteurs d'eventId/eventName
+    // =====================================================================
+    const spaceRevokedRes = await callSpace();
+    const revokedLoans = Array.isArray(spaceRevokedRes.json?.loans)
+      ? (spaceRevokedRes.json.loans as any[])
+      : [];
+    const revokedLoanById = (id: string) =>
+      revokedLoans.find((loan) => loan?.id === id);
+    check(
+      failures,
+      "space-revoked-sans-events-prets-evenement",
+      spaceRevokedRes.status === 200 &&
+        spaceRevokedRes.json?.status === "revoked" &&
+        !Object.prototype.hasOwnProperty.call(
+          spaceRevokedRes.json ?? {},
+          "events",
+        ) &&
+        !Object.prototype.hasOwnProperty.call(
+          spaceRevokedRes.json ?? {},
+          "catalogue",
+        ) &&
+        revokedLoans.length === 2 &&
+        revokedLoans.every(
+          (loan) =>
+            Object.prototype.hasOwnProperty.call(loan, "eventId") &&
+            Object.prototype.hasOwnProperty.call(loan, "eventName") &&
+            typeof loan.eventId === "string" &&
+            typeof loan.eventName === "string",
+        ) &&
+        revokedLoanById(keptLoan.id)?.eventId === eventLife.id &&
+        revokedLoanById(keptLoan.id)?.eventName === eventLife.name &&
+        revokedLoanById(startedLoan.id)?.eventId === "" &&
+        revokedLoanById(startedLoan.id)?.eventName === "",
+      `→ ${spaceRevokedRes.status}:${messageOf(spaceRevokedRes)} status=${spaceRevokedRes.json?.status} keys=${keysOf(spaceRevokedRes.json)} loans=${JSON.stringify(revokedLoans.map((loan) => [loan.id, loan.status, loan.eventId, loan.eventName]))}`,
+    );
+
+    // =====================================================================
+    // 15. Superuser : routes inchangées
+    // =====================================================================
+    const adminSpaceRes = await callSpace({}, adminToken);
+    const adminCancelRes = keptLoan.id
+      ? await ctx.request("/api/enka/borrower-loan-cancel", {
+          method: "POST",
+          token: adminToken,
+          json: {
+            loanId: keptLoan.id,
+            clientToday: today,
+            entryId: "cycle-admin-cancel",
+          },
+        })
+      : null;
+    const adminReturnRes = keptLoan.id
+      ? await ctx.request("/api/enka/borrower-loan-return", {
+          method: "POST",
+          token: adminToken,
+          json: {
+            loanId: keptLoan.id,
+            clientToday: today,
+            entryId: "cycle-admin-return",
+            return: [{ materielId: matLink.id, lostQuantity: 0 }],
+          },
+        })
+      : null;
+    const adminRevokeRes = await ctx.request("/api/enka/borrower-revoke", {
+      method: "POST",
+      token: adminToken,
+      json: { borrowerId: borrowerLine.id },
+    });
+    const keptAfterAdmin = keptLoan.id ? await adminLoan(keptLoan.id) : null;
+    const keptRowsAfterAdmin = keptLoan.id
+      ? await rowsByLoanInEvent(keptLoan.id, eventLife.id)
+      : [];
+    check(
+      failures,
+      "superuser-routes-inchangees",
+      adminSpaceRes.status === 200 &&
+        adminSpaceRes.json?.status === "none" &&
+        !Object.prototype.hasOwnProperty.call(
+          adminSpaceRes.json ?? {},
+          "events",
+        ) &&
+        adminCancelRes?.status === 403 &&
+        messageOf(adminCancelRes) === "Accès emprunteur requis." &&
+        adminReturnRes?.status === 403 &&
+        messageOf(adminReturnRes) === "Accès emprunteur requis." &&
+        adminRevokeRes.status === 403 &&
+        messageOf(adminRevokeRes) === "Réservé aux responsables de l'équipe." &&
+        keptAfterAdmin?.status === "accepted" &&
+        keptRowsAfterAdmin.length === 1 &&
+        keptRowsAfterAdmin[0]?.status === "confirmed",
+      `space=${adminSpaceRes.status}:${adminSpaceRes.json?.status ?? messageOf(adminSpaceRes)}, cancel=${adminCancelRes?.status}:${adminCancelRes ? messageOf(adminCancelRes) : "n/a"}, return=${adminReturnRes?.status}:${adminReturnRes ? messageOf(adminReturnRes) : "n/a"}, revoke=${adminRevokeRes.status}:${messageOf(adminRevokeRes)}, kept=${keptAfterAdmin?.status}, rows=${keptRowsAfterAdmin.length}`,
+    );
   } finally {
     await ctx.stop();
   }
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — lien emprunteur vers evenement (creation P1, refus, edition A vers B, inchange, hors fenetre, detachement)"
+      ? "VERDICT global: ok — lien emprunteur vers evenement (creation P1, refus, edition A vers B, inchange, hors fenetre, detachement, cycle acceptation/retour/annulation/revocation, space active/revoked, superuser)"
       : `VERDICT global: FAIL — ${failures.length} vérification(s) en échec`,
   );
   if (failures.length > 0) {

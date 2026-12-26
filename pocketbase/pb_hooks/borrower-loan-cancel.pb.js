@@ -13,7 +13,10 @@
  * inclus ; un emprunteur révoqué annule seulement `accepted`, même fenêtre.
  * Tout se déroule dans une transaction : prêt et ligne relus frais, décision
  * pure (`lib/borrower-loan-edit.js`), écriture par `$app.save` (bump `updated`
- * + SSE) sans toucher aux projections d'événement. Le statut passe `canceled`,
+ * + SSE) et retrait de la projection `event_materiel` du prêt dans la même
+ * transaction (`lib/event-materiel-projection.js`, mode `remove`, lignes du
+ * prêt par `loanId` et lignes de leurs événements, acteur = `e.auth.id`). Le
+ * statut passe `canceled`,
  * le tampon de clôture est décidé par `decideLoanClosure` et mappé par
  * `closureFields` (`completedAt`/`completedById`/`completedByName`) et le journal
  * `modifications` est fusionné par `lib/materiel-loan-trace.js` (`amended`,
@@ -21,7 +24,7 @@
  * avec un prêt `canceled` → 200 no-op projeté ; `entryId` présent dans un
  * autre état → 400 ; prêt terminal sans `entryId` journalisé → 400 « Prêt
  * déjà clos. ». Réponse 200 : prêt projeté (projection minimale, sans
- * `actorId` ni `entryId`).
+ * `actorId` ni `entryId`), portant `eventId` et `eventName`.
  */
 
 routerAdd(
@@ -33,6 +36,7 @@ routerAdd(
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
     var space = require(__hooks + "/lib/borrower-space.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
+    var projection = require(__hooks + "/lib/event-materiel-projection.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -65,6 +69,8 @@ routerAdd(
         status: record.getString("status") || "",
         ownerId: record.getString("ownerId") || "",
         borrowerUser: record.getString("borrowerUser") || "",
+        eventId: record.getString("eventId") || "",
+        eventName: record.getString("eventName") || "",
         startDate: record.getString("startDate") || "",
         endDate: record.getString("endDate") || "",
         expectedReturnDate: record.getString("expectedReturnDate") || "",
@@ -77,6 +83,61 @@ routerAdd(
         completedByName: record.getString("completedByName") || "",
         modifications: jsonField.readJsonArrayField(record, "modifications"),
       };
+    };
+
+    var toRawRow = function (rowRecord) {
+      return {
+        id: rowRecord.id,
+        eventId: rowRecord.getString("eventId") || "",
+        name: rowRecord.getString("name") || "",
+        quantity: rowRecord.getFloat("quantity"),
+        status: rowRecord.getString("status") || "",
+        groupId: rowRecord.getString("groupId") || "",
+        loanId: rowRecord.getString("loanId") || "",
+        sourceMaterielId: rowRecord.getString("sourceMaterielId") || "",
+      };
+    };
+
+    // Retire la projection du prêt (allocations par `loanId`, headers
+    // auto-créés devenus vides) dans la transaction du handler.
+    var removeProjection = function (txApp, loanId) {
+      var loanRowRecords = txApp.findRecordsByFilter(
+        "event_materiel",
+        "loanId = {:loanId}",
+        "",
+        999,
+        0,
+        { loanId: loanId },
+      );
+      var touchedEventIds = [];
+      for (var i = 0; i < loanRowRecords.length; i++) {
+        var rowEventId = loanRowRecords[i].getString("eventId") || "";
+        if (rowEventId && touchedEventIds.indexOf(rowEventId) === -1) {
+          touchedEventIds.push(rowEventId);
+        }
+      }
+      var rows = [];
+      for (var e = 0; e < touchedEventIds.length; e++) {
+        var eventRows = txApp.findAllRecords(
+          "event_materiel",
+          $dbx.hashExp({ eventId: touchedEventIds[e] }),
+        );
+        for (var r = 0; r < eventRows.length; r++) {
+          rows.push(toRawRow(eventRows[r]));
+        }
+      }
+      var plan = projection.planProjection({
+        mode: "remove",
+        rows: rows,
+        loanIds: [loanId],
+      });
+      for (var d = 0; d < plan.deleteIds.length; d++) {
+        var toDelete = txApp.findRecordById(
+          "event_materiel",
+          plan.deleteIds[d],
+        );
+        txApp.delete(toDelete);
+      }
     };
 
     $app.runInTransaction(function (txApp) {
@@ -146,6 +207,7 @@ routerAdd(
       txApp.save(loan);
 
       var saved = txApp.findRecordById("materiel_loan", loan.id);
+      removeProjection(txApp, loan.id);
       response = space.projectLoan(readLoanFact(saved));
     });
 

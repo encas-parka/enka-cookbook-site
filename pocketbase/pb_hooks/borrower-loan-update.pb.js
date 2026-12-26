@@ -96,13 +96,6 @@ routerAdd(
       };
     };
 
-    var projectResponse = function (fact) {
-      var projected = space.projectLoan(fact);
-      projected.eventId = fact.eventId;
-      projected.eventName = fact.eventName;
-      return projected;
-    };
-
     var loadEventFact = function (txApp, eventId) {
       if (!eventId) return null;
       try {
@@ -466,7 +459,7 @@ routerAdd(
       }
 
       if (decision.action === "noop") {
-        response = projectResponse(loanFact);
+        response = space.projectLoan(loanFact);
         return;
       }
 
@@ -488,7 +481,7 @@ routerAdd(
       if (finalEventId) {
         projectLoanFromRecord(txApp, saved);
       }
-      response = projectResponse(savedFact);
+      response = space.projectLoan(savedFact);
     });
 
     return e.json(200, response);

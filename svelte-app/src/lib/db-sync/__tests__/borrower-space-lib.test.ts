@@ -7,6 +7,7 @@
 import { describe, it, expect } from "vitest";
 
 import * as spaceModule from "../../../../../pocketbase/pb_hooks/lib/borrower-space.js";
+import * as participantModule from "../../../../../pocketbase/pb_hooks/lib/event-participant.js";
 
 interface SpaceModule {
   MESSAGES: Record<string, string>;
@@ -18,6 +19,12 @@ interface SpaceModule {
   resolveStatus: (facts: Record<string, unknown>) => string;
   projectLoan: (loan: Record<string, unknown>) => Record<string, unknown>;
   projectLoans: (loans: Array<Record<string, unknown>>) => Array<object>;
+  projectEvents: (
+    events: unknown,
+    today: string,
+    userId: string,
+    isEventParticipant: (eventFact: unknown, userId: string) => boolean,
+  ) => Array<Record<string, unknown>>;
   projectCatalogue: (raw: unknown) => Array<Record<string, unknown>>;
   buildContactUrl: (status: string, page: unknown) => string;
   buildSpaceResponse: (
@@ -26,6 +33,9 @@ interface SpaceModule {
 }
 
 const mod = spaceModule as unknown as SpaceModule;
+const participant = participantModule as unknown as {
+  isEventParticipant: (eventFact: unknown, userId: string) => boolean;
+};
 
 const TEAM = {
   id: "team000000001",
@@ -125,6 +135,8 @@ describe("borrower-space — projection minimale des prêts", () => {
       startDate: "2027-01-10 00:00:00.000Z",
       endDate: "2027-01-12 00:00:00.000Z",
       expectedReturnDate: "",
+      eventId: "",
+      eventName: "",
       materiels: [
         {
           materielId: "mat1",
@@ -170,11 +182,164 @@ describe("borrower-space — projection minimale des prêts", () => {
     expect(projected.notes).toBe("");
   });
 
+  it("projette eventId et eventName, chaînes vides si absent", () => {
+    const linked = mod.projectLoan({
+      ...RAW_LOAN,
+      eventId: "event00000001",
+      eventName: "Fête du village",
+    });
+    expect(linked.eventId).toBe("event00000001");
+    expect(linked.eventName).toBe("Fête du village");
+    const missing = mod.projectLoan({ id: "loan3" });
+    expect(missing.eventId).toBe("");
+    expect(missing.eventName).toBe("");
+    const malformed = mod.projectLoan({
+      id: "loan4",
+      eventId: 42,
+      eventName: null,
+    });
+    expect(malformed.eventId).toBe("");
+    expect(malformed.eventName).toBe("");
+  });
+
   it("projectLoans projette chaque entrée et accepte l'absence", () => {
     expect(mod.projectLoans([RAW_LOAN]).map((l: any) => l.id)).toEqual([
       "loan000000001",
     ]);
     expect(mod.projectLoans([])).toEqual([]);
+  });
+});
+
+describe("borrower-space — projectEvents", () => {
+  const TODAY = "2026-12-26";
+  const EVENTS = [
+    {
+      id: "ev_created",
+      name: "Créé",
+      dateStart: "2026-12-26 00:00:00.000Z",
+      dateEnd: "2026-12-28 00:00:00.000Z",
+      status: "confirmed",
+      createdBy: "u1",
+      guestUsers: [],
+      teamsMembers: [],
+    },
+    {
+      id: "ev_guest",
+      name: "Invité",
+      dateStart: "2026-12-20 00:00:00.000Z",
+      dateEnd: "2026-12-26 00:00:00.000Z",
+      status: "proposition",
+      createdBy: "other",
+      guestUsers: ["u1"],
+      teamsMembers: [],
+    },
+    {
+      id: "ev_team",
+      name: "Équipe",
+      dateStart: "2027-01-01 00:00:00.000Z",
+      dateEnd: "",
+      status: "confirmed",
+      createdBy: "other",
+      guestUsers: [],
+      teamsMembers: ["x", "u1"],
+    },
+    {
+      id: "ev_past",
+      name: "Passé",
+      dateStart: "2026-12-01 00:00:00.000Z",
+      dateEnd: "2026-12-25 00:00:00.000Z",
+      status: "confirmed",
+      createdBy: "u1",
+      guestUsers: [],
+      teamsMembers: [],
+    },
+    {
+      id: "ev_canceled",
+      name: "Annulé",
+      dateStart: "2026-12-26 00:00:00.000Z",
+      dateEnd: "2026-12-28 00:00:00.000Z",
+      status: "canceled",
+      createdBy: "u1",
+      guestUsers: [],
+      teamsMembers: [],
+    },
+    {
+      id: "ev_archive",
+      name: "Archivé",
+      dateStart: "2026-12-26 00:00:00.000Z",
+      dateEnd: "2026-12-28 00:00:00.000Z",
+      status: "archive",
+      createdBy: "u1",
+      guestUsers: [],
+      teamsMembers: [],
+    },
+    {
+      id: "ev_other",
+      name: "Autre",
+      dateStart: "2026-12-26 00:00:00.000Z",
+      dateEnd: "2026-12-28 00:00:00.000Z",
+      status: "confirmed",
+      createdBy: "other",
+      guestUsers: ["someone"],
+      teamsMembers: ["x"],
+    },
+  ];
+
+  it("garde les événements P1, non canceled/archive, dateEnd absent ou ≥ today", () => {
+    const result = mod.projectEvents(
+      EVENTS,
+      TODAY,
+      "u1",
+      participant.isEventParticipant,
+    );
+    expect(result.map((event) => event.id)).toEqual([
+      "ev_created",
+      "ev_guest",
+      "ev_team",
+    ]);
+    expect(result[0]).toEqual({
+      id: "ev_created",
+      name: "Créé",
+      dateStart: "2026-12-26 00:00:00.000Z",
+      dateEnd: "2026-12-28 00:00:00.000Z",
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("status");
+    expect(serialized).not.toContain("createdBy");
+    expect(serialized).not.toContain("guestUsers");
+    expect(serialized).not.toContain("teamsMembers");
+  });
+
+  it("isEventParticipant est injecté (prédicat personnalisé respecté)", () => {
+    const seen: string[] = [];
+    const stub = (fact: any, userId: string) => {
+      seen.push(`${fact.createdBy}:${userId}`);
+      return fact.createdBy === "other";
+    };
+    const result = mod.projectEvents(EVENTS, TODAY, "u1", stub);
+    expect(result.map((event) => event.id)).toEqual([
+      "ev_guest",
+      "ev_team",
+      "ev_other",
+    ]);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(() =>
+      mod.projectEvents(EVENTS, TODAY, "u1", undefined as any),
+    ).toThrow(/isEventParticipant/);
+  });
+
+  it("défensif : tableau absent, entrées malformées ou sans id ignorées", () => {
+    expect(
+      mod.projectEvents(null, TODAY, "u1", participant.isEventParticipant),
+    ).toEqual([]);
+    expect(
+      mod.projectEvents(
+        [null, 3, "x", { name: "Sans id" }, { id: "ok", createdBy: "u1" }],
+        TODAY,
+        "u1",
+        participant.isEventParticipant,
+      ),
+    ).toEqual([{ id: "ok", name: "", dateStart: "", dateEnd: "" }]);
   });
 });
 
@@ -231,6 +396,7 @@ describe("borrower-space — buildSpaceResponse", () => {
     });
     expect(response).not.toHaveProperty("settings");
     expect(response).not.toHaveProperty("loans");
+    expect(response).not.toHaveProperty("events");
   });
 
   it("active : settings (défaut faux sans ligne) et loans présents, contactUrl vide", () => {
@@ -239,6 +405,7 @@ describe("borrower-space — buildSpaceResponse", () => {
       team: TEAM,
       settings: null,
       loans: [RAW_LOAN],
+      events: [{ id: "ev1", name: "Fête", dateStart: "s", dateEnd: "e" }],
       teamPage: { published: true, contactFormEnabled: true, slug: "cantine" },
     });
     expect(response).toMatchObject({
@@ -248,6 +415,75 @@ describe("borrower-space — buildSpaceResponse", () => {
       contactUrl: "",
     });
     expect((response as any).loans).toHaveLength(1);
+    expect((response as any).events).toEqual([
+      { id: "ev1", name: "Fête", dateStart: "s", dateEnd: "e" },
+    ]);
+  });
+
+  it("active : events toujours présent (tableau, éventuellement vide)", () => {
+    const withoutEvents = mod.buildSpaceResponse({
+      status: "active",
+      team: TEAM,
+      settings: { allowBorrowerReturn: false },
+      loans: [],
+    });
+    expect(withoutEvents).toHaveProperty("events");
+    expect((withoutEvents as any).events).toEqual([]);
+
+    const nullEvents = mod.buildSpaceResponse({
+      status: "active",
+      team: TEAM,
+      events: null,
+    });
+    expect((nullEvents as any).events).toEqual([]);
+
+    const malformedEvents = mod.buildSpaceResponse({
+      status: "active",
+      team: TEAM,
+      events: "pas un tableau",
+    });
+    expect((malformedEvents as any).events).toEqual([]);
+  });
+
+  it("active : events projeté défensivement (aucune fuite de fait interne)", () => {
+    const response = mod.buildSpaceResponse({
+      status: "active",
+      team: TEAM,
+      events: [
+        null,
+        3,
+        { name: "Sans id" },
+        {
+          id: "ev1",
+          name: "Fête",
+          dateStart: "2026-12-26 00:00:00.000Z",
+          dateEnd: "2026-12-27 00:00:00.000Z",
+          status: "confirmed",
+          createdBy: "secret",
+          guestUsers: ["secret"],
+          teamsMembers: ["secret"],
+        },
+      ],
+    });
+    expect((response as any).events).toEqual([
+      {
+        id: "ev1",
+        name: "Fête",
+        dateStart: "2026-12-26 00:00:00.000Z",
+        dateEnd: "2026-12-27 00:00:00.000Z",
+      },
+    ]);
+    expect(JSON.stringify((response as any).events)).not.toContain("secret");
+  });
+
+  it("revoked : pas de clé events même si fournie", () => {
+    const response = mod.buildSpaceResponse({
+      status: "revoked",
+      team: TEAM,
+      loans: [RAW_LOAN],
+      events: [{ id: "ev1", name: "Fête", dateStart: "s", dateEnd: "e" }],
+    });
+    expect(response).not.toHaveProperty("events");
   });
 
   it("revoked : réglages lus, prêts projetés, contactUrl calculé", () => {

@@ -21,7 +21,15 @@
  *   - `loans` pour `active`/`revoked` seulement, filtrés côté serveur :
  *     `active` → tous les prêts de l'équipe dont `borrowerUser = auth` (tous
  *     statuts, y compris prêts historiques) ; `revoked` → uniquement les
- *     `accepted` ; projection minimale par `lib/borrower-space.js` ;
+ *     `accepted` ; projection minimale par `lib/borrower-space.js` (events
+ *     `eventId`/`eventName` compris) ;
+ *   - `events` pour `active` seulement, toujours présent (tableau,
+ *     éventuellement vide) : événements du serveur où l'appelant est
+ *     participant P1 (`lib/event-participant.js`, faits `events.teams` →
+ *     `teams.members`), non `canceled`/`archive`, `dateEnd` absent ou ≥ jour
+ *     client résolu ; filtrés et projetés `{id, name, dateStart, dateEnd}`
+ *     par `lib/borrower-space.js` (`projectEvents`) ; clé absente pour
+ *     `member`/`revoked`/`none` ;
  *   - `catalogue` pour `active` seulement quand `startDate` et `endDate` sont
  *     des jours valides : `{id, name, available}` par matériel du catalogue
  *     de l'équipe (`available > 0` seulement), calculé par
@@ -46,6 +54,7 @@ routerAdd(
     var space = require(__hooks + "/lib/borrower-space.js");
     var calendar = require(__hooks + "/lib/borrower-calendar.js");
     var availability = require(__hooks + "/lib/borrower-availability.js");
+    var participant = require(__hooks + "/lib/event-participant.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
 
     if (!e.auth || !e.auth.id) {
@@ -142,6 +151,8 @@ routerAdd(
           startDate: row.getString("startDate") || "",
           endDate: row.getString("endDate") || "",
           expectedReturnDate: row.getString("expectedReturnDate") || "",
+          eventId: row.getString("eventId") || "",
+          eventName: row.getString("eventName") || "",
           materiels: jsonField.readJsonArrayField(row, "materiels"),
           notes: row.getString("notes") || "",
           returnNotes: row.getString("returnNotes") || "",
@@ -151,6 +162,65 @@ routerAdd(
           modifications: jsonField.readJsonArrayField(row, "modifications"),
         });
       }
+    }
+
+    // Événements liables (statut `active` seulement) : événements du serveur
+    // où l'appelant est candidat P1, faits `events.teams` → `teams.members`
+    // collectés, puis filtre et projection par `lib/borrower-space.js`.
+    var eventsFacts = [];
+    if (status === "active") {
+      var eventRows = $app.findRecordsByFilter(
+        "events",
+        "createdBy = {:userId} || guestUsers ~ {:userId} || teams.members ?~ {:userId}",
+        "",
+        999,
+        0,
+        { userId: userId },
+      );
+      var teamsMembersCache = {};
+      for (var ev = 0; ev < eventRows.length; ev++) {
+        var eventRow = eventRows[ev];
+        var eventTeamIds = eventRow.getStringSlice("teams") || [];
+        var eventTeamsMembers = [];
+        for (var et = 0; et < eventTeamIds.length; et++) {
+          var eventTeamId = eventTeamIds[et];
+          if (
+            !Object.prototype.hasOwnProperty.call(
+              teamsMembersCache,
+              eventTeamId,
+            )
+          ) {
+            var eventTeamMembers = [];
+            try {
+              var eventTeam = $app.findRecordById("teams", eventTeamId);
+              eventTeamMembers = eventTeam.getStringSlice("members") || [];
+            } catch (err) {
+              eventTeamMembers = [];
+            }
+            teamsMembersCache[eventTeamId] = eventTeamMembers;
+          }
+          var cachedMembers = teamsMembersCache[eventTeamId];
+          for (var em = 0; em < cachedMembers.length; em++) {
+            eventTeamsMembers.push(cachedMembers[em]);
+          }
+        }
+        eventsFacts.push({
+          id: eventRow.id,
+          name: eventRow.getString("name") || "",
+          dateStart: eventRow.getString("dateStart") || "",
+          dateEnd: eventRow.getString("dateEnd") || "",
+          status: eventRow.getString("status") || "",
+          createdBy: eventRow.getString("createdBy") || "",
+          guestUsers: eventRow.getStringSlice("guestUsers") || [],
+          teamsMembers: eventTeamsMembers,
+        });
+      }
+      eventsFacts = space.projectEvents(
+        eventsFacts,
+        today,
+        userId,
+        participant.isEventParticipant,
+      );
     }
 
     // Catalogue disponible sur période (statut `active` seulement, dates
@@ -232,6 +302,7 @@ routerAdd(
       team: teamFact,
       settings: settingsFact,
       loans: loansFacts,
+      events: eventsFacts,
       teamPage: teamPageFact,
       catalogue: catalogueFact,
       today: today,

@@ -588,6 +588,8 @@ async function main(): Promise<void> {
               "completedAt",
               "completedByName",
               "endDate",
+              "eventId",
+              "eventName",
               "expectedReturnDate",
               "id",
               "materiels",

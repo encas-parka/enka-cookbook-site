@@ -15,7 +15,7 @@ Selecting the wrong field type leads to data validation issues, wasted storage, 
 // Using plain text fields for structured data
 const collection = {
   name: "products",
-  schema: [
+  fields: [
     { name: "price", type: "text" }, // Should be number
     { name: "email", type: "text" }, // Should be email
     { name: "website", type: "text" }, // Should be url
@@ -30,25 +30,23 @@ const collection = {
 **Correct (using appropriate field types):**
 
 ```javascript
-// Using specialized field types with proper validation
+// Field options are flat on the field object (v0.23+ schema)
 const collection = {
   name: "products",
   type: "base",
-  schema: [
-    { name: "price", type: "number", options: { min: 0 } },
+  fields: [
+    { name: "price", type: "number", min: 0 },
     { name: "email", type: "email" },
     { name: "website", type: "url" },
     { name: "active", type: "bool" },
     {
       name: "tags",
       type: "select",
-      options: {
-        maxSelect: 5,
-        values: ["electronics", "clothing", "food", "other"],
-      },
+      maxSelect: 5,
+      values: ["electronics", "clothing", "food", "other"],
     },
     { name: "metadata", type: "json" },
-    // created/updated are automatic system fields
+    // created/updated are automatic system fields (autodate)
   ],
 };
 // Built-in validation, proper indexing, type-safe queries
@@ -56,19 +54,24 @@ const collection = {
 
 **Available field types:**
 
-- `text` - Plain text with optional min/max length, regex pattern
-- `number` - Integer or decimal with optional min/max
+- `text` - Plain text with optional `min`/`max` length, `pattern`
+- `number` - Integer or decimal with optional `min`/`max`
 - `bool` - True/false values
 - `email` - Email with format validation
 - `url` - URL with format validation
 - `date` - Date/datetime values
 - `autodate` - Auto-set on create/update
-- `select` - Single or multi-select from predefined values
-- `json` - Arbitrary JSON data
-- `file` - File attachments
-- `relation` - References to other collections
+- `select` - Single or multi-select from predefined values (`values`, `maxSelect`)
+- `json` - Arbitrary JSON data (nullable; in JSVM use the record `get()`/`set()` helpers)
+- `file` - File attachments (`maxSelect`, `maxSize`, `mimeTypes`, `thumbs`, `protected`)
+- `relation` - References to other collections (`collectionId`, `maxSelect`, `cascadeDelete`)
+- `geoPoint` - Geographic coordinates stored as `{ lon, lat }`
 - `editor` - Rich text HTML content
+- `password` - bcrypt-hashed string (system field of auth collections; `min` defaults to 8)
 
-> **`number` precision caveat:** `number` values travel as JSON floats — integers above ~2^53-1 silently lose precision. Store external big-int IDs (Discord/Twitter snowflakes, etc.) in a `text` field instead. Server-side Go code reading large numbers can use `Record.GetInt64(field)` (v0.40+), but the JSON-serializable safe range still applies to API responses.
+**Field caveats:**
 
-Reference: [PocketBase Collections](https://pocketbase.io/docs/collections/)
+- **Date fields are compared as strings:** PocketBase stores dates in UTC as `Y-m-d H:i:s.uZ`; use full datetime strings in filters (or `strftime()`), e.g. `created >= '2024-11-19 00:00:00.000Z'`. All non-json fields are non-nullable with zero-defaults.
+- **`number` precision caveat:** `number` values travel as JSON floats — integers above ~2^53-1 silently lose precision. Store external big-int IDs (Discord/Twitter snowflakes, etc.) in a `text` field instead. Server-side Go code reading large numbers can use `Record.GetInt64(field)` (v0.40+), but the JSON-serializable safe range still applies to API responses.
+
+Reference: [PocketBase Collections — Fields](https://pocketbase.io/docs/collections/#fields)

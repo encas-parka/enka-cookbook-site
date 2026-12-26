@@ -152,18 +152,23 @@ pb.afterSend = function (response, data) {
 **Hook signatures:**
 
 ```typescript
-// beforeSend
+// beforeSend (may be async; must return { url, options })
 beforeSend?: (
   url: string,
   options: SendOptions
 ) => { url: string; options: SendOptions } | Promise<{ url: string; options: SendOptions }>;
 
-// afterSend
+// afterSend runs for every response BEFORE the SDK checks response.ok /
+// throws ClientResponseError, so non-2xx statuses are observable here.
+// It receives the parsed data and the send options.
 afterSend?: (
   response: Response,
-  data: any
+  data: any,
+  options?: SendOptions
 ) => any | Promise<any>;
 ```
+
+Throwing a `ClientResponseError` from `afterSend` is the documented way to customize error handling.
 
 **Use cases:**
 
@@ -174,4 +179,4 @@ afterSend?: (
 - Response transformation
 - Authentication middleware
 
-Reference: [PocketBase Send Hooks](https://github.com/pocketbase/js-sdk#send-hooks)
+Reference: [PocketBase JS SDK — Send hooks](https://github.com/pocketbase/js-sdk#send-hooks)

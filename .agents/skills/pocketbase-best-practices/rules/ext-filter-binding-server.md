@@ -79,6 +79,6 @@ const recs = $app.findRecordsByFilter(
 - The same applies to `dbx.NewExp("LOWER(email) = {:email}", dbx.Params{"email": email})` when writing raw `dbx` expressions.
 - Passing a `types.DateTime` / `DateTime` value binds it correctly - do not stringify dates manually.
 - `nil` / `null` binds as SQL NULL; use `field = null` or `field != null` in the filter expression.
-- The filter grammar is the same as used by collection API rules - consult [Filter Syntax](https://pocketbase.io/docs/api-rules-and-filters/#filters) for operators.
+- The filter grammar is the same as used by collection API rules - consult [Filter Syntax](https://pocketbase.io/docs/api-rules-and-filters/#filters-syntax) for operators.
 
-Reference: [Go database - FindRecordsByFilter](https://pocketbase.io/docs/go-records/#fetch-records-via-filter-expression) · [JS database - findRecordsByFilter](https://pocketbase.io/docs/js-records/#fetch-records-via-filter-expression)
+Reference: [Go Record operations](https://pocketbase.io/docs/go-records/) · [JS Record operations](https://pocketbase.io/docs/js-records/) · [Filter Syntax](https://pocketbase.io/docs/api-rules-and-filters/#filters-syntax)

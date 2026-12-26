@@ -44,34 +44,46 @@ function useRealtimePosts() {
   useEffect(() => {
     loadPosts();
 
-    const unsub = pb.collection("posts").subscribe("*", (e) => {
-      switch (e.action) {
-        case "create":
-          // Skip if we created it (optimistic update already applied)
-          if (pendingCreates.current.has(e.record.id)) {
-            pendingCreates.current.delete(e.record.id);
-            return;
-          }
-          setPosts((prev) => {
-            // Deduplicate - might already exist
-            if (prev.some((p) => p.id === e.record.id)) return prev;
-            return [e.record, ...prev];
-          });
-          break;
+    let unsub;
+    let disposed = false;
 
-        case "update":
-          setPosts((prev) =>
-            prev.map((p) => (p.id === e.record.id ? e.record : p)),
-          );
-          break;
+    // subscribe() is async and resolves to the unsubscribe function
+    pb.collection("posts")
+      .subscribe("*", (e) => {
+        switch (e.action) {
+          case "create":
+            // Skip if we created it (optimistic update already applied)
+            if (pendingCreates.current.has(e.record.id)) {
+              pendingCreates.current.delete(e.record.id);
+              return;
+            }
+            setPosts((prev) => {
+              // Deduplicate - might already exist
+              if (prev.some((p) => p.id === e.record.id)) return prev;
+              return [e.record, ...prev];
+            });
+            break;
 
-        case "delete":
-          setPosts((prev) => prev.filter((p) => p.id !== e.record.id));
-          break;
-      }
-    });
+          case "update":
+            setPosts((prev) =>
+              prev.map((p) => (p.id === e.record.id ? e.record : p)),
+            );
+            break;
 
-    return unsub;
+          case "delete":
+            setPosts((prev) => prev.filter((p) => p.id !== e.record.id));
+            break;
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unsub = fn;
+      });
+
+    return () => {
+      disposed = true;
+      unsub?.();
+    };
   }, []);
 
   async function createPost(data) {
@@ -104,20 +116,29 @@ function useRealtimeWithBatching() {
   const flushTimeout = useRef(null);
 
   useEffect(() => {
-    const unsub = pb.collection("posts").subscribe("*", (e) => {
-      pendingUpdates.current.push(e);
+    let unsub;
+    let disposed = false;
 
-      // Batch updates every 100ms
-      if (!flushTimeout.current) {
-        flushTimeout.current = setTimeout(() => {
-          flushUpdates();
-          flushTimeout.current = null;
-        }, 100);
-      }
-    });
+    pb.collection("posts")
+      .subscribe("*", (e) => {
+        pendingUpdates.current.push(e);
+
+        // Batch updates every 100ms
+        if (!flushTimeout.current) {
+          flushTimeout.current = setTimeout(() => {
+            flushUpdates();
+            flushTimeout.current = null;
+          }, 100);
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unsub = fn;
+      });
 
     return () => {
-      unsub();
+      disposed = true;
+      unsub?.();
       if (flushTimeout.current) clearTimeout(flushTimeout.current);
     };
   }, []);
@@ -171,4 +192,4 @@ pb.collection("posts").subscribe(
 );
 ```
 
-Reference: [PocketBase Realtime Events](https://pocketbase.io/docs/api-realtime/)
+Reference: [PocketBase Web API — Realtime](https://pocketbase.io/docs/api-realtime/) · [JS SDK — Realtime handlers](https://github.com/pocketbase/js-sdk#realtime-handlers)

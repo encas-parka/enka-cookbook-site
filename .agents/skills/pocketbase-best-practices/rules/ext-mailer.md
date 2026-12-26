@@ -33,7 +33,7 @@ app.OnRecordAfterCreateSuccess("orders").BindFunc(func(e *core.RecordEvent) erro
 ```go
 import (
     "net/mail"
-    pbmail "github.com/pocketbase/pocketbase/tools/mailer"
+    pbmail "ganigeorgiev.com/pocketbase/pocketbase/tools/mailer"
 )
 
 app.OnRecordAfterCreateSuccess("orders").BindFunc(func(e *core.RecordEvent) error {
@@ -65,7 +65,7 @@ app.OnRecordAfterCreateSuccess("orders").BindFunc(func(e *core.RecordEvent) erro
 ```
 
 ```javascript
-// JSVM - $mails global exposes message factories
+// JSVM - build a MailerMessage and send it with a per-send client
 onRecordAfterCreateSuccess((e) => {
   const meta = $app.settings().meta;
 
@@ -91,27 +91,20 @@ onRecordAfterCreateSuccess((e) => {
 }, "orders");
 ```
 
-**Templated emails via the built-in verification/reset templates:**
+**System emails (verification, password reset, email change, OTP):**
 
-```go
-// PocketBase has baked-in templates for verification, password reset, and
-// email change. Trigger them via apis.*Request helpers rather than building
-// your own message:
-//   apis.RecordRequestPasswordReset(app, authRecord)
-//   apis.RecordRequestVerification(app, authRecord)
-//   apis.RecordRequestEmailChange(app, authRecord, newEmail)
-//
-// These use the templates configured in Admin UI → Settings → Mail templates.
-```
+- PocketBase sends these from the corresponding auth Web API endpoints using the collection templates configured in Dashboard > Collections > {collection} > Options (`verificationTemplate`, `resetPasswordTemplate`, `confirmEmailChangeTemplate`, `otp.emailTemplate`).
+- Customize them globally with the mailer hooks (`onMailerRecordPasswordResetSend`, `onMailerRecordVerificationSend`, `onMailerRecordEmailChangeSend`, `onMailerRecordOTPSend`, `onMailerSend`), not by sending the message yourself. There is no exported `apis.RecordRequestPasswordReset`/`RecordRequestVerification` helper.
+- To send your own custom messages from JSVM, use the global `MailerMessage` class and `$app.newMailClient().send(message)`.
 
 **Rules:**
 
 - **Always change `Meta.SenderAddress`** before shipping. In development, use Mailpit or MailHog; in production, use a verified domain that matches your SPF/DKIM records.
 - **Resolve the sender from `app.Settings().Meta` at send-time**, not at startup. Settings are mutable from the admin UI.
-- **Create the client per send** (`app.NewMailClient()` / `$app.newMailClient()`). It is cheap - it re-reads the SMTP settings each time, so config changes take effect without a restart.
+- **Create the client per send** (`app.NewMailClient()` / `$app.newMailClient()`). It re-reads the SMTP settings each time, so config changes take effect without a restart.
 - **Never return a send error from a hook** unless the user's action genuinely depends on the email going out. Email failure is common (transient SMTP, address typo) and should not roll back a business transaction.
 - **Log failures with context** (record id, recipient domain) so you can grep them later. PocketBase does not retry failed sends.
 - **For bulk sending, queue it**. The mailer is synchronous - looping `Send()` over 10k records blocks the request. Push to a cron-drained queue collection instead.
-- **Template rendering**: Go users should use `html/template`; JS users can use template literals or pull in a tiny template lib. PocketBase itself only renders templates for its baked-in flows.
+- **Template rendering**: Go uses `html/template`; JSVM exposes `$template` (Go template helpers) alongside template literals. Use the built-in templates for system flows.
 
-Reference: [Go Mailer](https://pocketbase.io/docs/go-sending-emails/) · [JS Mailer](https://pocketbase.io/docs/js-sending-emails/)
+Reference: [Go — Sending emails](https://pocketbase.io/docs/go-sending-emails/) · [JS — Sending emails](https://pocketbase.io/docs/js-sending-emails/) · [JS — Rendering templates](https://pocketbase.io/docs/js-rendering-templates/)

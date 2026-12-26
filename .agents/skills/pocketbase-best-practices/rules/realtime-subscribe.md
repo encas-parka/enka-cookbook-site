@@ -46,22 +46,31 @@ function PostList() {
     // Initial load
     loadPosts();
 
-    // Subscribe to changes
-    const unsubscribe = pb.collection("posts").subscribe("*", (e) => {
-      if (e.action === "create") {
-        setPosts((prev) => [e.record, ...prev]);
-      } else if (e.action === "update") {
-        setPosts((prev) =>
-          prev.map((p) => (p.id === e.record.id ? e.record : p)),
-        );
-      } else if (e.action === "delete") {
-        setPosts((prev) => prev.filter((p) => p.id !== e.record.id));
-      }
-    });
+    // subscribe() is async and resolves to the unsubscribe function
+    let unsubscribe;
+    let disposed = false;
+
+    pb.collection("posts")
+      .subscribe("*", (e) => {
+        if (e.action === "create") {
+          setPosts((prev) => [e.record, ...prev]);
+        } else if (e.action === "update") {
+          setPosts((prev) =>
+            prev.map((p) => (p.id === e.record.id ? e.record : p)),
+          );
+        } else if (e.action === "delete") {
+          setPosts((prev) => prev.filter((p) => p.id !== e.record.id));
+        }
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unsubscribe = fn;
+      });
 
     // Cleanup on unmount
     return () => {
-      unsubscribe();
+      disposed = true;
+      unsubscribe?.();
     };
   }, []);
 
@@ -107,8 +116,10 @@ class PostManager {
     );
   }
 
-  destroy() {
-    this.unsubscribes.forEach((unsub) => unsub());
+  async destroy() {
+    for (const unsub of this.unsubscribes) {
+      await unsub();
+    }
     this.unsubscribes = [];
   }
 
@@ -139,19 +150,19 @@ interface RealtimeEvent {
 **Unsubscribe patterns:**
 
 ```javascript
-// Unsubscribe from specific callback
+// subscribe() returns a Promise<UnsubscribeFunc> - await it before calling
 const unsub = await pb.collection("posts").subscribe("*", callback);
-unsub(); // Remove this specific subscription
+await unsub(); // Remove this specific subscription
 
 // Unsubscribe from all subscriptions on a topic
-pb.collection("posts").unsubscribe("*"); // All collection subs
-pb.collection("posts").unsubscribe("RECORD_ID"); // Specific record
+await pb.collection("posts").unsubscribe("*"); // All collection subs
+await pb.collection("posts").unsubscribe("RECORD_ID"); // Specific record
 
 // Unsubscribe from all collection subscriptions
-pb.collection("posts").unsubscribe();
+await pb.collection("posts").unsubscribe();
 
 // Unsubscribe from everything
-pb.realtime.unsubscribe();
+await pb.realtime.unsubscribe();
 ```
 
 **Performance considerations:**
@@ -183,6 +194,6 @@ await pb.collection("posts").subscribe("*", handleChange, {
 | Admin dashboard              | `subscribe('*')` (need to see all)    |
 | High-frequency data (IoT)    | `subscribe(recordId)` per device      |
 
-> **SDK version note:** JS SDK v0.26.9 fixed async errors in rapid `subscribe`/`unsubscribe` sequences, and v0.27.1 fixed an initial-connection data race and added a subscriptions-resubmit fallback on reconnect. If you rely on realtime, use SDK ≥0.27.1.
+> **SDK version note:** JS SDK v0.26.9 fixed async errors in rapid `subscribe`/`unsubscribe` sequences, and v0.27.1 fixed an initial-connection data race and added a subscriptions-resubmit fallback on reconnect. If you rely on realtime, use SDK ≥0.27.1 (latest v0.28.1).
 
-Reference: [PocketBase Realtime](https://pocketbase.io/docs/api-realtime/)
+Reference: [PocketBase Web API — Realtime](https://pocketbase.io/docs/api-realtime/) · [JS SDK — RecordService subscribe](https://github.com/pocketbase/js-sdk#realtime-handlers)

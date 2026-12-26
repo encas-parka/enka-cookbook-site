@@ -1,40 +1,40 @@
 ---
-title: Read Settings via app.Settings(), Encrypt at Rest with PB_ENCRYPTION
+title: Read Settings via app.Settings(), Encrypt at Rest with an Env Key
 impact: HIGH
-impactDescription: Hardcoded secrets and unencrypted settings storage are the #1 source of credential leaks
-tags: settings, configuration, encryption, secrets, PB_ENCRYPTION, extending
+impactDescription: Hardcoded secrets and unencrypted settings storage are a common source of credential leaks
+tags: settings, configuration, encryption, secrets, encryptionEnv, extending
 ---
 
-## Read Settings via app.Settings(), Encrypt at Rest with PB_ENCRYPTION
+## Read Settings via app.Settings(), Encrypt at Rest with an Env Key
 
-PocketBase stores every runtime-mutable setting (SMTP credentials, S3 keys, OAuth2 client secrets, JWT secrets for each auth collection) in the `_params` table as JSON. Admin UI edits write to the same place. There are two knobs that matter: (1) **how you read settings from Go/JS** - always via `app.Settings()` at call time, never captured at startup; (2) **how they are stored on disk** - set the `PB_ENCRYPTION` env var to a 32-char key so the whole blob is encrypted at rest. Without encryption, anyone with a copy of `data.db` has your SMTP password, OAuth2 secrets, and every collection's signing key.
+PocketBase stores every runtime-mutable setting (SMTP credentials, S3 keys, OAuth2 client secrets, JWT secrets for each auth collection) in the `_params` table (row id `settings`) as JSON. Admin UI edits write to the same place. Two knobs matter: (1) **how you read settings** - read `app.Settings()` values at call time (captured values go stale after an admin edit; the method returns the live shared settings object, reloaded in place); (2) **how they are stored on disk** - settings encryption is opt-in: create an environment variable with a random 32-character key and start PocketBase with `--encryptionEnv=<ENV_VAR_NAME>`. Without encryption, anyone with a copy of `data.db` has your SMTP password, OAuth2 secrets, and every collection's signing key.
 
-**Incorrect (hardcoded secret, captured at startup, unencrypted at rest):**
+**Incorrect (hardcoded secret, captured value, unencrypted at rest):**
 
 ```go
 // ❌ Secret compiled into the binary - leaks via `strings ./pocketbase`
 const slackWebhook = "https://hooks.slack.com/services/T00/B00/XXXX"
 
-// ❌ Captured once at startup - if an admin rotates the SMTP password via the
-//    UI, this stale value keeps trying until restart
+// ❌ Captured value at startup - if an admin rotates the SMTP password via
+//    the UI, this stale value keeps trying until restart
 var smtpHost = app.Settings().SMTP.Host
 
-// ❌ No PB_ENCRYPTION set - `sqlite3 pb_data/data.db "SELECT * FROM _params"`
+// ❌ No --encryptionEnv set - `sqlite3 pb_data/data.db "SELECT value FROM _params WHERE id='settings'"`
 //    prints every secret in plaintext
 ./pocketbase serve
 ```
 
-**Correct (env + settings lookup at call time + encryption at rest):**
+**Correct (env var + `--encryptionEnv` + settings read at call time):**
 
 ```bash
-# Generate a 32-char encryption key once and store it in your secrets manager
-# (1Password, SOPS, AWS SSM, etc). Commit NOTHING related to this value.
-openssl rand -hex 16    # 32 hex chars
+# Generate a 32-char key once and store it in your secrets manager
+# (e.g. openssl rand -hex 16). Commit NOTHING related to this value.
+export PB_ENCRYPTION_KEY="3a7c...deadbeef32charsexactly"
 
-# Start with the key exported - PocketBase AES-encrypts _params on write
-# and decrypts on read. Losing the key == losing access to settings.
-export PB_ENCRYPTION="3a7c...deadbeef32charsexactly"
-./pocketbase serve
+# Start with the env var NAME passed via --encryptionEnv.
+# PocketBase AES-encrypts the settings row on write and decrypts on read.
+# If the DB is encrypted and the key is missing/invalid, startup fails.
+./pocketbase serve --encryptionEnv=PB_ENCRYPTION_KEY
 ```
 
 ```go
@@ -56,7 +56,7 @@ if err := app.Save(settings); err != nil {
 ```
 
 ```javascript
-// JSVM
+// JSVM — same pattern ($app.settings() returns the live settings object)
 onBootstrap((e) => {
   e.next();
 
@@ -65,25 +65,24 @@ onBootstrap((e) => {
   $app.save(settings);
 });
 
-// At send-time
+// At send-time read the current value
 const meta = $app.settings().meta;
 ```
 
 **Secrets that do NOT belong in `app.Settings()`:**
 
-- Database encryption key itself → `PB_ENCRYPTION` env var (not in the DB, obviously)
-- Third-party webhooks your code calls (Slack, Stripe, etc) → env vars, read via `os.Getenv` / `$os.getenv`
+- Settings encryption key itself → `--encryptionEnv` variable (not in the DB)
+- Third-party webhooks your code calls (Slack, Stripe, etc.) → env vars, read via `os.Getenv` / `$os.getenv`
 - CI tokens, deploy keys → your secrets manager, not PocketBase
 
 `app.Settings()` is for things an **admin** should be able to rotate through the UI. Everything else lives in env vars, injected by your process supervisor (systemd, Docker, Kubernetes).
 
 **Key details:**
 
-- **`PB_ENCRYPTION` must be exactly 32 characters.** Anything else crashes at startup.
-- **Losing the key is unrecoverable** - the settings blob cannot be decrypted, and the server refuses to boot. Back up the key alongside (but separately from) your `pb_data` backups.
-- **Rotating the key**: start with the old key set, call `app.Settings()` → `app.Save(settings)` to re-encrypt under the new key, then restart with the new key. Do this under a maintenance window.
-- **Settings changes fire `OnSettingsReload`** - use it if you have in-memory state that depends on a setting (e.g. a rate limiter sized from `app.Settings().RateLimits.Default`).
-- **Do not call `app.Settings()` in a hot loop.** It returns a fresh copy each time. Cache for the duration of a single request, not the process.
-- **`app.Save(settings)`** persists and broadcasts the reload event. Mutating the returned struct without saving is a no-op.
+- **The 32-character key is a recommendation from the docs** (AES-256-GCM); `aes.NewCipher` also accepts 16/24-byte keys, but use exactly 32 random characters and store it in a secrets manager. Losing the key makes the settings row undecryptable (`invalid settings db data or missing encryption key` at startup). Back it up separately from `pb_data`.
+- **Key rotation is manual** — no re-key command is documented: to change the key you must decrypt the `settings` row with the old key and re-save it with the new key during a maintenance window (keep a backup first).
+- **Settings changes fire `OnSettingsReload`** — use it if you have in-memory state that depends on a setting (e.g. a rate limiter sized from `app.Settings().RateLimits.Rules`).
+- **`app.Settings()` returns the live settings pointer**, reloaded in place by UI/API saves: reading it is cheap, but cache *values* only for one request if you must, and never treat the pointer as an immutable snapshot.
+- **`app.Save(settings)`** persists the settings and triggers the reload; mutating the struct without saving changes only the in-memory state until the next reload overwrites it.
 
-Reference: [Settings](https://pocketbase.io/docs/going-to-production/#use-encryption-for-the-pb_data-settings) · [OnSettingsReload hook](https://pocketbase.io/docs/go-event-hooks/#app-hooks)
+Reference: [Going to production — Enable settings encryption](https://pocketbase.io/docs/going-to-production/#enable-settings-encryption) · [OnSettingsReload hook](https://pocketbase.io/docs/go-event-hooks/#onsettingsreload)

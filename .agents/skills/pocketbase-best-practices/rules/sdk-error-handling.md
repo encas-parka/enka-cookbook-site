@@ -156,13 +156,20 @@ interface ClientResponseError {
   status: number; // HTTP status code (0 if network error)
   response: {
     // API response body
-    code: number;
+    status?: number;
     message: string;
     data: { [field: string]: { code: string; message: string } };
+    // Auth MFA challenge errors include mfaId here;
+    // batch 400 errors nest per-request failures in data.requests
+    [key: string]: any;
   };
   isAbort: boolean; // True if request was cancelled
-  cause: Error | null; // Original error (added in JS SDK v0.26.1)
+  originalError: Error | null; // Original non-normalized error (public field)
+  cause: Error | null; // Alias set to originalError for debugging
+  data: { [key: string]: any }; // Alias for response (backward compatibility)
 }
 ```
 
-Reference: [PocketBase Error Handling](https://github.com/pocketbase/js-sdk#error-handling)
+**Status codes worth handling explicitly:** `400` validation/rule failure, `401` unauthenticated/expired token (or MFA required), `403` locked rule/forbidden, `404` not found (or hidden by view/update/delete rules), `429` rate limited, `5xx` server errors. For `429`, surface a retry-later message rather than retrying immediately.
+
+Reference: [PocketBase JS SDK — Error handling](https://github.com/pocketbase/js-sdk#error-handling)

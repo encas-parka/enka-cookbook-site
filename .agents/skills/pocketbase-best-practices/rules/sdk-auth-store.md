@@ -17,15 +17,12 @@ import PocketBase from "pocketbase";
 const pb = new PocketBase("http://127.0.0.1:8090");
 // Auth state lost on app restart!
 
-// Deno server: LocalStorage shared between all clients
-import PocketBase from "pocketbase";
-const pb = new PocketBase("http://127.0.0.1:8090");
-// All clients share the same auth state!
-
-// Server-side: Reusing single client for multiple users
+// Server-side: Reusing a single client for multiple users
 const pb = new PocketBase("http://127.0.0.1:8090");
 // User A logs in...
 // User B's request uses User A's auth!
+// (In Deno the SDK defaults to an in-memory BaseAuthStore, but a shared
+// client still leaks User A's auth state to User B.)
 ```
 
 **Correct (platform-appropriate stores):**
@@ -60,16 +57,15 @@ export function createServerClient(cookieHeader) {
   pb.authStore.loadFromCookie(cookieHeader || "");
   return pb;
 }
+// The default LocalAuthStore falls back to memory when localStorage is not
+// available; custom stores can extend BaseAuthStore. Always create one client
+// per server request so auth state is never shared between users.
 
-// Deno/Cloudflare Workers (memory-only store)
+// Cloudflare Workers / other runtimes without localStorage (memory-only store)
 import PocketBase, { BaseAuthStore } from "pocketbase";
 
-class MemoryAuthStore extends BaseAuthStore {
-  // Token only persists for request duration
-  // Each request must include auth via cookie/header
-}
-
-const pb = new PocketBase("http://127.0.0.1:8090", new MemoryAuthStore());
+// BaseAuthStore keeps the token in memory only for this instance
+const pb = new PocketBase("http://127.0.0.1:8090", new BaseAuthStore());
 ```
 
 **Custom auth store example:**
@@ -125,4 +121,4 @@ pb.authStore.loadFromCookie(cookieString);
 pb.authStore.exportToCookie({ httpOnly: false, secure: true });
 ```
 
-Reference: [PocketBase Authentication](https://pocketbase.io/docs/authentication/)
+Reference: [PocketBase JS SDK — Auth store](https://github.com/pocketbase/js-sdk#auth-store)

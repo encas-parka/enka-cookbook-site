@@ -80,21 +80,18 @@ function useAuthenticatedRealtime() {
   }
 }
 
-// Handle auth token refresh with realtime
-pb.realtime.subscribe("PB_CONNECT", async (e) => {
+// Handle auth token refresh with realtime (callback is not awaited by the SDK)
+pb.realtime.subscribe("PB_CONNECT", (e) => {
   console.log("Realtime connected");
 
   // Verify auth is still valid
-  if (pb.authStore.isValid) {
-    try {
-      await pb.collection("users").authRefresh();
-    } catch {
-      pb.authStore.clear();
-      // Redirect to login
-    }
+  if (!pb.authStore.isValid) {
+    redirectToLogin();
   }
 });
 ```
+
+Authentication is associated with the realtime connection when subscriptions are set; after re-authenticating, unsubscribe/unsubscribe-all and resubscribe so the SDK opens a new connection with the new auth state.
 
 **API rules apply to subscriptions:**
 
@@ -146,10 +143,12 @@ function resubscribeAll(subscriptions) {
 }
 ```
 
-**Server-side lifecycle facts (v0.38–v0.39):**
+**Server-side lifecycle facts (v0.38–v0.43):**
 
-- Connections have a 5min idle timeout and, since v0.38.x, an absolute `MaxTimeout` (default 30min, tunable via `RealtimeConnectRequestEvent.MaxTimeout` in Go). A reconnect every ≤30min is normal operation — never treat it as an error (see realtime-reconnection).
-- Changing a user's password (or the collection's auth secrets) force-unsets the auth state of that user's existing realtime connections — clients must re-authenticate before their protected subscriptions resume.
-- Since v0.39.x superuser subscribers receive hidden record fields in realtime events — don't assume hidden fields are stripped for every subscriber when designing payloads.
+- Connections have a 5min idle timeout and, since v0.38.2, an absolute `MaxTimeout` (default 30min, tunable via `RealtimeConnectRequestEvent.MaxTimeout` in Go). A reconnect every ≤30min is normal operation — never treat it as an error (see realtime-reconnection).
+- Authorization happens on the first `Set subscriptions` call (`POST /api/realtime`); changing the Authorization state on an open connection is rejected with `403` ("The current and the previous request authorization don't match") — unsubscribe/reconnect before re-authenticating.
+- Changing a user's password (or the collection's auth secrets) force-unsets the auth state of that user's existing realtime connections (v0.38.1+) — clients must re-authenticate before their protected subscriptions resume.
+- Since v0.39.1 superuser subscribers receive hidden record fields in realtime events — don't assume hidden fields are stripped for every subscriber when designing payloads.
+- v0.42.3 relaxed the extra realtime IP check so subscription requests from a single client may originate from different IPs, while the same-auth requirement stays enforced.
 
-Reference: [PocketBase Realtime Auth](https://pocketbase.io/docs/api-realtime/)
+Reference: [PocketBase Web API — Realtime](https://pocketbase.io/docs/api-realtime/)

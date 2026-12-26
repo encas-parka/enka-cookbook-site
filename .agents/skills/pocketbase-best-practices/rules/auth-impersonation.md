@@ -91,7 +91,7 @@ async function useApiKey(apiToken) {
 **Important considerations:**
 
 ```javascript
-// Impersonation tokens are non-renewable
+// Impersonation tokens are non-refreshable (nonrenewable)
 const client = await adminPb.collection("users").impersonate(userId, 3600);
 
 // This will fail - can't refresh impersonation tokens
@@ -113,12 +113,14 @@ async function getImpersonatedClient(userId) {
 }
 ```
 
+**API keys:** PocketBase has no traditional API keys; the documented pattern for internal server-to-server access is a nonrenewable `_superusers` impersonation token (generated via the Impersonate API or Dashboard). Use it with extreme care; invalidate issued tokens by changing the superuser password or the `_superusers` collection's shared auth token secret.
+
 **Security best practices:**
 
-- Use short durations for support tasks
+- Use short durations for support tasks (custom `duration` is in seconds; 0/omitted uses the collection auth token duration)
 - Log all impersonation events
-- Restrict impersonation to specific admin roles
+- Restrict impersonation to superusers only (the endpoint requires a superuser token)
 - Never expose impersonation capability in client code
-- Use dedicated service accounts for API keys
+- The SDK returns a standalone client that keeps the token in memory only (not persisted in localStorage)
 
-Reference: [PocketBase Impersonation](https://pocketbase.io/docs/authentication/#impersonate-authentication)
+Reference: [PocketBase Authentication — Users impersonation](https://pocketbase.io/docs/authentication/#users-impersonation) · [API Keys](https://pocketbase.io/docs/authentication/#api-keys)

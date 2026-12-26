@@ -33,4 +33,4 @@ PocketBase v0.38 added an optional superuser IPs/CIDR whitelist (Dashboard > Set
 
 Pair this with a reverse proxy that forwards the real client IP (see deploy-reverse-proxy) — the whitelist checks the client IP PocketBase resolves, so a misconfigured proxy that reports its own IP will either lock everyone out or let everyone through.
 
-Reference: [Going to production - Limit superusers to specific IPs/subnets](https://pocketbase.io/docs/going-to-production/#limit-superusers-to-specific-ipssubnets)
+Reference: [Going to production — Restrict superusers to specific IPs/subnets](https://pocketbase.io/docs/going-to-production/#restrict-superusers-to-specific-ipssubnets)

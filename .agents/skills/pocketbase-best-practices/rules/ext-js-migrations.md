@@ -32,6 +32,9 @@ migrate((app) => {
 migrate(
   // UP - runs on `serve` / `migrate up`
   (app) => {
+    // Resolve collection IDs at runtime (don't hardcode collection IDs)
+    const users = app.findCollectionByNameOrId("users");
+
     const collection = new Collection({
       type: "base",
       name: "audit",
@@ -40,7 +43,7 @@ migrate(
         {
           name: "actor",
           type: "relation",
-          collectionId: "_pb_users_auth_",
+          collectionId: users.id,
           cascadeDelete: false,
         },
         { name: "meta", type: "json" },
@@ -90,19 +93,22 @@ migrate(
 
 ```bash
 ./pocketbase migrate create "add_audit_collection"  # templated blank file
-./pocketbase migrate up                              # apply pending
-./pocketbase migrate down 1                          # revert last
+./pocketbase migrate collections                     # snapshot current collections
+./pocketbase migrate up                              # apply pending (then restart serve)
+./pocketbase migrate down 1                          # revert last (then restart serve)
 ./pocketbase migrate history-sync                    # reconcile _migrations table
 ```
 
 **Rules:**
 
-- **Filename format**: `<unix_timestamp>_<description>.js`. The timestamp sets ordering. Never renumber a committed file.
+- **Filename format**: `<unix_timestamp>_<description>.js`. The timestamp sets ordering. Never renumber a committed file. Each file should contain a single `migrate(upFn, downFn)` call (`downFn` is optional).
 - **The `app` argument is transactional**: every migration runs inside its own transaction. Throw to roll back. Do not capture `$app` from the outer scope - use the `app` parameter so the work participates in the tx.
 - **Use the collection API** (`new Collection`, `app.save(collection)`), not raw `ALTER TABLE`. Raw SQL leaves PocketBase's in-memory schema cache stale until the next restart.
+- **Pass plain field config objects** (as in the official example) to `new Collection({ fields: [...] })`. Dated measurement (PocketBase 0.41.1, JSVM): passing `Field` class instances in `fields` silently dropped the field columns in the saved schema.
 - **Always write the down callback** in development. In production, down migrations are rare but the callback is what makes `migrate down 1` work during emergency rollbacks.
-- **Do not import from other files** - goja has no ES modules, and at migration time the `pb_hooks` loader has not necessarily run. Keep each migration self-contained.
+- **Keep each migration self-contained** - goja does not implement ESM `import`/`export`, and at migration time the `pb_hooks` loader has not necessarily run.
+- **Restart `serve` after manual `migrate up` / `migrate down`** so the cached collections state is refreshed; new migrations are applied automatically on next `serve`.
 - **Commit `pb_migrations/` to version control**. Never commit `pb_data/`.
-- **Conflicting with Go migrations**: you can run either Go or JS migrations, not a mix of both in the same project. JSVM migrations are enabled by default; Go migrations require `migratecmd.MustRegister(...)` in `main.go`.
+- **Go vs JS migrations**: the prebuilt executable uses JS migrations in `pb_migrations/` (`--automigrate` is on by default); Go-extended apps register `migratecmd.MustRegister(...)` and default to Go files in `migrations/` (to use JS migrations in a Go app you need the JSVM plugin). Pick one convention per project and don't mix both migration sets.
 
-Reference: [Extend with JavaScript - Migrations](https://pocketbase.io/docs/js-migrations/)
+Reference: [Extend with JavaScript — Migrations](https://pocketbase.io/docs/js-migrations/) · [Extend with Go — Migrations](https://pocketbase.io/docs/go-migrations/)

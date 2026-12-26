@@ -114,6 +114,6 @@ async function getPostsList() {
 | relation    | Low (just IDs)          |
 | number/bool | Low                     |
 
-**Note:** Field selection happens after data is fetched from database, so it primarily saves bandwidth, not database queries. For database-level optimization, ensure proper indexes.
+**Note:** Field selection is a response-side projection: it primarily saves bandwidth and payload size. It does not replace indexes for `filter`/`sort` fields (ensure those are indexed).
 
-Reference: [PocketBase Fields Parameter](https://pocketbase.io/docs/api-records/#fields)
+Reference: [PocketBase Web API — fields parameter](https://pocketbase.io/docs/api-records/#listsearch-records)

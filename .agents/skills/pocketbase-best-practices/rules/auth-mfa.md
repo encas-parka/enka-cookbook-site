@@ -112,14 +112,14 @@ async function fullMFAFlow(email, password, otpCode = null) {
 await pb.collections.update("users", {
   mfa: {
     enabled: true,
-    duration: 1800, // MFA session duration (30 min)
+    duration: 1800, // MFA session duration (default 30 min)
     rule: "", // When to require MFA (empty = always for all users)
     // rule: '@request.auth.role = "admin"' // Only for admins
   },
   otp: {
     enabled: true,
-    duration: 300, // OTP validity (5 min)
-    length: 6, // OTP code length
+    duration: 180, // OTP validity in seconds (default 180 = 3 min)
+    length: 8, // OTP code length (default 8)
     emailTemplate: {
       subject: "Your verification code",
       body: "Your code is: {OTP}",
@@ -128,12 +128,18 @@ await pb.collections.update("users", {
 });
 ```
 
+**Flow facts:**
+
+- MFA requires **any 2 different methods** (password, OAuth2, OTP); the order does not matter. The MFA session is stored in the `_mfas` system collection.
+- Step 1 returns `401` with `{ "mfaId": "..." }`; step 2 adds `mfaId` as a body or query parameter (the SDK takes it in the request options, as shown above).
+- OTP emails also expose `{OTP}` and `{OTP_ID}` placeholders in the template.
+
 **MFA best practices:**
 
 - Always enable for admin accounts
 - Consider making MFA optional for regular users
-- Use short OTP durations (5-10 minutes)
-- Implement rate limiting on OTP requests
+- Use short OTP durations (e.g. default 3 min)
+- Implement rate limiting on OTP requests (`*:requestOTP`)
 - Log MFA events for security auditing
 
-Reference: [PocketBase MFA](https://pocketbase.io/docs/authentication/#mfa)
+Reference: [PocketBase Authentication — Multi-factor authentication](https://pocketbase.io/docs/authentication/#multi-factor-authentication)

@@ -12,22 +12,19 @@ The SDK automatically cancels duplicate pending requests. This prevents race con
 **Incorrect (confused by auto-cancellation):**
 
 ```javascript
-// These requests will interfere with each other!
+// These requests interfere with each other!
 async function loadDashboard() {
   // Only the last one executes, others cancelled
   const posts = pb.collection("posts").getList(1, 20);
-  const users = pb.collection("posts").getList(1, 10); // Different params but same path
+  const recent = pb.collection("posts").getList(1, 10); // Different params, same default key
   const comments = pb.collection("posts").getList(1, 5);
 
-  // posts and users are cancelled, only comments executes
-  return Promise.all([posts, users, comments]); // First two fail!
+  // posts and recent are cancelled, only comments executes
+  return Promise.all([posts, recent, comments]); // First two fail!
 }
 
-// Realtime combined with polling causes cancellation
-pb.collection("posts").subscribe("*", callback);
-setInterval(() => {
-  pb.collection("posts").getList(); // May cancel realtime!
-}, 5000);
+// The default cancellation key is HTTP_METHOD + path. A request is only
+// cancelled by another request to the same method + path (or same custom requestKey).
 ```
 
 **Correct (controlling auto-cancellation):**
@@ -137,4 +134,4 @@ async function fetchWithCancellation() {
 
 > **Note (JS SDK v0.26.8):** Calling `pb.cancelRequest(requestKey)` while `authWithOAuth2()` is waiting now properly rejects the returned Promise. In earlier versions the manual cancellation did not account for the waiting realtime subscription, so the Promise could hang indefinitely.
 
-Reference: [PocketBase Auto-Cancellation](https://github.com/pocketbase/js-sdk#auto-cancellation)
+Reference: [PocketBase JS SDK — Auto cancellation](https://github.com/pocketbase/js-sdk#auto-cancellation)

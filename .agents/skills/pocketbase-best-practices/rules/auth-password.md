@@ -50,7 +50,7 @@ async function login(email, password) {
 
     return authData;
   } catch (error) {
-    // Generic error message - don't reveal if email exists
+    // Generic error message - don't reveal if email exists or password was wrong
     if (error.status === 400) {
       throw new Error("Invalid email or password");
     }
@@ -88,22 +88,22 @@ await pb.collections.create({
   type: "auth",
   fields: [
     { name: "name", type: "text" },
-    { name: "avatar", type: "file", options: { maxSelect: 1 } },
+    { name: "avatar", type: "file", maxSelect: 1 },
   ],
   passwordAuth: {
     enabled: true,
-    identityFields: ["email", "username"], // Fields that can be used to login
+    identityFields: ["email"], // identity fields must have a UNIQUE index
   },
-  // Require minimum password length
-  // (configured in Admin UI under collection options)
+  // System fields (email, password, tokenKey, verified, emailVisibility) are
+  // auto-created. The system password field min length defaults to 8.
 });
 ```
 
 **Security considerations:**
 
 - Never store passwords in plain text
-- Use generic error messages
-- Implement rate limiting on your server
+- Use generic error messages (invalid identity and wrong password both return `400` "Failed to authenticate.")
+- Implement rate limiting on your server (built-in rules use the `*:auth` label)
 - Consider adding MFA for sensitive applications
 
-Reference: [PocketBase Auth](https://pocketbase.io/docs/authentication/)
+Reference: [PocketBase Authentication](https://pocketbase.io/docs/authentication/#authenticate-with-password) · [Web API — auth with password](https://pocketbase.io/docs/api-records/#auth-with-password)

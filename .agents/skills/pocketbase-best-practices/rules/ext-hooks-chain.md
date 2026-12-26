@@ -15,13 +15,12 @@ Every PocketBase event hook handler is part of an execution chain. If the handle
 var mu sync.Mutex // ❌ global lock invoked recursively by cascade hooks = deadlock
 app := pocketbase.New()
 
-app.OnRecordAfterCreateSuccess("articles").BindFunc(func(e *core.RecordEvent) error {
+app.OnRecordCreateExecute("articles").BindFunc(func(e *core.RecordEvent) error {
     mu.Lock()
     defer mu.Unlock()
 
-    // ❌ uses outer `app`, not `e.App` - deadlocks when the hook fires
-    //    inside a transaction, because the outer app is blocked on the
-    //    transaction's write lock
+    // ❌ uses outer `app`, not `e.App` - this hook runs inside the Save
+    //    transaction, so the outer app can deadlock on the writer lock
     _, err := app.FindRecordById("audit", e.Record.Id)
     if err != nil {
         return err
@@ -32,9 +31,9 @@ app.OnRecordAfterCreateSuccess("articles").BindFunc(func(e *core.RecordEvent) er
 
 ```javascript
 // JSVM
-onRecordAfterCreateSuccess((e) => {
-  // ❌ no e.next() = downstream hooks and response serialization skipped
-  console.log("created", e.record.id);
+onRecordCreateExecute((e) => {
+  // ❌ no e.next() = downstream hooks and the record INSERT are skipped
+  console.log("creating", e.record.id);
 }, "articles");
 ```
 
@@ -43,40 +42,42 @@ onRecordAfterCreateSuccess((e) => {
 ```go
 app := pocketbase.New()
 
-app.OnRecordAfterCreateSuccess("articles").Bind(&hook.Handler[*core.RecordEvent]{
+app.OnRecordCreateExecute("articles").Bind(&hook.Handler[*core.RecordEvent]{
     Id:       "audit-article-create",
     Priority: 10, // higher = later; default 0 = order of registration
     Func: func(e *core.RecordEvent) error {
-        // Always use e.App - it is the transactional app when inside a tx
-        audit := core.NewRecord(/* ... */)
-        audit.Set("record", e.Record.Id)
-        if err := e.App.Save(audit); err != nil {
+        if err := e.Next(); err != nil {
             return err
         }
-        return e.Next() // REQUIRED
+        // Always use e.App - it is the transactional app when inside a tx
+        audit := core.NewRecord(/* audit collection */)
+        audit.Set("record", e.Record.Id)
+        return e.App.Save(audit)
     },
 })
 
-// Later: app.OnRecordAfterCreateSuccess("articles").Unbind("audit-article-create")
+// Later: app.OnRecordCreateExecute("articles").Unbind("audit-article-create")
 ```
 
 ```javascript
-// JSVM - e.app is the transactional app instance
-onRecordAfterCreateSuccess((e) => {
-  const audit = new Record($app.findCollectionByNameOrId("audit"));
+// JSVM - use e.app so the call participates in the active tx when there is one
+onRecordCreateExecute((e) => {
+  e.next(); // continue the chain (required; throws on error)
+
+  const audit = new Record(e.app.findCollectionByNameOrId("audit"));
   audit.set("record", e.record.id);
   e.app.save(audit);
-
-  e.next(); // REQUIRED
 }, "articles");
 ```
 
 **Rules of the execution chain:**
 
-- `Bind(handler)` vs `BindFunc(func)`: `Bind` lets you set `Id` (for `Unbind`) and `Priority`; `BindFunc` auto-generates both.
-- Priority defaults to `0` = order of source registration. Lower numbers run first, negative priorities run before defaults (the built-in middlewares use priorities like `-1010`, `-1000`, `-990`).
+- `Bind(handler)` vs `BindFunc(func)`: `Bind` lets you set `Id` (for `Unbind`) and `Priority`; `BindFunc` auto-generates both (and returns the generated id).
+- Priority defaults to `0` = order of source registration. Lower numbers run first (handlers are sorted ascending by priority, stable), and negative priorities run before built-ins.
 - **Never hold a global mutex across `e.Next()`** - cascade-delete and nested saves can re-enter the same hook and deadlock.
+- `e.App` is the app for the current operation: `txApp` inside pre-save/execute hooks called from a transaction; the **parent** app for `OnRecordAfter*Success`/`*Error`, which are delayed until after the transaction commits/rolls back (see ext-transactions).
+- Since v0.41.0 every hook event has an `Extra` map field (JS: `e.extra`) to share arbitrary data between handlers (including non-record hooks).
 - `Unbind(id)` removes a specific handler; `UnbindAll()` also removes **system handlers**, so only call it if you really mean to replace the default behavior.
 - `Trigger(event, ...)` is almost never needed in user code.
 
-Reference: [Go Event hooks](https://pocketbase.io/docs/go-event-hooks/) · [JS Event hooks](https://pocketbase.io/docs/js-event-hooks/)
+Reference: [Go Event hooks](https://pocketbase.io/docs/go-event-hooks/) · [JS Event hooks](https://pocketbase.io/docs/js-event-hooks/) · [v0.41.0 release — Extra map](https://ganigeorgiev.com/pocketbase/pocketbase/releases)

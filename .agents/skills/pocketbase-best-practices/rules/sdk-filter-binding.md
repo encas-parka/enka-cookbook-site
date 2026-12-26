@@ -120,14 +120,15 @@ async function dynamicSearch(filters) {
 
 **Supported parameter types:**
 
-| Type    | Example         | Notes                        |
-| ------- | --------------- | ---------------------------- |
-| string  | `'hello'`       | Auto-escaped, quotes handled |
-| number  | `123`, `45.67`  | No quotes added              |
-| boolean | `true`, `false` | Converted correctly          |
-| Date    | `new Date()`    | Formatted for PocketBase     |
-| null    | `null`          | For null comparisons         |
-| other   | `{...}`         | JSON.stringify() applied     |
+| Type      | Example         | Notes                                   |
+| --------- | --------------- | --------------------------------------- |
+| string    | `'hello'`       | Auto-escaped, quotes handled            |
+| number    | `123`, `45.67`  | No quotes added                         |
+| boolean   | `true`, `false` | Converted correctly                     |
+| Date      | `new Date()`    | Formatted for PocketBase                |
+| null      | `null`          | For null comparisons                    |
+| undefined | `undefined`     | Stringified as `null` (SDK ≥0.27.3)     |
+| other     | `{...}`, `[...]`| Stringified with JSON.stringify()       |
 
 **Server-side is especially critical:**
 
@@ -147,6 +148,6 @@ export async function searchHandler(req) {
 }
 ```
 
-> **SDK version note:** `pb.filter()` mis-serialized some param values before JS SDK v0.27.3 — objects with a custom `toJSON()` (v0.27.2 fix), plain arrays/objects for direct `json` field comparison, and `undefined` (v0.27.3 fix, stringified as `null`). If you bind non-scalar values, use SDK ≥0.27.3.
+> **SDK version note:** `pb.filter()` mis-serialized some param values before JS SDK v0.27.3 — objects with a custom `toJSON()` (v0.27.2 fix), plain arrays/objects for direct `json` field comparison, and `undefined` (v0.27.3 fix, stringified as `null`). If you bind non-scalar values, use SDK ≥0.27.3 (v0.28.1 also made `pb.filter()` single-pass).
 
-Reference: [PocketBase Filters](https://pocketbase.io/docs/api-rules-and-filters/)
+Reference: [PocketBase Filters Syntax](https://pocketbase.io/docs/api-rules-and-filters/#filters-syntax) · [PocketBase JS SDK — Binding filter parameters](https://github.com/pocketbase/js-sdk#binding-filter-parameters)

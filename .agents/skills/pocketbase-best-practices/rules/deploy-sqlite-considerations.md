@@ -73,7 +73,7 @@ async function bulkInsertLarge(items, chunkSize = 100) {
 // Separate large content into dedicated collection
 const postsSchema = [
   { name: "title", type: "text" },
-  { name: "summary", type: "text", options: { maxLength: 500 } },
+  { name: "summary", type: "text", max: 500 },
   { name: "author", type: "relation" },
   // Content in separate collection
 ];
@@ -173,7 +173,7 @@ package main
 
 import (
     "github.com/pocketbase/dbx"
-    "github.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase"
     _ "github.com/mattn/go-sqlite3"  // CGO SQLite driver
 )
 

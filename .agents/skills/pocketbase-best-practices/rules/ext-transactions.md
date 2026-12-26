@@ -69,7 +69,10 @@ $app.runInTransaction((txApp) => {
 - Inside event hooks, `e.App` is already the transactional app when the hook fires inside a tx - prefer it over a captured parent-scope `app` for the same reason.
 - Return an error (Go) or `throw` (JS) to roll back. A successful return commits.
 - SQLite serializes writers - keep transactions **short**. Do not make HTTP calls, send emails, or wait on external systems inside the block.
-- Do not start a transaction inside another transaction on the same app - nested `RunInTransaction` on `txApp` is supported and reuses the existing transaction, but nested calls on the outer `app` will deadlock.
-- Hooks (`OnRecordAfterCreateSuccess`, etc.) fired from a `Save` inside a tx run **inside that tx**. Anything they do through `e.App` participates in the rollback; anything they do through a captured outer `app` does not.
+- Nested `RunInTransaction` calls are safe as long as you use the callback's `txApp` (the nested call reuses the existing transaction); calling `RunInTransaction` on the outer `app` while a tx is active can deadlock.
+- **Hook timing inside a transaction:**
+  - Pre-save / execute / validate hooks (`OnRecordCreate`, `OnRecordUpdate`, `OnRecordDelete`, `OnRecord*Execute`, `OnRecordValidate`) run **inside** the tx with `e.App` = `txApp`; returning an error rolls back.
+  - `OnRecordAfterCreateSuccess` / `OnRecordAfterUpdateSuccess` / `OnRecordAfterDeleteSuccess` (and the `*Error` variants) triggered from a `Save` inside a tx are **delayed until AFTER the transaction commits or rolls back** (official docs). They receive the parent app, and an error returned from them does **not** roll back the already-committed transaction (PocketBase joins the error into `RunInTransaction`'s return value).
+  - For work that must be atomic with the parent write (audit rows, derived counters), write it through `txApp` in the tx block or in a pre-save hook; use `OnRecordAfter*Success` only for post-commit side effects that must not abort the business write (notifications, emails, webhooks).
 
-Reference: [Go database](https://pocketbase.io/docs/go-database/#transaction) · [JS database](https://pocketbase.io/docs/js-database/#transaction)
+Reference: [Go Database — Transaction](https://pocketbase.io/docs/go-database/#transaction) · [JS Database — Transaction](https://pocketbase.io/docs/js-database/#transaction) · [JS Event hooks — onRecordAfterCreateSuccess](https://pocketbase.io/docs/js-event-hooks/#onrecordaftercreatesuccess)

@@ -43,13 +43,11 @@ const authData = await pb.collection("users").authWithOTP(otpId, "12345678");
 ```
 
 ```go
-// Go side - rate-limit and log if you wrap your own endpoint
-app.OnRecordRequestOTPRequest("users").BindFunc(func(e *core.RecordRequestOTPRequestEvent) error {
-    // e.Collection, e.Record (may be nil - synthetic id path),
-    // e.Email (always present), e.Password (unused for OTP)
-    e.App.Logger().Info("otp requested",
-        "email", e.Email,
-        "ip",    e.RequestInfo.Headers["x_forwarded_for"])
+// Go side - observe OTP requests; protect the endpoint with rate limits
+app.OnRecordRequestOTPRequest("users").BindFunc(func(e *core.RecordCreateOTPRequestEvent) error {
+    // e.Collection, e.Record (may be nil when the email doesn't exist),
+    // e.Password, plus RequestEvent fields
+    e.App.Logger().Info("otp requested", "collection", e.Collection.Name)
     return e.Next() // REQUIRED
 })
 ```
@@ -57,10 +55,11 @@ app.OnRecordRequestOTPRequest("users").BindFunc(func(e *core.RecordRequestOTPReq
 **Rules:**
 
 - `requestOTP` **always returns 200 with an otpId**, even for non-existent emails - preserve that by never adding a pre-check or a different error path.
-- Enable the built-in rate limiter (see `deploy-rate-limiting.md`) and raise the cost for the `*:requestOTP` label. Without this, an attacker can email-bomb arbitrary users.
-- The OTP code is 8 digits by default, with a 3-minute TTL. Do not extend the TTL - short windows are the whole point.
+- Enable the built-in rate limiter (see `deploy-rate-limiting.md`) and add a rule for the `*:requestOTP` label (e.g. 3 requests / 60s). Without this, an attacker can email-bomb arbitrary users.
+- OTP defaults: **8 digits** (`otp.length`) and **180s** TTL (`otp.duration`). Keep the window short; OTP is 0-9 digits and can be guessed if the duration is long. For sensitive apps combine it with MFA.
 - `authWithOTP` consumes the code; a successful call invalidates the `otpId`. Always show a generic "invalid or expired code" on failure.
-- If you want OTP **without a password**, set the collection's `Password` option to off and `OTP` on. If both are enabled, users can use either.
+- If you want OTP **without a password**, set the collection's `passwordAuth.enabled` to `false` and `otp.enabled` to `true`. If both are enabled, users can use either.
 - OTP emails are sent via the configured SMTP server. In dev, point SMTP at Mailpit or a console logger before testing - do **not** ship with the default "no-reply@example.com" sender.
+- On successful email OTP authentication the user is marked as `verified` by default.
 
-Reference: [Auth with OTP](https://pocketbase.io/docs/authentication/#auth-with-otp) · [JS SDK - authWithOTP](https://github.com/pocketbase/js-sdk#authwithotp)
+Reference: [Authentication — Auth with OTP](https://pocketbase.io/docs/authentication/#authenticate-with-otp) · [Web API — auth-with-otp](https://pocketbase.io/docs/api-records/#auth-with-otp) · [JS SDK — authWithOTP](https://github.com/pocketbase/js-sdk#auth-handlers)

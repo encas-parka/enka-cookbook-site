@@ -7,7 +7,7 @@ tags: api-rules, security, access-control, authorization
 
 ## Understand API Rule Types and Defaults
 
-PocketBase uses five collection-level rules to control access. Understanding the difference between locked (null), open (""), and expression rules is critical for security.
+PocketBase uses five collection-level rules (`listRule`, `viewRule`, `createRule`, `updateRule`, `deleteRule`) to control access. Auth collections also have a `manageRule` that lets a record fully manage another auth record (email, password, etc.). Understanding the difference between locked (`null`), open (`""`), and expression rules is critical for security.
 
 **Incorrect (leaving rules open unintentionally):**
 
@@ -76,11 +76,13 @@ updateRule: null,
 deleteRule: null
 ```
 
+**Rules also act as record filters:** expressions such as `status = "active"` restrict which records a list returns, not just whether access is allowed. Superusers ignore all API rules.
+
 **Error responses by rule type:**
 
-- List rule fail: 200 with empty items
-- View/Update/Delete fail: 404 (hides existence)
-- Create fail: 400
-- Locked rule violation: 403
+- List rule fails: 200 with empty `items`
+- View/Update/Delete rule fails: 404 (hides existence)
+- Create rule fails: 400
+- Locked rule (`null`) violation: 403
 
-Reference: [PocketBase API Rules](https://pocketbase.io/docs/api-rules-and-filters/)
+Reference: [PocketBase API Rules](https://pocketbase.io/docs/api-rules-and-filters/#api-rules)

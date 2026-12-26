@@ -61,10 +61,10 @@ onRecordAfterCreateSuccess((e) => {
 
 **Key rules:**
 
-- Every handler body is serialized to a string and executed in its own isolated goja runtime context. There is no shared global state between handlers at runtime.
-- `require()` loads modules from a **shared registry** — modules are evaluated once and cached. Keep module-level code stateless; avoid mutable module exports to prevent data races under concurrent requests.
-- `__hooks` is always available inside handlers and resolves to the absolute path of the `pb_hooks` directory.
-- Error stack trace line numbers may not be accurate because of the handler serialization — log meaningful context manually when debugging.
-- Workaround for simple constants: move them to a `config.js` module and `require()` it inside each handler that needs it.
+- Every handler body is serialized to a string and executed in its own isolated goja runtime context as a separate program. Module-level `var`/`const`/functions are not visible inside handlers.
+- `require()` loads modules from a **shared registry** across runtimes — modules are evaluated once and cached. Keep module-level code stateless; avoid mutable module exports to prevent data races under concurrent requests.
+- `__hooks` is always available inside handlers and resolves to the absolute path of the `pb_hooks` directory. Relative paths resolve from the process working directory (CWD), not from the hook file.
+- Error stack trace line numbers may not be accurate because of handler serialization — log meaningful context manually when debugging.
+- Workaround for simple constants: move them to a `config.js` module and `require(`${__hooks}/config.js`)` inside each handler that needs it.
 
-Reference: [Extend with JavaScript - Handlers scope](https://pocketbase.io/docs/js-overview/#handlers-scope)
+Reference: [Extend with JavaScript — Handlers scope](https://pocketbase.io/docs/js-overview/#handlers-scope) · [Relative paths](https://pocketbase.io/docs/js-overview/#relative-paths)

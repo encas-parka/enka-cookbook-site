@@ -7,7 +7,7 @@ tags: jsvm, pb_hooks, modules, require, commonjs, esm, filesystem
 
 ## Load Shared Code with CommonJS require() in pb_hooks
 
-The embedded JSVM (goja) supports **only CommonJS** (`require()`). ES module `import` syntax is not supported without pre-bundling. Modules use a shared registry — they are evaluated once and cached, so avoid mutable module-level state to prevent race conditions across concurrent requests.
+PocketBase's JSVM exposes **only CommonJS** (`require()` via `goja_nodejs`). ES module `import`/`export` syntax is not implemented in goja and requires pre-bundling first. Modules use a shared registry — they are evaluated once and cached, so avoid mutable module-level state to prevent race conditions across concurrent requests. Module resolution searches the current working directory, `node_modules`, and parent `node_modules` directories (local filesystem paths also work).
 
 **Incorrect (ESM imports, mutable shared state, Node.js APIs):**
 
@@ -51,20 +51,21 @@ routerAdd("GET", "/api/myapp/read-config", (e) => {
   return e.json(200, { name: cfg.appName });
 });
 
-// Use $filesystem.s3(...) or $filesystem.local(...) for storage (v0.36.4+)
+// Use $http.send() for synchronous outbound HTTP (not Node/browser fetch)
+// Options: { url, method, body, headers, timeout } (timeout seconds, default 120).
+// The call blocks and returns the entire response: { statusCode, headers, cookies, body, json }.
 routerAdd(
   "POST",
-  "/api/myapp/upload",
+  "/api/myapp/notify",
   (e) => {
-    const bucket = $filesystem.s3({
-      endpoint: "s3.amazonaws.com",
-      bucket: "my-bucket",
-      region: "us-east-1",
-      accessKey: $app.settings().s3.accessKey,
-      secret: $app.settings().s3.secret,
+    const res = $http.send({
+      url: "https://example.com/hook",
+      method: "POST",
+      body: JSON.stringify({ ok: true }),
+      headers: { "content-type": "application/json" },
+      timeout: 10,
     });
-    // ... use bucket to store/retrieve files
-    return e.json(200, { ok: true });
+    return e.json(200, { status: res.statusCode });
   },
   $apis.requireAuth(),
 );
@@ -99,13 +100,16 @@ onBootstrap((e) => {
 });
 ```
 
-**JSVM engine limitations:**
+**Engine syntax and JSVM hosting limitations:**
 
-- No `setTimeout` / `setInterval` — no async scheduling inside handlers.
+- No `setTimeout` / `setInterval` — PocketBase exposes no event loop (host API, not an ECMAScript syntax limitation); use `cronAdd()` or the blocking `sleep(ms)` function instead.
 - No Node.js APIs (`fs`, `Buffer`, `process`, etc.) — use `$os.*` and `$filesystem.*` JSVM bindings instead.
-- No browser APIs (`fetch`, `window`, `localStorage`) — use `$app.newHttpClient()` for outbound HTTP requests.
-- ES6 is mostly supported but not fully spec-compliant (goja engine).
+- No browser APIs (`fetch`, `window`, `localStorage`) — use `$http.send({ url, method, headers, body, timeout })` for outbound HTTP requests (blocking, returns the full response; no streamed responses or SSE support).
+- Relative paths resolve from the process working directory (CWD), not `pb_hooks`; always build module paths with `__hooks` (`require(`${__hooks}/lib/utils.js`)`).
+- **Language syntax (goja, `ECMAScript 5.1(+)`)**: ES6+ is broadly implemented — `const`/`let`, arrows, template literals, destructuring, spread/rest, classes, `Promise`, `Map`/`Set`, `Proxy`, generators, `async`/`await`, `?.`, `??`, `??=`, `Array.at`, `findLast`/`toSorted`, `Object.groupBy`, `Promise.withResolvers`, `Set.prototype.union`, Iterator Helpers (measured on PocketBase v0.41.1, which pins goja `6ace4dde0b29`; re-check on upgrade). Post-ES5.1 conformance is partial: no official single ES edition number is claimed, so don't assume a hard ES2020 ceiling. Not implemented: ESM, async generators/async iteration, `Atomics`, `SharedArrayBuffer`, `Temporal`, `WeakRef`, `FinalizationRegistry`, decorators, `Array.fromAsync`, several RegExp features.
+- **JSVM hosting, not syntax**: handlers are non-async (a returned `Promise` is not awaited and logs a warning), serialized into isolated programs, and run in a pool of runtimes — see the CommonJS and scope rules.
+- **Query timeouts (v0.43.0+)**: record queries default to ~30s (`--queryTimeout`). For a shorter/longer single query use `$app.withContext(new TimeoutContext(seconds))` (or `$app.withContext(ctx)`) and call `ctx.cancel()` in `finally`.
 - The prebuilt PocketBase executable starts a **pool of 15 JS runtimes** by default; adjust with `--hooksPool=N` for high-concurrency workloads (more runtimes = more memory, better throughput).
-- `nullString()`, `nullInt()`, `nullFloat()`, `nullBool()`, `nullArray()`, `nullObject()` helpers are available (v0.35.0+) for scanning nullable DB columns safely.
+- `nullString()`, `nullInt()`, `nullFloat()`, `nullBool()`, `nullArray()`, `nullObject()` helpers scan nullable DB columns safely (v0.35.0+).
 
-Reference: [Extend with JavaScript - Loading modules](https://pocketbase.io/docs/js-overview/#loading-modules)
+Reference: [Extend with JavaScript — Overview](https://pocketbase.io/docs/js-overview/) · [JS — Sending HTTP requests](https://pocketbase.io/docs/js-sending-http-requests/) · [JS Record operations — Set max execution timeout](https://pocketbase.io/docs/js-records/#set-max-execution-timeout) · [JSVM `$http`](https://pocketbase.io/jsvm/modules/_http.html)

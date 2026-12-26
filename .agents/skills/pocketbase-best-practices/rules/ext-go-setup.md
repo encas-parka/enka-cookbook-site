@@ -18,7 +18,7 @@ import (
     "log"
     "net/http"
 
-    "github.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase"
 )
 
 var app = pocketbase.New() // global reference used inside handlers
@@ -46,9 +46,9 @@ import (
     "net/http"
     "os"
 
-    "github.com/pocketbase/pocketbase"
-    "github.com/pocketbase/pocketbase/apis"
-    "github.com/pocketbase/pocketbase/core"
+    "ganigeorgiev.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase/apis"
+    "ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func main() {
@@ -86,13 +86,15 @@ go build && ./myapp serve  # production (statically linked binary)
 
 **Key details:**
 
-- Requires **Go 1.27.0+** (PocketBase v0.40.0 bumped the minimum; v0.36.7+ required 1.25.0).
+- **Module path changed in v0.41.0**: the Go module moved from `ganigeorgiev.com/pocketbase/pocketbase` to `ganigeorgiev.com/pocketbase/pocketbase`. Use the new import path for v0.41+ (`require ganigeorgiev.com/pocketbase/pocketbase v0.41.0` or later); old v0.40.x releases still live on GitHub with the old path. `github.com/pocketbase/dbx` is a separate module and stays on GitHub.
+- Requires **Go 1.27.0+** (PocketBase v0.40.0 bumped the minimum; v0.36.7+ required 1.25.0; recent releases build with Go 1.27.4/1.27.5 for security fixes).
 - **v0.40 upgrade caution:** PocketBase v0.40 migrated to Go's `encoding/json/v2`. Go 1.27 retrofitted `encoding/json` onto the v2 engine and it is not fully backward compatible — test your app locally before shipping a v0.40 upgrade to production.
 - **v0.40 behavioral change:** console command errors and recovered panics now propagate to `app.Start()` and exit non-zero (previously exit 0). If you chain commands like `./pocketbase somecmd && next`, `next` no longer runs on failure — use `;` if you relied on the old behavior.
+- **v0.43 breaking change (Go):** `app.*WithContext(ctx, ...)` methods were removed in favor of `app.WithContext(ctx).Save/Delete/...`; hook events no longer have a `.Context` field (use `e.App.Context()`). `app.Context()` / `app.WithContext(ctx)` also exist in JSVM with `new TimeoutContext(sec)`.
 - PocketBase ships with the pure-Go `modernc.org/sqlite` driver - **no CGO required** by default.
-- If you need FTS5, ICU, or a custom SQLite build, pass `core.DBConnect` in `pocketbase.NewWithConfig(...)` - it is called twice (once for `pb_data/data.db`, once for `pb_data/auxiliary.db`).
-- Inside hooks, prefer `e.App` over a captured parent-scope `app` - the hook may run inside a transaction and the parent `app` would deadlock.
+- If you need FTS5, ICU, or a custom SQLite build, pass `DBConnect` in `pocketbase.NewWithConfig(...)` - it is called twice (once for `pb_data/data.db`, once for `pb_data/auxiliary.db`).
+- Inside hooks, prefer `e.App` over a captured parent-scope `app` - the hook may run inside a transaction and the parent `app` could deadlock.
 
-- **Headless builds (v0.37+):** if your embedded app never serves the admin dashboard, build with `go build -tags no_ui` for a ~2MB smaller binary without the bundled UI.
+- **Headless builds (v0.37+):** if your embedded app never serves the admin dashboard, build with `go build -tags no_ui` to exclude the bundled UI (smaller binary).
 
-Reference: [Extend with Go - Overview](https://pocketbase.io/docs/go-overview/)
+Reference: [Extend with Go — Overview](https://pocketbase.io/docs/go-overview/) · [v0.41.0 release — Go module migration](https://ganigeorgiev.com/pocketbase/pocketbase/releases) · [v0.43.0 release — app context changes](https://ganigeorgiev.com/pocketbase/pocketbase/releases)

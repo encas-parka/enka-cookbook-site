@@ -117,10 +117,15 @@ posts.forEach((post) => {
 **Important considerations:**
 
 ```javascript
-// Back-relations always return arrays, even if the relation field
-// is marked as single (maxSelect: 1)
+// Back-relations are treated as multiple relation fields and return arrays,
+// even if the relation field on the other collection is single (maxSelect: 1) —
+// the only exception is when a UNIQUE index constraint is defined on the
+// relation field, in which case it is treated as a single relation.
 
-// Limited to 1000 records per back-relation
+// Back-relations also work in filter and sort, not just expand:
+// filter: "comments_via_post.message ?~ 'hello'"
+
+// Limited to 1000 records per back-relation field
 // For more, use separate paginated query
 const user = await pb.collection("users").getOne(userId, {
   expand: "posts_via_author",
@@ -161,4 +166,4 @@ users.items.forEach((user) => {
 | Just need count        | View collection            |
 | Display in list        | Back-relation (if small)   |
 
-Reference: [PocketBase Back-Relations](https://pocketbase.io/docs/working-with-relations/#back-relation-expand)
+Reference: [PocketBase Working with relations — Back-relations](https://pocketbase.io/docs/working-with-relations/#back-relations) · [Back-relation caveats](https://pocketbase.io/docs/working-with-relations/#back-relation-caveats)

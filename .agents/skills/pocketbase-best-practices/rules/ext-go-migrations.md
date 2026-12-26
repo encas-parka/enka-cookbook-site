@@ -26,8 +26,8 @@ app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 package main
 
 import (
-    "github.com/pocketbase/pocketbase"
-    "github.com/pocketbase/pocketbase/plugins/migratecmd"
+    "ganigeorgiev.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase/plugins/migratecmd"
     // _ "myapp/migrations"  ← omitted: migrations never run
 )
 ```
@@ -42,9 +42,9 @@ import (
     "log"
     "os"
 
-    "github.com/pocketbase/pocketbase"
-    "github.com/pocketbase/pocketbase/plugins/migratecmd"
-    "github.com/pocketbase/pocketbase/tools/osutils"
+    "ganigeorgiev.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase/plugins/migratecmd"
+    "ganigeorgiev.com/pocketbase/pocketbase/tools/osutils"
 
     // Import side-effects only; this registers all init() migrations.
     _ "myapp/migrations"
@@ -77,8 +77,8 @@ go run . migrate create "add_summary_to_posts"
 package migrations
 
 import (
-    "github.com/pocketbase/pocketbase/core"
-    m "github.com/pocketbase/pocketbase/migrations"
+    "ganigeorgiev.com/pocketbase/pocketbase/core"
+    m "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 )
 
 func init() {
@@ -131,10 +131,13 @@ go run . migrate down 1    # revert the last applied migration
 
 **Key details:**
 
+- **Go module path changed in v0.41.0** to `ganigeorgiev.com/pocketbase/pocketbase` (all imports here use the new path; older v0.40.x apps use `github.com/pocketbase/pocketbase`).
 - Migration functions receive a **transactional** `core.App` – treat it as the database source of truth. Never use the outer `app` variable inside migration callbacks.
 - New unapplied migrations run automatically on every `serve` start – no manual step in production.
+- After manual `migrate up` / `migrate down`, restart the `serve` process so it refreshes its cached collections state.
 - `Automigrate: osutils.IsProbablyGoRun()` limits auto-generation to `go run` (development) and prevents accidental file creation in production binaries.
 - Prefer the collection API (`app.Save(collection)`) over raw SQL `ALTER TABLE` so PocketBase's internal schema cache stays consistent.
 - Commit all generated `.go` files to version control; do **not** commit `pb_data/`.
+- `migrate collections` creates a schema snapshot; `migrate history-sync` removes `_migrations` entries with no matching file.
 
-Reference: [Extend with Go – Migrations](https://pocketbase.io/docs/go-migrations/)
+Reference: [Extend with Go — Migrations](https://pocketbase.io/docs/go-migrations/)

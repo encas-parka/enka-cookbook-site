@@ -132,6 +132,6 @@ const post = await pb.collection("posts").getOne("abc"); // Returns Post
 const users = await pb.collection("users").getList(); // Returns ListResult<User>
 ```
 
-**Current SDK (v0.28):** admin/meta surfaces added in v0.27–v0.28 — `pb.logs.truncate()` (clear all logs, PB v0.40+), `pb.sql.run(query)` (debug SQL console, PB v0.39+, superuser-only; never use from app code), `pb.collections.dryRunViewQuery(query)` and `pb.collections.getAllOAuth2Providers()` (PB v0.37+). Keep the SDK minor version paired with your PocketBase minor version — these handlers 404 on older servers.
+**Current SDK (v0.28.1):** meta surfaces added in v0.27–v0.28 — `pb.logs.truncate()` (clear all logs, PB v0.40+), `pb.sql.run(query)` (debug SQL console, PB v0.39+, superuser-only; never use from app code), `pb.collections.dryRunViewQuery(query)` and `pb.collections.getAllOAuth2Providers()` (PB v0.37+). These handlers 404 on older servers — match the SDK release notes to your server version (server and SDK minor versions are independent: PB v0.43.x pairs with JS SDK v0.28.x). `pb.health.check()` is the public health endpoint.
 
 Reference: [PocketBase JS SDK](https://github.com/pocketbase/js-sdk)

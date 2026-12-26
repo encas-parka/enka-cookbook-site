@@ -68,16 +68,16 @@ async function getPostsWithDetails() {
 async function getPostsWithAuthorsBatch() {
   const posts = await pb.collection("posts").getList(1, 20);
 
-  // Collect unique author IDs
-  const authorIds = [...new Set(posts.items.map((p) => p.author))];
+  // Collect unique author IDs (skip empty single-relation values)
+  const authorIds = [...new Set(posts.items.map((p) => p.author).filter(Boolean))];
 
   // Single query for all authors (use pb.filter for safe binding)
   const filter = authorIds
     .map((id) => pb.filter("id = {:id}", { id }))
     .join(" || ");
-  const authors = await pb.collection("users").getList(1, authorIds.length, {
-    filter,
-  });
+  const authors = filter
+    ? await pb.collection("users").getFullList({ filter })
+    : [];
 
   // Create lookup map
   const authorMap = Object.fromEntries(authors.items.map((a) => [a.id, a]));
@@ -138,4 +138,4 @@ async function loadPage() {
 - [ ] Consider view collections for complex joins
 - [ ] Monitor request counts during development
 
-Reference: [PocketBase Expand](https://pocketbase.io/docs/api-records/#expand)
+Reference: [PocketBase Working with relations — Expanding relations](https://pocketbase.io/docs/working-with-relations/#expanding-relations)

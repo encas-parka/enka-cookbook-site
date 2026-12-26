@@ -1,18 +1,18 @@
 ---
 title: Use GeoPoint Fields for Location Data
 impact: MEDIUM
-impactDescription: Built-in geographic queries, distance calculations
+impactDescription: Store coordinates in the native geoPoint field and filter with geoDistance()
 tags: collections, geopoint, location, geographic, maps
 ---
 
 ## Use GeoPoint Fields for Location Data
 
-PocketBase provides a dedicated GeoPoint field type for storing geographic coordinates with built-in distance query support via `geoDistance()`.
+PocketBase provides a dedicated `geoPoint` field type for storing `{lon, lat}` coordinates with built-in distance filtering via `geoDistance(lonA, latA, lonB, latB)`.
 
-**Incorrect (storing coordinates as separate fields):**
+**Incorrect (storing coordinates as separate fields or a json blob):**
 
 ```javascript
-// Separate lat/lon fields - no built-in distance queries
+// Separate lat/lon fields - no built-in distance filter
 const placesSchema = [
   { name: "name", type: "text" },
   { name: "latitude", type: "number" },
@@ -31,36 +31,31 @@ async function findNearby(lat, lon, maxKm) {
 }
 ```
 
-**Correct (using GeoPoint field):**
+**Correct (using the geoPoint field):**
 
 ```javascript
-// GeoPoint field stores coordinates as { lon, lat } object
+// geoPoint stores a serialized JSON object: { "lon": ..., "lat": ... }
+// (the zero value is the "Null Island" { lon: 0, lat: 0 })
 const placesSchema = [
   { name: "name", type: "text" },
-  { name: "location", type: "geopoint" },
+  { name: "location", type: "geoPoint" },
 ];
 
-// Creating a record with GeoPoint
+// Creating a record with a geoPoint value
 await pb.collection("places").create({
   name: "Coffee Shop",
-  location: { lon: -73.9857, lat: 40.7484 }, // Note: lon first!
+  location: { lon: -73.9857, lat: 40.7484 }, // Note: lon first in the object keys
 });
 
-// Or using "lon,lat" string format
-await pb.collection("places").create({
-  name: "Restaurant",
-  location: "-73.9857,40.7484", // String format also works
-});
-
-// Query nearby locations using geoDistance()
+// Filter nearby locations using geoDistance(lonA, latA, lonB, latB)
+// Returns the Haversine distance in kilometers.
 async function findNearby(lon, lat, maxKm) {
-  // geoDistance returns distance in kilometers
   const places = await pb.collection("places").getList(1, 50, {
-    filter: pb.filter("geoDistance(location, {:point}) <= {:maxKm}", {
-      point: { lon, lat },
-      maxKm: maxKm,
+    filter: pb.filter("geoDistance(location.lon, location.lat, {:lon}, {:lat}) <= {:maxKm}", {
+      lon,
+      lat,
+      maxKm,
     }),
-    sort: pb.filter("geoDistance(location, {:point})", { point: { lon, lat } }),
   });
 
   return places;
@@ -69,41 +64,29 @@ async function findNearby(lon, lat, maxKm) {
 // Find places within 5km of Times Square
 const nearbyPlaces = await findNearby(-73.9857, 40.758, 5);
 
-// Use in API rules for location-based access
-// listRule: geoDistance(location, @request.query.point) <= 10
+// The same function is available in API rules, e.g. office listRule:
+// geoDistance(location.lon, location.lat, 23.32, 42.69) < 25
 ```
 
 **geoDistance() function:**
 
 ```javascript
-// Syntax: geoDistance(geopointField, referencePoint)
-// Returns: distance in kilometers
+// Signature: geoDistance(lonA, latA, lonB, latB)
+// Arguments may be plain numbers or collection field identifiers; non-numeric
+// identifiers resolve to null. Always results in a single value (any/at-least-one-of
+// semantics even when arguments originate from a multiple relation field).
 
 // In filter expressions
-filter: 'geoDistance(location, "-73.9857,40.7484") <= 5';
+filter: 'geoDistance(location.lon, location.lat, -73.9857, 40.7484) <= 5';
 
 // With parameter binding (recommended)
-filter: pb.filter("geoDistance(location, {:center}) <= {:radius}", {
-  center: { lon: -73.9857, lat: 40.7484 },
-  radius: 5,
-});
-
-// Sorting by distance
-sort: 'geoDistance(location, "-73.9857,40.7484")'; // Closest first
-sort: '-geoDistance(location, "-73.9857,40.7484")'; // Farthest first
+filter: pb.filter(
+  "geoDistance(location.lon, location.lat, {:lon}, {:lat}) <= {:radius}",
+  { lon: -73.9857, lat: 40.7484, radius: 5 },
+);
 ```
 
-**GeoPoint data format:**
-
-```javascript
-// Object format (recommended)
-{ lon: -73.9857, lat: 40.7484 }
-
-// String format
-"-73.9857,40.7484"  // "lon,lat" order
-
-// Important: longitude comes FIRST (GeoJSON convention)
-```
+**Sorting caveat:** `sort` accepts only collection field names (plus `@random`/`@rowid`), not filter expressions. `geoDistance(...)` cannot be used in `sort`; fetch the filtered matches and sort client-side (or restrict the result with a radius filter first).
 
 **Use cases:**
 
@@ -114,8 +97,8 @@ sort: '-geoDistance(location, "-73.9857,40.7484")'; // Farthest first
 
 **Limitations:**
 
-- Spherical Earth calculation (accurate to ~0.3%)
+- Haversine (spherical Earth) distance in kilometers
 - No polygon/area containment queries
 - Single point per field (use multiple fields for routes)
 
-Reference: [PocketBase GeoPoint](https://pocketbase.io/docs/collections/#geopoint)
+Reference: [PocketBase GeoPoint field](https://pocketbase.io/docs/collections/#geopoint) · [geoDistance() in filters](https://pocketbase.io/docs/api-rules-and-filters/#geodistancelona-lata-lonb-latb)

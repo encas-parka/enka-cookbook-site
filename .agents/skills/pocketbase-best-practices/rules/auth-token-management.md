@@ -137,12 +137,21 @@ export async function handleRequest(request) {
 // Configure token durations (superuser only)
 await pb.collections.update("users", {
   authToken: {
-    duration: 1209600, // 14 days in seconds
+    duration: 1209600, // 14 days in seconds (default: 604800 = 7 days)
   },
   verificationToken: {
-    duration: 604800, // 7 days
+    duration: 604800, // 7 days (default: 259200 = 3 days)
   },
+  passwordResetToken: { duration: 1800 }, // default 30 min
+  emailChangeToken: { duration: 1800 }, // default 30 min
+  fileToken: { duration: 180 }, // default 3 min
 });
 ```
 
-Reference: [PocketBase Auth Store](https://pocketbase.io/docs/authentication/)
+**Version behavior (v0.42.0+):**
+
+- Since v0.42.0 a global middleware rejects requests with an **unknown or expired `Authorization` token with 401** (previously such headers could be silently ignored). This lets any endpoint be used as a very rudimentary token verification, and lets client apps invalidate a session when a token becomes invalid.
+- `authRefresh` does **not** invalidate previously issued tokens (PocketBase stores no sessions; use it to verify and get a fresh `exp` + latest record).
+- Default collection auth tokens last 7 days; changing a user's password (or the collection token secret) invalidates existing tokens, and since v0.38.1 also unsets the auth state of existing realtime connections.
+
+Reference: [PocketBase Authentication — Auth token verification](https://pocketbase.io/docs/authentication/#auth-token-verification) · [Auth store (JS SDK)](https://github.com/pocketbase/js-sdk#auth-store)

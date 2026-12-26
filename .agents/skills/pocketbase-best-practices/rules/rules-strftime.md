@@ -49,25 +49,25 @@ await pb.collection("orders").getList(1, 50, {
 
 **Common format specifiers:**
 
-| Specifier | Meaning                |
-| --------- | ---------------------- |
-| `%Y`      | 4-digit year           |
-| `%m`      | month (01-12)          |
-| `%d`      | day of month (01-31)   |
-| `%H`      | hour (00-23)           |
-| `%M`      | minute (00-59)         |
-| `%S`      | second (00-59)         |
-| `%W`      | ISO week (00-53)       |
-| `%j`      | day of year (001-366)  |
-| `%w`      | day of week (0=Sunday) |
+| Specifier | Meaning                             |
+| --------- | ----------------------------------- |
+| `%Y`      | 4-digit year                        |
+| `%m`      | month (01-12)                       |
+| `%d`      | day of month (01-31)                |
+| `%H`      | hour (00-23)                        |
+| `%M`      | minute (00-59)                      |
+| `%S`      | second (00-59)                      |
+| `%W`      | week of year (00-53, Monday first)  |
+| `%j`      | day of year (001-366)               |
+| `%w`      | day of week (0=Sunday)              |
 
-**Other filter functions worth knowing:**
+**Signature and gotchas:**
 
-| Function                  | Use                                                            |
-| ------------------------- | -------------------------------------------------------------- |
-| `strftime(fmt, datetime)` | Format/extract datetime parts (v0.36+)                         |
-| `length(field)`           | Count elements in a multi-value field (file, relation, select) |
-| `each(field, expr)`       | Iterate over multi-value fields: `each(tags, ? ~ "urgent")`    |
-| `issetIf(field, val)`     | Conditional presence check used in complex rules               |
+- `strftime(format, [time-value, modifiers...])`: `time-value` is optional (defaults to now) and accepts a date string, number, or field identifier; up to 8 modifiers are supported.
+- `NULL` results are normalized to an empty string for PocketBase's non-nullable `text`/`date` fields.
+- With a multi-value relation in `time-value`, `=` applies a match-all constraint; use `?=` to match any record (e.g. `strftime('%Y-%m', multiRel.created) ?= "2026-01"`).
+- PocketBase dates are stored and compared as UTC strings (`Y-m-d H:i:s.uZ`) — use the full datetime format for plain date comparisons, or `strftime()` for bucketing.
 
-Reference: [Filter Syntax - Functions](https://pocketbase.io/docs/api-rules-and-filters/#filters) · [v0.36.0 release](https://github.com/pocketbase/pocketbase/releases/tag/v0.36.0)
+**Related field modifiers** (modifiers, not functions): `:length` counts array items (multiple `file`/`select`/`relation`), `:each` applies a condition per item, `:lower` lower-cases strings, `:isset` / `:changed` check submitted body fields. See `rules-filter-syntax.md`.
+
+Reference: [Filter Syntax — strftime()](https://pocketbase.io/docs/api-rules-and-filters/#strftimeformat-time-value-modifiers-) · [PocketBase releases](https://ganigeorgiev.com/pocketbase/pocketbase/releases)

@@ -7,196 +7,88 @@ tags: realtime, reconnection, resilience, offline
 
 ## Handle Realtime Connection Issues
 
-Realtime connections can disconnect due to network issues or server restarts. Implement proper reconnection handling and state synchronization.
+Realtime connections can disconnect due to network issues or server restarts. Implement reconnection awareness and state synchronization — but let the SDK handle the transport reconnection.
 
-> Reconnects are by design, not just failure: the server enforces a ~5min idle timeout and (v0.38+) an absolute ~30min connection cap. The SDK reconnects automatically; your job is to re-sync missed state after reconnect, not to prevent reconnects.
+> Reconnects are by design, not failure: the server sends a disconnect signal after 5 minutes without messages and (v0.38.2+) enforces an absolute ~30 minute connection cap. The SDK automatically reconnects and re-submits active subscriptions (v0.27.1+ added a resubmit fallback). Your job is to **re-sync missed state** after reconnect, not to replace the SDK's reconnect loop.
 
-**Incorrect (ignoring connection issues):**
+**Incorrect (fighting the SDK or ignoring missed updates):**
 
 ```javascript
-// No reconnection handling - stale data after disconnect
+// No reconnect awareness - UI shows stale data after a disconnect
 pb.collection("posts").subscribe("*", (e) => {
   updateUI(e.record);
 });
-// If connection drops, UI shows stale data indefinitely
 
-// Assuming connection is always stable
-function PostList() {
-  useEffect(() => {
+// Manual retry loop that re-subscribes every subscription on top of the
+// SDK's own auto-reconnect - duplicates listeners and races with resubmits
+pb.realtime.onDisconnect = () => {
+  setTimeout(() => {
     pb.collection("posts").subscribe("*", handleChange);
-  }, []);
-  // No awareness of connection state
-}
+  }, 1000);
+};
 ```
 
-**Correct (robust connection handling):**
+**Correct (observe connect/disconnect and re-sync missed state):**
 
 ```javascript
-// Monitor connection state
+// Track connection state and re-sync after each (re)connection.
+// PB_CONNECT fires on initial connect AND after every reconnect, with a new clientId.
 function useRealtimeConnection() {
   const [connected, setConnected] = useState(false);
-  const [lastSync, setLastSync] = useState(null);
+  const lastSyncRef = useRef(null);
 
   useEffect(() => {
-    // Track connection state
-    const unsubConnect = pb.realtime.subscribe("PB_CONNECT", (e) => {
-      console.log("Connected, client ID:", e.clientId);
-      setConnected(true);
+    let unsubConnect;
+    let disposed = false;
 
-      // Re-sync data after reconnection
-      if (lastSync) {
-        syncMissedUpdates(lastSync);
-      }
-      setLastSync(new Date());
-    });
+    pb.realtime
+      .subscribe("PB_CONNECT", (e) => {
+        console.log("Realtime connected, client ID:", e.clientId);
+        setConnected(true);
 
-    // Handle disconnection
+        if (lastSyncRef.current) {
+          syncMissedUpdates(lastSyncRef.current);
+        }
+        lastSyncRef.current = new Date();
+      })
+      .then((unsubscribe) => {
+        if (disposed) unsubscribe();
+        else unsubConnect = unsubscribe;
+      });
+
     pb.realtime.onDisconnect = (activeSubscriptions) => {
-      console.log("Disconnected");
+      console.log("Realtime disconnected", activeSubscriptions);
       setConnected(false);
-      showOfflineIndicator();
     };
 
     return () => {
-      unsubConnect();
+      disposed = true;
+      pb.realtime.onDisconnect = undefined;
+      unsubConnect?.();
     };
-  }, [lastSync]);
+  }, []);
 
   return { connected };
 }
 
-// Sync missed updates after reconnection
+// Re-sync missed updates after reconnection (REST is the source of truth)
 async function syncMissedUpdates(since) {
-  // Fetch records modified since last sync
+  // Fetch records modified since last sync; keep pages small and paginate
   const updatedPosts = await pb.collection("posts").getList(1, 100, {
     filter: pb.filter("updated > {:since}", { since }),
-    sort: "-updated",
+    sort: "updated",
   });
 
-  // Merge with local state
+  // Merge with local state (idempotent replace/upsert)
   updateLocalState(updatedPosts.items);
 }
-
-// Full implementation with resilience
-class RealtimeManager {
-  constructor(pb) {
-    this.pb = pb;
-    this.subscriptions = new Map();
-    this.lastSyncTimes = new Map();
-    this.reconnectAttempts = 0;
-    this.maxReconnectDelay = 30000;
-
-    this.setupConnectionHandlers();
-  }
-
-  setupConnectionHandlers() {
-    this.pb.realtime.subscribe("PB_CONNECT", () => {
-      console.log("Realtime connected");
-      this.reconnectAttempts = 0;
-      this.onReconnect();
-    });
-
-    this.pb.realtime.onDisconnect = (subs) => {
-      console.log("Realtime disconnected");
-      this.scheduleReconnect();
-    };
-  }
-
-  scheduleReconnect() {
-    // Exponential backoff with jitter
-    const delay = Math.min(
-      1000 * Math.pow(2, this.reconnectAttempts) + Math.random() * 1000,
-      this.maxReconnectDelay,
-    );
-
-    this.reconnectAttempts++;
-
-    setTimeout(() => {
-      if (!this.pb.realtime.isConnected) {
-        this.resubscribeAll();
-      }
-    }, delay);
-  }
-
-  async onReconnect() {
-    // Sync data for each tracked collection
-    for (const [collection, lastSync] of this.lastSyncTimes) {
-      await this.syncCollection(collection, lastSync);
-    }
-  }
-
-  async syncCollection(collection, since) {
-    try {
-      const updates = await this.pb.collection(collection).getList(1, 1000, {
-        filter: this.pb.filter("updated > {:since}", { since }),
-        sort: "updated",
-      });
-
-      // Notify subscribers of missed updates
-      const handler = this.subscriptions.get(collection);
-      if (handler) {
-        updates.items.forEach((record) => {
-          handler({ action: "update", record });
-        });
-      }
-
-      this.lastSyncTimes.set(collection, new Date());
-    } catch (error) {
-      console.error(`Failed to sync ${collection}:`, error);
-    }
-  }
-
-  async subscribe(collection, handler) {
-    this.subscriptions.set(collection, handler);
-    this.lastSyncTimes.set(collection, new Date());
-
-    return this.pb.collection(collection).subscribe("*", (e) => {
-      this.lastSyncTimes.set(collection, new Date());
-      handler(e);
-    });
-  }
-
-  async resubscribeAll() {
-    // Refresh auth token before resubscribing to ensure valid credentials
-    if (this.pb.authStore.isValid) {
-      try {
-        await this.pb.collection("users").authRefresh();
-      } catch {
-        this.pb.authStore.clear();
-      }
-    }
-
-    for (const [collection, handler] of this.subscriptions) {
-      this.pb.collection(collection).subscribe("*", handler);
-    }
-  }
-}
-
-// Usage
-const realtime = new RealtimeManager(pb);
-await realtime.subscribe("posts", handlePostChange);
 ```
 
-**Connection timeout handling:**
+**What to keep and what to drop:**
 
-```javascript
-// Server sends disconnect after 5 min of no messages
-// SDK auto-reconnects, but you can handle it explicitly
+- Keep: `PB_CONNECT` (connected / reconnect + `clientId`), `pb.realtime.onDisconnect(activeSubscriptions)` (toggle offline UI), and a REST re-sync of records changed since the last successful sync.
+- Drop: manual exponential backoff, manual `unsubscribe`/re-subscribe loops, and heartbeat timers. The SDK handles reconnection and subscription resubmission; re-subscribing manually can duplicate handlers and race with the SDK.
+- On user password / collection secret change, the server force-unsets the auth state of existing realtime connections (v0.38.1+); re-authenticate if protected subscriptions stop receiving events.
+- Protected subscriptions respect API rules at message time: after a reconnect with an expired token, refresh auth (`authRefresh`) before relying on protected topics.
 
-let lastHeartbeat = Date.now();
-
-pb.realtime.subscribe("PB_CONNECT", () => {
-  lastHeartbeat = Date.now();
-});
-
-// Check for stale connection
-setInterval(() => {
-  if (Date.now() - lastHeartbeat > 6 * 60 * 1000) {
-    console.log("Connection may be stale, refreshing...");
-    pb.realtime.unsubscribe();
-    resubscribeAll();
-  }
-}, 60000);
-```
-
-Reference: [PocketBase Realtime](https://pocketbase.io/docs/api-realtime/)
+Reference: [PocketBase Web API — Realtime](https://pocketbase.io/docs/api-realtime/) · [JS SDK — RealtimeService](https://github.com/pocketbase/js-sdk#realtimeservice)

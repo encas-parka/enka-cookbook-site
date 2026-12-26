@@ -51,7 +51,8 @@ myapp.com {
 
     # Rate limiting (requires caddy-ratelimit plugin)
     # Install: xcaddy build --with github.com/mholt/caddy-ratelimit
-    # Without this plugin, use PocketBase's built-in rate limiter (--rateLimiter=true)
+    # Without a proxy plugin, use PocketBase's built-in rate limiter
+    # (Dashboard > Settings > Application, or settings.rateLimits via API)
     # rate_limit {
     #     zone api {
     #         key {remote_host}
@@ -197,4 +198,4 @@ volumes:
 | Security headers | XSS/clickjacking protection          |
 | Keepalive        | Connection reuse, better performance |
 
-Reference: [PocketBase Going to Production](https://pocketbase.io/docs/going-to-production/)
+Reference: [Going to production — Using reverse proxy](https://pocketbase.io/docs/going-to-production/#using-reverse-proxy)

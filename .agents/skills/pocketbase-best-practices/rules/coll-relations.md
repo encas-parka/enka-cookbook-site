@@ -13,67 +13,59 @@ Relation fields connect collections together. Proper cascade configuration ensur
 
 ```javascript
 // Relation without considering deletion behavior
-const ordersSchema = [
+// (collectionId must be the target collection's actual ID)
+const ordersFields = [
   {
     name: "customer",
     type: "relation",
-    options: {
-      collectionId: "customers_collection_id",
-      maxSelect: 1,
-      // No cascade options specified - defaults may cause issues
-    },
+    collectionId: "<customers_collection_id>",
+    maxSelect: 1,
+    required: true,
+    // cascadeDelete defaults to false
   },
   {
     name: "products",
     type: "relation",
-    options: {
-      collectionId: "products_collection_id",
-      // Multiple products, no cascade handling
-    },
+    collectionId: "<products_collection_id>",
+    maxSelect: 99,
   },
 ];
 
-// Deleting a customer may fail or orphan orders
+// Deleting a referenced customer with a required relation fails:
+// "Failed to delete record. Make sure that the record is not part of a required relation reference."
 await pb.collection("customers").delete(customerId);
-// Error: record is referenced by other records
 ```
 
 **Correct (explicit cascade configuration):**
 
 ```javascript
-// Carefully configured relations
-const ordersSchema = [
+// Carefully configured relations (flat field options)
+const ordersFields = [
   {
     name: "customer",
     type: "relation",
+    collectionId: "<customers_collection_id>",
+    maxSelect: 1,
     required: true,
-    options: {
-      collectionId: "customers_collection_id",
-      maxSelect: 1,
-      cascadeDelete: false, // Prevent accidental mass deletion
-    },
+    cascadeDelete: false, // keep orders when a customer is deleted (deletion will be blocked)
   },
   {
     name: "products",
     type: "relation",
-    options: {
-      collectionId: "products_collection_id",
-      maxSelect: 99,
-      cascadeDelete: false,
-    },
+    collectionId: "<products_collection_id>",
+    maxSelect: 99,
+    cascadeDelete: false,
   },
 ];
 
 // For dependent data like comments - cascade delete makes sense
-const commentsSchema = [
+const commentsFields = [
   {
     name: "post",
     type: "relation",
-    options: {
-      collectionId: "posts_collection_id",
-      maxSelect: 1,
-      cascadeDelete: true, // Delete comments when post is deleted
-    },
+    collectionId: "<posts_collection_id>",
+    maxSelect: 1,
+    cascadeDelete: true, // delete this comment when its post is deleted
   },
 ];
 // NOTE: For audit logs, avoid cascadeDelete - logs should be retained
@@ -85,7 +77,7 @@ try {
   await pb.collection("customers").delete(customerId);
 } catch (e) {
   if (e.status === 400) {
-    // Customer has orders - handle appropriately
+    // Customer has required orders - handle appropriately
     // Option 1: Soft delete (set 'deleted' flag)
     // Option 2: Reassign orders
     // Option 3: Delete orders first
@@ -93,16 +85,18 @@ try {
 }
 ```
 
-**Cascade options:**
+**Cascade semantics (what actually happens on delete):**
 
-- `cascadeDelete: true` - Delete referencing records when referenced record is deleted
-- `cascadeDelete: false` - Block deletion if references exist (default for required relations)
+- The reference ID is removed from the referencing record's relation value.
+- `cascadeDelete: true` — delete the referencing record too, **only if no other active references remain in that field** (for multiple relations).
+- `cascadeDelete: false` (default) — the reference is unset; if the field is `required` and this was the last reference, the delete fails with an error.
+- Set `required: true` or `minSelect` when a record must always keep a relation; both are enforced on save/delete.
 
 **Best practices:**
 
-- Use `cascadeDelete: true` for dependent data (comments on posts, logs for users)
-- Use `cascadeDelete: false` for important data (orders, transactions)
+- Use `cascadeDelete: true` for dependent data (comments on posts)
+- Use `cascadeDelete: false` for important data (orders, transactions, audit logs)
 - Consider soft deletes for audit trails
 - Document your cascade strategy
 
-Reference: [PocketBase Relations](https://pocketbase.io/docs/collections/#relation)
+Reference: [PocketBase Collections — RelationField](https://pocketbase.io/docs/collections/#relationfield) · [API Collections — relation field options](https://pocketbase.io/docs/api-collections/)

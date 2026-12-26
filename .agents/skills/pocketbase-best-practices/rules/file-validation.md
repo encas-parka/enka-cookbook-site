@@ -39,37 +39,34 @@ async function uploadAvatar(file) {
 
 ```javascript
 // 1. Configure server-side validation in collection settings
-// In Admin UI or via API:
+// In Admin UI or via API (field options are flat since v0.23+):
 const collectionConfig = {
-  schema: [
+  fields: [
     {
       name: "avatar",
       type: "file",
-      options: {
-        maxSelect: 1, // Single file only
-        maxSize: 5242880, // 5MB in bytes
-        mimeTypes: [
-          // Allowed types
-          "image/jpeg",
-          "image/png",
-          "image/gif",
-          "image/webp",
-        ],
-        thumbs: ["100x100", "200x200"], // Auto-generate thumbnails
-      },
+      maxSelect: 1, // Single file only
+      maxSize: 5242880, // 5MB in bytes (default limit ~5MB if 0)
+      mimeTypes: [
+        // Allowed types
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+      ],
+      thumbs: ["100x100", "200x200"], // Allowed thumbnail sizes
+      // protected: true, // require a short-lived file token (ViewRule still applies)
     },
     {
       name: "documents",
       type: "file",
-      options: {
-        maxSelect: 10,
-        maxSize: 10485760, // 10MB
-        mimeTypes: [
-          "application/pdf",
-          "application/msword",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ],
-      },
+      maxSelect: 10,
+      maxSize: 10485760, // 10MB
+      mimeTypes: [
+        "application/pdf",
+        "application/msword",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ],
     },
   ],
 };
@@ -198,4 +195,4 @@ async function validateImage(file, options = {}) {
 }
 ```
 
-Reference: [PocketBase Files Configuration](https://pocketbase.io/docs/files-handling/)
+Reference: [PocketBase Files — Uploading files](https://pocketbase.io/docs/files-handling/#uploading-files) · [Collections — FileField](https://pocketbase.io/docs/collections/#filefield)

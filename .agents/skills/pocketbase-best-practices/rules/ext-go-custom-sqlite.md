@@ -40,7 +40,7 @@ import (
 
     "github.com/mattn/go-sqlite3"
     "github.com/pocketbase/dbx"
-    "github.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase"
 )
 
 func init() {
@@ -85,7 +85,7 @@ import (
     "log"
 
     "github.com/pocketbase/dbx"
-    "github.com/pocketbase/pocketbase"
+    "ganigeorgiev.com/pocketbase/pocketbase"
     _ "github.com/ncruces/go-sqlite3/driver"
     _ "github.com/ncruces/go-sqlite3/embed"
 )
@@ -133,4 +133,6 @@ app := pocketbase.NewWithConfig(pocketbase.Config{
 | Reduce binary size      | `go build -tags no_default_driver` to exclude the default driver (~4 MB saved) |
 | Conditional fallback    | Call `core.DefaultDBConnect(dbPath)` inside your `DBConnect` function          |
 
-Reference: [Extend with Go - Custom SQLite driver](https://pocketbase.io/docs/go-overview/#custom-sqlite-driver)
+Note: the Go module path is `ganigeorgiev.com/pocketbase/pocketbase` since v0.41.0 (older v0.40.x apps use `github.com/pocketbase/pocketbase`); `github.com/pocketbase/dbx` is unchanged.
+
+Reference: [Extend with Go — Custom SQLite driver](https://pocketbase.io/docs/go-overview/#custom-sqlite-driver)

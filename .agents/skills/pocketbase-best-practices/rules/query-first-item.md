@@ -156,4 +156,4 @@ if (!user) {
 | `getList(1, 1, { filter })` | Need pagination metadata                   |
 | `getFullList({ filter })`   | Expecting multiple results                 |
 
-Reference: [PocketBase Records API](https://pocketbase.io/docs/api-records/)
+Reference: [PocketBase Web API — List/Search records](https://pocketbase.io/docs/api-records/#listsearch-records) · [JS SDK CrudService](https://github.com/pocketbase/js-sdk#crud-handlers)

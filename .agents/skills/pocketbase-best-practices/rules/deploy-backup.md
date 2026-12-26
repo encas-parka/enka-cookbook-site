@@ -143,4 +143,4 @@ await adminPb.settings.update({
 - [ ] Restore procedure documented
 - [ ] Restore tested successfully
 
-Reference: [PocketBase Backups](https://pocketbase.io/docs/going-to-production/#backups)
+Reference: [PocketBase Backups](https://pocketbase.io/docs/going-to-production/#backup-and-restore) · [API Backups](https://pocketbase.io/docs/api-backups/)

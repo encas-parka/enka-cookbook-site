@@ -12,8 +12,8 @@ PocketBase routing is built on top of `net/http.ServeMux`. Custom routes are reg
 **Incorrect (path collision, no auth, raw ResponseWriter):**
 
 ```go
-// ❌ "/api/records" collides with /api/collections/{name}/records built-in
-se.Router.POST("/api/records", func(e *core.RequestEvent) error {
+// ❌ "/api/settings" collides with the built-in /api/settings endpoints
+se.Router.POST("/api/settings", func(e *core.RequestEvent) error {
     // ❌ no auth check - anyone can call this
     // ❌ returns raw text; no content-type
     e.Response.Write([]byte("ok"))
@@ -89,11 +89,29 @@ routerAdd(
 | `BodyLimit(bytes)`                  | Override the default 32MB request body cap (0 = no limit)                 |
 | `SkipSuccessActivityLog()`          | Suppress activity log for successful responses                            |
 
+**Errors from routes and hooks (JSVM):**
+
+```javascript
+// Throw the global constructors (they are NOT under $apis.*)
+throw new BadRequestError("invalid payload", { title: new ValidationError("invalid_title", "Missing title") });
+throw new UnauthorizedError(); // 401
+throw new ForbiddenError("not allowed"); // 403
+throw new NotFoundError(); // 404
+throw new TooManyRequestsError(); // 429
+throw new InternalServerError("boom"); // 500
+throw new ApiError(418, "custom", null);
+
+// Unhandled errors are converted by the global error handler to a generic
+// API error; details are only in Dashboard > Logs or --dev mode.
+// ApiError.data is included in the response only if it is a map of ValidationError items.
+```
+
 **Path details:**
 
 - Patterns follow `net/http.ServeMux`: `{name}` = single segment, `{name...}` = catch-all.
 - A trailing `/` acts as a prefix wildcard; use `{$}` to anchor to the exact path only.
 - **Always** prefix custom routes with `/api/{yourapp}/` - do not put them under `/api/` alone, which collides with built-in collection / realtime / settings endpoints.
 - Order: global middlewares → group middlewares → route middlewares → handler. Use negative priorities to run before built-ins if needed.
+- Other useful built-ins: `RequireSameCollectionContextAuth(collectionPathParam)` (auth record must belong to the collection in the route path), `apis.CORS(config)` (Go). `BodyLimit` default is 32MB; system record routes use a dynamic limit based on field types.
 
-Reference: [Go Routing](https://pocketbase.io/docs/go-routing/) · [JS Routing](https://pocketbase.io/docs/js-routing/)
+Reference: [Go Routing](https://pocketbase.io/docs/go-routing/#builtin-middlewares) · [JS Routing](https://pocketbase.io/docs/js-routing/#builtin-middlewares) · [Error response](https://pocketbase.io/docs/js-routing/#error-response)

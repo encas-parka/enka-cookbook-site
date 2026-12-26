@@ -66,23 +66,31 @@ listRule: "team.members ?= @request.auth.id";
 | -------------------- | ------------------------------------------------------------------------------------ |
 | `@request.auth.id`   | Authenticated user's ID (empty string if not authenticated)                          |
 | `@request.auth.*`    | Any field from auth record (role, verified, email, etc.)                             |
-| `@request.body.*`    | Request body fields (create/update only)                                             |
+| `@request.body.*`    | Request body fields (create/update only); uploaded files are **not** part of `@request.body` |
 | `@request.query.*`   | URL query parameters                                                                 |
-| `@request.headers.*` | Request headers                                                                      |
+| `@request.headers.*` | Request headers (`-` normalized to `_`, keys lowercased: `X-Token` → `x_token`)      |
 | `@request.method`    | HTTP method (GET, POST, etc.)                                                        |
 | `@request.context`   | Request context: `default`, `oauth2`, `otp`, `password`, `realtime`, `protectedFile` |
 
-**Body field modifiers:**
+**Request field modifiers:**
 
 ```javascript
-// Check if field is being set
+// Check if field is being set (available on @request.*)
 updateRule: "@request.body.status:isset = false"; // Can't change status
 
-// Check if field changed from current value
+// Check if field changed from current value (only @request.body.*)
 updateRule: "@request.body.owner:changed = false"; // Can't change owner
 
-// Get length of array/string
+// Array-like field length (multiple file/select/relation, and @request.body.*)
 createRule: "@request.body.tags:length <= 5"; // Max 5 tags
+
+// Every item of a multiple select/file/relation field must match
+createRule: "@request.body.tags:each != ''";
+
+// Case-insensitive string check (:lower)
+createRule: "@request.body.title:lower != \"draft\"";
 ```
 
-Reference: [PocketBase API Rules](https://pocketbase.io/docs/api-rules-and-filters/#available-fields)
+`:isset`, `:changed`, `:length`, and `:each` on `@request.body.*` do not support new uploaded files (files are evaluated separately).
+
+Reference: [PocketBase API Rules](https://pocketbase.io/docs/api-rules-and-filters/#special-identifiers-and-modifiers)

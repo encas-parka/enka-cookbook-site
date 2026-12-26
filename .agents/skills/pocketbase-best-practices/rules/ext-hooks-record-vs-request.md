@@ -13,7 +13,7 @@ PocketBase v0.23+ splits record hooks into three families. Using the wrong one i
 | ----------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | **Model hooks**   | `OnRecordCreate`, `OnRecordAfterCreateSuccess`, `OnRecordValidate`     | Any save path - Web API **and** cron jobs, custom commands, migrations, calls from other hooks | No - `e.Record`, `e.App`, **no** `e.RequestInfo`   |
 | **Request hooks** | `OnRecordCreateRequest`, `OnRecordsListRequest`, `OnRecordViewRequest` | **Only** the built-in Web API endpoints                                                        | Yes - `e.RequestInfo`, `e.Auth`, HTTP headers/body |
-| **Enrich hook**   | `OnRecordEnrich`                                                       | Every response serialization, **including realtime SSE events** and `apis.enrichRecord`        | Yes, via `e.RequestInfo`                           |
+| **Enrich hook**   | `OnRecordEnrich`                                                       | Built-in record API responses (list/view/create/update/delete), realtime SSE message serialization, and explicit `apis.EnrichRecord` / `apis.EnrichRecords` (Go `apis.*`, JS `$apis.*`) calls — **not** plain `e.JSON` in custom routes | Yes, via `e.RequestInfo`                           |
 
 **Incorrect (hiding a field in the request hook - leaks in realtime):**
 
@@ -59,9 +59,9 @@ onRecordEnrich((e) => {
 
 **Selection guide:**
 
-- Need to mutate the record before **any** save (API, cron, migration, nested hook)? → `OnRecordCreate` / `OnRecordUpdate` (pre-save) or `OnRecord*Success` (post-save).
+- Need to mutate the record before **any** save (API, cron, migration, nested hook)? → `OnRecordCreate` / `OnRecordUpdate` (pre-save, inside the tx when one exists) or `OnRecord*Success` (post-save; delayed until after commit when in a tx).
 - Need access to HTTP headers, query params, or the authenticated client? → `OnRecord*Request`.
-- Need to hide fields, redact values, or attach computed props on responses including realtime? → **`OnRecordEnrich`** - this is the safest default for response shaping.
+- Need to hide fields, redact values, or attach computed props on responses including realtime? → **`OnRecordEnrich`** — this is the safest default for response shaping. For a custom route returning a record with `e.JSON`, call `apis.EnrichRecord(e, record)` / `$apis.enrichRecord(e, record)` first.
 - Need to validate before save? → `OnRecordValidate` (proxy over `OnModelValidate`).
 
-Reference: [Go Record request hooks](https://pocketbase.io/docs/go-event-hooks/#record-crud-request-hooks) · [JS Record model hooks](https://pocketbase.io/docs/js-event-hooks/#record-model-hooks)
+Reference: [Go Record model hooks](https://pocketbase.io/docs/go-event-hooks/#record-model-hooks) · [JS Record model hooks](https://pocketbase.io/docs/js-event-hooks/#record-model-hooks) · [JS Routing — Enrich records](https://pocketbase.io/docs/js-routing/#enrich-records)

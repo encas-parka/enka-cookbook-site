@@ -66,8 +66,9 @@ productStats.items.forEach((stat) => {
 **Limitations:**
 
 - Read-only (no create/update/delete)
-- Must return `id` column
-- No realtime subscriptions
-- API rules still apply for access control
+- Must return an `id` column; if the query has none, alias one (e.g. `(ROW_NUMBER() OVER()) as id`)
+- No indexes are supported on view collections
+- No realtime subscriptions (view collections don't receive realtime events)
+- `listRule` / `viewRule` still apply for access control
 
 Reference: [PocketBase View Collections](https://pocketbase.io/docs/collections/#view-collection)

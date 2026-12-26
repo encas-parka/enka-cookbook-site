@@ -34,7 +34,7 @@ app.Cron().RemoveAll()
 ```
 
 ```javascript
-// ❌ JSVM: using setTimeout – not supported in the embedded goja engine
+// ❌ JSVM: using setTimeout – PocketBase exposes no event loop (host API, not ES syntax)
 setTimeout(() => console.log("run"), 120_000); // ReferenceError
 ```
 
@@ -45,9 +45,10 @@ package main
 
 import (
     "log"
+    "time"
 
-    "github.com/pocketbase/pocketbase"
-    "github.com/pocketbase/pocketbase/core"
+    "github.com/pocketbase/dbx"
+    "ganigeorgiev.com/pocketbase/pocketbase"
 )
 
 func main() {
@@ -56,10 +57,14 @@ func main() {
     // Register before app.Start() so the scheduler knows about the job at launch.
     // MustAdd panics on an invalid cron expression (use Add if you prefer an error return).
     app.Cron().MustAdd("cleanup-drafts", "0 3 * * *", func() {
-        // Runs every day at 03:00 UTC in its own goroutine.
+        // Runs every day at 03:00 in its own goroutine.
         // Use app directly here (not e.App) because this is not inside a hook.
+        cutoff := time.Now().AddDate(0, 0, -30).UTC().Format("2006-01-02 15:04:05.000Z")
         records, err := app.FindAllRecords("posts",
-            core.FilterData("status = 'draft' && created < {:cutoff}"),
+            dbx.NewExp("status = {:status} && created < {:cutoff}", dbx.Params{
+                "status": "draft",
+                "cutoff": cutoff,
+            }),
         )
         if err != nil {
             app.Logger().Error("cron cleanup-drafts", "err", err)
@@ -87,7 +92,8 @@ func main() {
 // pb_hooks/crons.pb.js
 /// <reference path="../pb_data/types.d.ts" />
 
-// Top-level cronAdd() registers the job at hook-load time.
+// Top-level cronAdd() registers the job at hook-load time (v0.26+ also allows
+// calling cronAdd/cronRemove from inside other JSVM handlers).
 // The handler runs in its own goroutine and has access to $app.
 cronAdd("notify-unpublished", "*/30 * * * *", () => {
   // Runs every 30 minutes
@@ -118,6 +124,8 @@ Examples:
   0 3 * * *      daily at 03:00
   0 0 * * 0      weekly on Sunday midnight
   @hourly        macro equivalent to 0 * * * *
+
+Supported macros: @yearly/@annually, @monthly, @weekly, @daily/@midnight, @hourly.
 ```
 
 **Key rules:**
@@ -127,4 +135,4 @@ Examples:
 - JSVM handlers have access to `$app` but **not** to outer-scope variables (see JSVM scope rule).
 - Go jobs can use `app` directly (not `e.App`) because they run outside the hook/transaction context.
 
-Reference: [Go – Jobs scheduling](https://pocketbase.io/docs/go-jobs-scheduling/) | [JS – Jobs scheduling](https://pocketbase.io/docs/js-jobs-scheduling/)
+Reference: [Go — Jobs scheduling](https://pocketbase.io/docs/go-jobs-scheduling/) · [JS — Jobs scheduling](https://pocketbase.io/docs/js-jobs-scheduling/) · [JSVM cronAdd](https://pocketbase.io/jsvm/functions/cronAdd.html)

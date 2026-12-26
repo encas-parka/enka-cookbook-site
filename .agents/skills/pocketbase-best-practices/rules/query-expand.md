@@ -140,8 +140,10 @@ const posts = await pb.collection('posts').getList<Post>(1, 20, {
 
 **Limitations:**
 
-- Maximum 6 levels of nesting
-- Respects API rules on expanded collections
+- Maximum 6 levels of nesting (nested references in `expand`, `filter`, and `sort` all support dot-notation up to 6 levels)
+- Respects the View API rule of the expanded collection; only permitted relations are expanded
+- Since v0.43.1 hidden `relation` fields cannot be expanded by non-superusers
+- Back-relations are capped at 1000 records per relation field
 - Large expansions may impact performance
 
-Reference: [PocketBase Expand](https://pocketbase.io/docs/api-records/#expand)
+Reference: [PocketBase Working with relations — Expanding relations](https://pocketbase.io/docs/working-with-relations/#expanding-relations) · [Web API — expand](https://pocketbase.io/docs/api-records/#listsearch-records)

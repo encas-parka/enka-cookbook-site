@@ -173,4 +173,4 @@ echo ".env" >> .gitignore
 - The SQL console (Dashboard > Settings > Debug, v0.39+) executes raw SQL against the live database. Treat it as a debug/one-off tool (`VACUUM`, `PRAGMA optimize`, ad-hoc analytics) — never as a primary data interface; careless writes bypass hooks, validations, and API rules.
 - v0.40 hardening you get for free: SQLite defensive mode (`_defensive=1` DSN default) and a `Cross-Origin-Opener-Policy: same-origin` default security header. Don't disable them without a concrete reason.
 
-Reference: [PocketBase Going to Production](https://pocketbase.io/docs/going-to-production/)
+Reference: [Going to production](https://pocketbase.io/docs/going-to-production/) · [API Settings](https://pocketbase.io/docs/api-settings/)

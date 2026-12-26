@@ -13,11 +13,11 @@ The `@collection` reference allows rules to query other collections, enabling co
 
 ```javascript
 // Duplicating team membership in every resource
-const documentsSchema = [
+const documentsFields = [
   { name: "title", type: "text" },
-  { name: "team", type: "relation" },
+  { name: "team", type: "relation", collectionId: "<teams_collection_id>", maxSelect: 1 },
   // Duplicated member list for access control - gets out of sync!
-  { name: "allowedUsers", type: "relation", options: { maxSelect: 999 } },
+  { name: "allowedUsers", type: "relation", collectionId: "<users_collection_id>", maxSelect: 999 },
 ];
 
 // Rule checks duplicated data
@@ -28,10 +28,10 @@ listRule: "allowedUsers ?= @request.auth.id";
 **Correct (using @collection lookup):**
 
 ```javascript
-// Clean schema - no duplication
-const documentsSchema = [
+// Clean schema - no duplication (relation collectionId must be the target collection ID)
+const documentsFields = [
   { name: "title", type: "text" },
-  { name: "team", type: "relation", options: { collectionId: "teams" } },
+  { name: "team", type: "relation", collectionId: "<teams_collection_id>", maxSelect: 1 },
 ];
 
 // Check team membership via @collection lookup
@@ -72,5 +72,6 @@ listRule: "@collection.memberships:m.user = @request.auth.id && @collection.memb
 - Ensure referenced fields are indexed
 - Consider caching for frequently accessed permissions
 - Test performance with realistic data volumes
+- `@collection.*` is allowed in API rules; client list filters using `@collection.*` are rejected with 403 (superusers only)
 
-Reference: [PocketBase Collection Reference](https://pocketbase.io/docs/api-rules-and-filters/#collection-fields)
+Reference: [PocketBase Filters Syntax — @collection](https://pocketbase.io/docs/api-rules-and-filters/#filters-syntax)

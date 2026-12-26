@@ -127,4 +127,4 @@ async function updatePost(postId, data) {
 
 **Note:** Modifiers only work with `update()`, not `create()`.
 
-Reference: [PocketBase Relations](https://pocketbase.io/docs/working-with-relations/)
+Reference: [PocketBase Relations — + and - modifiers](https://pocketbase.io/docs/working-with-relations/#prependappend-to-multiple-relation) · [Files deletion modifiers](https://pocketbase.io/docs/files-handling/#deleting-files)

@@ -36,25 +36,27 @@ const posts = await pb.collection("posts").getList(1, 20, {
   skipTotal: true, // Skip COUNT(*) query
   sort: "-created",
 });
-// Returns items without totalItems/totalPages (faster)
+// totalItems and totalPages are returned as -1 (faster)
 
 // Cursor-based pagination for infinite scroll
-async function loadMorePosts(lastCreated = null) {
-  const filter = lastCreated
-    ? pb.filter("created < {:cursor}", { cursor: lastCreated })
+// Use a unique tie-breaker (id) if timestamps can be equal.
+async function loadMorePosts(cursor = null) {
+  const filter = cursor
+    ? pb.filter(
+        "created < {:created} || (created = {:created} && id < {:id})",
+        { created: cursor.created, id: cursor.id },
+      )
     : "";
 
   const result = await pb.collection("posts").getList(1, 20, {
     filter,
-    sort: "-created",
+    sort: "-created,-id",
     skipTotal: true,
   });
 
-  // Next cursor is the last item's created date
-  const nextCursor =
-    result.items.length > 0
-      ? result.items[result.items.length - 1].created
-      : null;
+  // Next cursor is the last item's created + id
+  const last = result.items[result.items.length - 1];
+  const nextCursor = last ? { created: last.created, id: last.id } : null;
 
   return { items: result.items, nextCursor };
 }
@@ -108,9 +110,10 @@ const allPosts = await pb.collection("posts").getFullList({
 
 **Performance tips:**
 
-- Use `skipTotal: true` unless you need page count
-- Keep `perPage` reasonable (20-100 for UI, up to 1000 for batch exports)
+- Use `skipTotal: true` unless you need page count (returns `-1` for `totalItems`/`totalPages`)
+- Keep `perPage` reasonable (20-100 for UI); the server caps `perPage` at 1000
+- `getFirstListItem()` and `getFullList()` set `skipTotal` by default; `getFullList()` fetches 1000 records per request by default (SDK v0.26.6+)
 - Index fields used in sort and filter
 - Cursor pagination scales better than offset
 
-Reference: [PocketBase Records API](https://pocketbase.io/docs/api-records/)
+Reference: [PocketBase Web API — List/Search records](https://pocketbase.io/docs/api-records/#listsearch-records)

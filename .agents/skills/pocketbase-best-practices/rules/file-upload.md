@@ -70,7 +70,7 @@ async function uploadWithProgress(file, onProgress) {
   formData.append("title", file.name);
   formData.append("file", file);
 
-  // Using fetch directly for progress (SDK doesn't expose progress)
+  // Using XHR directly for progress (SDK doesn't expose upload progress)
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
 
@@ -159,10 +159,10 @@ await pb.collection("albums").update(albumId, {
   "images-": ["filename1.jpg", "filename2.jpg"], // Remove these files
 });
 
-// Clear all files
+// Clear all files: set the field to its zero-value ("" or [] for multiple)
 await pb.collection("documents").update(docId, {
-  file: null, // Removes the file
+  file: "", // Removes the single file (use [] for multiple file fields)
 });
 ```
 
-Reference: [PocketBase File Upload](https://pocketbase.io/docs/files-handling/)
+Reference: [PocketBase Files — Uploading files](https://pocketbase.io/docs/files-handling/#uploading-files) · [Deleting files](https://pocketbase.io/docs/files-handling/#deleting-files)

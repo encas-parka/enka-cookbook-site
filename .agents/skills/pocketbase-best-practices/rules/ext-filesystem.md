@@ -24,9 +24,9 @@ func downloadAvatar(app core.App, key string) ([]byte, error) {
     }
     // ❌ no defer fs.Close()
 
-    // ❌ GetFile loads the whole file into a reader; reading it all into a
+    // ❌ GetReader loads the whole file into a reader; reading it all into a
     //    byte slice defeats streaming for large files
-    r, err := fs.GetFile(key)
+    r, err := fs.GetReader(key)
     if err != nil {
         return nil, err
     }
@@ -38,7 +38,7 @@ func downloadAvatar(app core.App, key string) ([]byte, error) {
 **Correct (defer Close, stream to the HTTP response):**
 
 ```go
-func serveAvatar(app core.App, key string) echo.HandlerFunc {
+func serveAvatar(app core.App, key string) func(*core.RequestEvent) error {
     return func(e *core.RequestEvent) error {
         fs, err := app.NewFilesystem()
         if err != nil {
@@ -92,8 +92,8 @@ try {
 
 - `defer fs.Close()` **immediately** after a successful `NewFilesystem()` / `NewBackupsFilesystem()` call (Go). In JS, wrap in `try { ... } finally { fs.close() }`.
 - Prefer the high-level record-field API (`record.Set("field", file)` + `app.Save`) over direct `fs.Upload` calls - it handles thumbs regeneration, orphan cleanup, and hook integration.
-- File factory functions (`filesystem.NewFileFromPath`, `NewFileFromBytes`, `NewFileFromURL` / JS `$filesystem.fileFromPath|Bytes|URL`) capture their input; they do not stream until save.
+- File factory functions (`filesystem.NewFileFromPath`, `NewFileFromBytes`, `NewFileFromURL(ctx, url)` / JS `$filesystem.fileFromPath|Bytes|URL`) capture their input; they do not stream until save.
 - `fileFromURL` performs an HTTP GET and loads the body into memory - not appropriate for large files.
-- Do not share a single long-lived `fs` across unrelated requests; the object is cheap to create per request.
+- Do not share a single long-lived `fs` across unrelated requests; the object is cheap to create per request. `$app.newFilesystem()` chooses local or S3 from settings; `$filesystem.local(dirPath)` and `$filesystem.s3(bucketName, region, endpoint, accessKey, secretKey, forcePathStyle)` create instances directly (also require `close()`).
 
-Reference: [Go Filesystem](https://pocketbase.io/docs/go-filesystem/) · [JS Filesystem](https://pocketbase.io/docs/js-filesystem/)
+Reference: [Go — Filesystem](https://pocketbase.io/docs/go-filesystem/) · [JS — Filesystem](https://pocketbase.io/docs/js-filesystem/) · [JSVM `$filesystem`](https://pocketbase.io/jsvm/modules/_filesystem.html)

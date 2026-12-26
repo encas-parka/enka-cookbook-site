@@ -67,13 +67,13 @@ async function createOrderWithItems(order, items) {
     });
   });
 
-  // Execute atomically
+  // Execute atomically. Each result is { status, body }.
   const results = await batch.send();
   // All succeed or all fail together
 
   return {
-    order: results[0],
-    items: results.slice(1),
+    order: results[0].body,
+    items: results.slice(1).map((r) => r.body),
   };
 }
 
@@ -126,9 +126,13 @@ async function transferFunds(fromId, toId, amount) {
     timestamp: new Date(),
   });
 
-  // All three operations atomic
-  const [fromAccount, toAccount, transfer] = await batch.send();
-  return { fromAccount, toAccount, transfer };
+  // All three operations atomic; unwrap the batch result bodies
+  const [fromRes, toRes, transferRes] = await batch.send();
+  return {
+    fromAccount: fromRes.body,
+    toAccount: toRes.body,
+    transfer: transferRes.body,
+  };
 }
 
 // Batch delete
@@ -155,10 +159,11 @@ async function deletePostWithComments(postId) {
 **Batch operation limits:**
 
 - **Must be enabled first** in Dashboard > Settings > Application (disabled by default; returns 403 otherwise)
-- Operations execute in a single database transaction
-- All succeed or all rollback
-- Respects API rules for each operation
-- Configurable limits: `maxRequests`, `timeout`, and `maxBodySize` (set in Dashboard)
+- Operations execute sequentially in a single read&write transaction, so other queries may queue up
+- All succeed or all rollback (supported actions: record create/update/upsert/delete only; `PUT` upsert body must include `id`)
+- All batch requests share the same auth state (per-request `Authorization` headers are not supported) and each request still respects API rules
+- Defaults: `maxRequests` 50, `timeout` 3 seconds, `maxBodySize` fallback ~128 MB; configure them in Dashboard > Settings > Application
+- The SDK returns an array of `{ status, body }` results (`BatchRequestResult`)
 - **Avoid large file uploads** in batches over slow networks -- they block the entire transaction
 - Avoid custom hooks that call slow external APIs within batch operations
 
@@ -172,4 +177,4 @@ async function deletePostWithComments(postId) {
 | Single record operations   | No         |
 | Independent operations     | Optional   |
 
-Reference: [PocketBase Batch API](https://pocketbase.io/docs/api-records/#batch-operations)
+Reference: [PocketBase Web API — Batch records](https://pocketbase.io/docs/api-records/#batch-createupdateupsertdelete-records) · [JS SDK — BatchService](https://github.com/pocketbase/js-sdk#batchservice)

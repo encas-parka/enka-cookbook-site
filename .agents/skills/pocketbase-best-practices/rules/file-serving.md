@@ -30,20 +30,23 @@ const thumb = `${imageUrl}?thumb=100x100`; // Wrong format
 const imageUrl = pb.files.getURL(record, record.image);
 // Returns: http://host/api/files/COLLECTION/RECORD_ID/filename.jpg
 
-// With thumbnail (for images only)
+// With thumbnail (for images only; thumb sizes must be configured on the field)
 const thumbUrl = pb.files.getURL(record, record.image, {
-  thumb: "100x100", // Width x Height
+  thumb: "100x100", // crop to a 100x100 viewbox (from center)
 });
 
-// Thumbnail options
+// Thumbnail options (Thumbs field option formats)
 const thumbs = {
-  square: pb.files.getURL(record, record.image, { thumb: "100x100" }),
-  fit: pb.files.getURL(record, record.image, { thumb: "100x0" }), // Fit width
-  fitHeight: pb.files.getURL(record, record.image, { thumb: "0x100" }), // Fit height
-  crop: pb.files.getURL(record, record.image, { thumb: "100x100t" }), // Top crop
-  cropBottom: pb.files.getURL(record, record.image, { thumb: "100x100b" }), // Bottom
-  force: pb.files.getURL(record, record.image, { thumb: "100x100f" }), // Force exact
+  cropCenter: pb.files.getURL(record, record.image, { thumb: "100x100" }), // crop from center
+  cropTop: pb.files.getURL(record, record.image, { thumb: "100x100t" }), // crop from top
+  cropBottom: pb.files.getURL(record, record.image, { thumb: "100x100b" }), // crop from bottom
+  fitInside: pb.files.getURL(record, record.image, { thumb: "100x100f" }), // fit inside, no crop
+  width: pb.files.getURL(record, record.image, { thumb: "100x0" }), // resize to width (aspect preserved)
+  height: pb.files.getURL(record, record.image, { thumb: "0x100" }), // resize to height (aspect preserved)
 };
+
+// Force browsers to download instead of previewing
+const downloadUrl = pb.files.getURL(record, record.document, { download: 1 });
 
 // Protected files (require auth)
 async function getProtectedFileUrl(record, filename) {
@@ -134,14 +137,18 @@ const postsWithUrls = posts.items.map((post) => ({
 
 **Thumbnail format reference:**
 
-| Format | Description            |
-| ------ | ---------------------- |
-| `WxH`  | Fit within dimensions  |
-| `Wx0`  | Fit width, auto height |
-| `0xH`  | Auto width, fit height |
-| `WxHt` | Crop from top          |
-| `WxHb` | Crop from bottom       |
-| `WxHf` | Force exact dimensions |
+| Format | Description                                                  |
+| ------ | ------------------------------------------------------------ |
+| `WxH`  | Crop to WxH viewbox (from center)                            |
+| `WxHt` | Crop to WxH viewbox (from top)                               |
+| `WxHb` | Crop to WxH viewbox (from bottom)                            |
+| `WxHf` | Fit inside WxH viewbox (without cropping; aspect preserved)  |
+| `Wx0`  | Resize to W width preserving aspect ratio                    |
+| `0xH`  | Resize to H height preserving aspect ratio                   |
+
+Thumbnails currently support `jpg`, `png`, `gif` (first frame) and partially `webp` (stored as `png`). The original file is returned if the requested thumb is not found or is not an image. Protected files require `pb.files.getToken()` (default token validity 3 min).
+
+Reference: [PocketBase Files — File URL](https://pocketbase.io/docs/files-handling/#file-url) · [Protected files](https://pocketbase.io/docs/files-handling/#protected-files)
 
 **Performance and caching:**
 
@@ -180,15 +187,14 @@ When using S3 storage, PocketBase proxies all file requests through the server. 
 const url = pb.files.getURL(record, record.image);
 // -> https://myapp.com/api/files/COLLECTION/ID/filename.jpg (proxied)
 
-// For public files with S3 + CDN, construct CDN URL directly:
-const cdnBase = "https://cdn.myapp.com"; // Your S3 CDN domain
+// For public files with a public S3 bucket/CDN (outside the default proxy),
+// the stored key is collectionId/recordId/filename:
+const cdnBase = "https://cdn.myapp.com"; // your public bucket/CDN domain
 const cdnUrl = `${cdnBase}/${record.collectionId}/${record.id}/${record.image}`;
-// Bypasses PocketBase, served directly from CDN edge
-
-// NOTE: This only works for public files (no access token needed).
-// Protected files must go through PocketBase for token validation.
+// Bypasses PocketBase, served directly from the CDN edge.
+// NOTE: this is an app-specific optimization only for public files/buckets
+// (not documented PocketBase behavior); protected files must go through
+// PocketBase for token/ViewRule validation.
 ```
 
-Reference: [PocketBase Files](https://pocketbase.io/docs/files-handling/)
-
-> **Note (JS SDK v0.26.7):** `pb.files.getURL()` now serializes query parameters the same way as the fetch methods — passing `null` or `undefined` as a query param value is silently skipped from the generated URL, so you no longer need to guard optional params before passing them to `getURL()`.
+> **Note (JS SDK v0.26.7):** `pb.files.getURL()` serializes query parameters the same way as the fetch methods — passing `null` or `undefined` as a query param value is silently skipped from the generated URL.

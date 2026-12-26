@@ -56,8 +56,8 @@ const posts = await pb.collection("posts").getList(1, 20, {
 - Fields used in `filter` expressions
 - Fields used in `sort` parameters
 - Fields used in API rules (`listRule`, `viewRule`, etc.)
-- Relation fields (automatically indexed)
-- Unique fields like slugs or codes
+- Relation fields used in filters/sorts/rules — relation fields are **not** auto-indexed, add an explicit index (e.g. `CREATE INDEX idx_posts_author ON posts(author)`)
+- Unique fields like slugs or codes (use `CREATE UNIQUE INDEX`)
 
 **Index considerations for SQLite:**
 
@@ -73,4 +73,4 @@ SELECT * FROM posts WHERE author = 'user123' AND status = 'published';
 -- Should show "USING INDEX" not "SCAN"
 ```
 
-Reference: [SQLite Query Planning](https://www.sqlite.org/queryplanner.html)
+Reference: [PocketBase Collections — Indexes](https://pocketbase.io/docs/api-collections/) · [SQLite Query Planning](https://www.sqlite.org/queryplanner.html)

@@ -918,6 +918,13 @@ anticipée (un handler qui l'omet coupe silencieusement le reste de la chaîne).
 Les helpers partagés sont chargés par `require(__hooks + "/lib/…")` **dans**
 le handler : les handlers sont sérialisés puis rejoués isolément.
 
+Piège mesuré (25-12-2026) : dans un handler `*.pb.js`, réutiliser un `var`
+pour deux rôles (ex. `var validation` entre la lib requise et le résultat de
+`validateUpdatePayload`) écrase la lib sans erreur, et passe Vitest, `check`
+et le formatter — seule une sonde PB réelle le voit
+(`scripts_dev/probe-borrower-loans.ts`). Nommer distinctement les libs
+requises et les résultats de validation.
+
 Canons d'accès aux champs de record (0.41.1, `pb_data/types.d.ts`) :
 champ JSON → `record.getString(champ)` + `JSON.parse` (helper partagé
 `lib/json-field.js` — `record.get()` renverrait les octets bruts) ;

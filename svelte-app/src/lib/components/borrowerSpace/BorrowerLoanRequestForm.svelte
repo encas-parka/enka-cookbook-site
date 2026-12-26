@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
    * Formulaire de Demande d'emprunt de l'Espace emprunteur : période
-   * (`startDate < endDate`, jours calendaires valides), matériels du
-   * catalogue avec leur disponibilité sur la période, quantités bornées par
-   * `available` côté UI seulement, note ≤ 500, aucun champ événement.
+   * (`startDate < endDate`, jours calendaires valides), événement lié
+   * facultatif (sélecteur alimenté par les événements liables de l'espace,
+   * défaut « aucun événement »), matériels du catalogue avec leur
+   * disponibilité sur la période, quantités bornées par `available` côté UI
+   * seulement, note ≤ 500.
    *
    * Le dépôt passe par le service direct `createBorrowerLoanRequest`
    * (endpoint collection `materiel_loan`, hors store de sync) ; la garde
@@ -20,6 +22,7 @@
     createBorrowerLoanRequest,
     NOTES_MAX_LENGTH,
     type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceEvent,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -29,6 +32,8 @@
 
   interface Props {
     teamId: string;
+    /** Événements liables de l'espace (`space.events`, statut `active`). */
+    events?: BorrowerSpaceEvent[];
     /** Catalogue disponible sur la période choisie ; `null` si période absente/invalide. */
     catalogue: BorrowerSpaceCatalogueItem[] | null;
     catalogueLoading?: boolean;
@@ -40,6 +45,7 @@
 
   let {
     teamId,
+    events = [],
     catalogue,
     catalogueLoading = false,
     onPeriodChange,
@@ -48,6 +54,7 @@
 
   let startDate = $state("");
   let endDate = $state("");
+  let eventId = $state("");
   let notes = $state("");
   let quantities = $state<Record<string, number>>({});
   let errorMsg = $state("");
@@ -141,6 +148,7 @@
         endDate,
         materiels: items,
         notes: notes.trim(),
+        ...(eventId ? { eventId } : {}),
       });
       toastService.success("Demande d'emprunt envoyée");
       quantities = {};
@@ -165,6 +173,25 @@
     void handleSubmit();
   }}
 >
+  <label class="select w-full">
+    <span class="label"><Calendar size={16} /> Événement lié</span>
+    <select
+      aria-label="Événement lié"
+      data-role="borrower-request-event"
+      value={eventId}
+      disabled={submitting}
+      onchange={(event) => {
+        eventId = (event.currentTarget as HTMLSelectElement).value;
+        errorMsg = "";
+      }}
+    >
+      <option value="">Aucun événement</option>
+      {#each events as item (item.id)}
+        <option value={item.id}>{item.name}</option>
+      {/each}
+    </select>
+  </label>
+
   <div class="flex flex-wrap gap-3">
     <label class="input min-w-44 flex-1">
       <span class="label"><Calendar size={16} /> Date de début *</span>

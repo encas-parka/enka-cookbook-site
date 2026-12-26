@@ -10,10 +10,11 @@
  * ou l'endpoint collection `materiel_loan` (création `asked` tranchée par le
  * hook serveur — jamais le store de sync des membres). Le jeton du lien est
  * secret et n'est jamais résolu côté client ; le filtrage des prêts, la
- * projection minimale (`{id, status, dates, materiels réduits, notes,
- * clôture, modifications sans actorId}`) et le calcul de disponibilité du
- * catalogue sont faits côté serveur, la normalisation ici est défensive et ne
- * réintroduit aucun champ écarté.
+ * projection minimale (`{id, status, dates, événement lié, materiels réduits,
+ * notes, clôture, modifications sans actorId}`), le choix des événements
+ * liables (`events`, statut `active` seulement) et le calcul de disponibilité
+ * du catalogue sont faits côté serveur, la normalisation ici est défensive et
+ * ne réintroduit aucun champ écarté.
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
@@ -77,6 +78,14 @@ export interface BorrowerSpaceSettings {
   allowBorrowerReturn: boolean;
 }
 
+/** Événement liables de l'Espace emprunteur (statut `active` seulement). */
+export interface BorrowerSpaceEvent {
+  id: string;
+  name: string;
+  dateStart: string;
+  dateEnd: string;
+}
+
 export interface BorrowerSpaceMateriel {
   materielId: string;
   materielName: string;
@@ -102,6 +111,8 @@ export interface BorrowerSpaceLoan {
   startDate: string;
   endDate: string;
   expectedReturnDate: string;
+  eventId: string;
+  eventName: string;
   materiels: BorrowerSpaceMateriel[];
   notes: string;
   returnNotes: string;
@@ -123,17 +134,21 @@ export interface BorrowerSpace {
   team?: BorrowerSpaceTeam;
   settings?: BorrowerSpaceSettings;
   loans?: BorrowerSpaceLoan[];
+  /** Événements liables, présents pour `active` seulement (tableau éventuellement vide). */
+  events?: BorrowerSpaceEvent[];
   /** Présent pour `active` seulement, quand une période valide a été calculée. */
   catalogue?: BorrowerSpaceCatalogueItem[];
   contactUrl: string;
 }
 
-/** Demande d'emprunt soumise par l'emprunteur (prêt `asked` sans événement). */
+/** Demande d'emprunt soumise par l'emprunteur (prêt `asked`, événement facultatif). */
 export interface BorrowerLoanRequestInput {
   startDate: string;
   endDate: string;
   materiels: Array<{ materielId: string; quantity: number }>;
   notes?: string;
+  /** Événement lié choisi ; omis du payload quand aucun événement n'est choisi. */
+  eventId?: string;
 }
 
 /** Édition d'un prêt par son emprunteur (champs absents non soumis). */
@@ -143,6 +158,8 @@ export interface BorrowerLoanUpdateInput {
   endDate?: string;
   materiels?: Array<{ materielId: string; quantity: number }>;
   notes?: string;
+  /** `""` détache le prêt de son événement. */
+  eventId?: string;
   clientToday?: string;
 }
 
@@ -313,6 +330,8 @@ export function normalizeBorrowerSpaceLoan(raw: unknown): BorrowerSpaceLoan {
     startDate: asText(source.startDate),
     endDate: asText(source.endDate),
     expectedReturnDate: asText(source.expectedReturnDate),
+    eventId: asText(source.eventId),
+    eventName: asText(source.eventName),
     materiels: normalizeMateriels(source.materiels),
     notes: asText(source.notes),
     returnNotes: asText(source.returnNotes),
@@ -326,6 +345,32 @@ export function normalizeBorrowerSpaceLoan(raw: unknown): BorrowerSpaceLoan {
 function normalizeLoans(raw: unknown): BorrowerSpaceLoan[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((loan) => normalizeBorrowerSpaceLoan(loan));
+}
+
+/**
+ * Normalise les événements liables : `{id, name, dateStart, dateEnd}` en
+ * chaînes, entrées sans id non vide écartées. `undefined` quand la clé est
+ * absente (réponse sans `events`) ; un tableau vide reste un tableau vide.
+ */
+export function normalizeBorrowerSpaceEvents(
+  raw: unknown,
+): BorrowerSpaceEvent[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) return [];
+  const out: BorrowerSpaceEvent[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const id = asText(entry.id);
+    if (!id) continue;
+    out.push({
+      id,
+      name: asText(entry.name),
+      dateStart: asText(entry.dateStart),
+      dateEnd: asText(entry.dateEnd),
+    });
+  }
+  return out;
 }
 
 /**
@@ -355,10 +400,11 @@ export function normalizeBorrowerSpaceCatalogue(
  * Normalise la réponse de `borrower-space` selon le statut :
  *  - `none` : ni équipe, ni réglages, ni prêts (aucune fuite) ;
  *  - `member` : équipe seule ;
- *  - `active` / `revoked` : équipe, réglages (défaut faux), prêts projetés ;
- *    `contactUrl` n'est retenu que pour `revoked` ; `catalogue` n'est retenu
- *    que pour `active` et seulement si le serveur l'a renvoyé (période
- *    valide).
+ *  - `active` / `revoked` : équipe, réglages (défaut faux), prêts projetés
+ *    (événement lié en chaînes vides si absent) ; `contactUrl` n'est retenu
+ *    que pour `revoked` ; `events` et `catalogue` ne sont retenus que pour
+ *    `active` et seulement si le serveur les a renvoyés (`catalogue` aussi
+ *    exige une période valide).
  */
 export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
   const source = asRecord(raw);
@@ -385,6 +431,8 @@ export function normalizeBorrowerSpaceResponse(raw: unknown): BorrowerSpace {
     contactUrl: status === "revoked" ? asText(source.contactUrl) : "",
   };
   if (status === "active") {
+    const events = normalizeBorrowerSpaceEvents(source.events);
+    if (events !== undefined) space.events = events;
     const catalogue = normalizeBorrowerSpaceCatalogue(source.catalogue);
     if (catalogue !== undefined) space.catalogue = catalogue;
   }
@@ -450,12 +498,13 @@ export async function getBorrowerSpace(
 }
 
 /**
- * Dépose une Demande d'emprunt (prêt `asked` sans événement) sur le
- * catalogue de l'équipe via l'endpoint collection `materiel_loan` — le hook
- * serveur de création fait autorité (emprunteur actif, champs d'identité
- * forcés, validation dates/catalogue/stock exploitable/notes/plafond). Hors
- * store de sync : aucune écriture Dexie. `requestKey: null` désactive
- * l'auto-annulation du SDK.
+ * Dépose une Demande d'emprunt (prêt `asked`) sur le catalogue de l'équipe
+ * via l'endpoint collection `materiel_loan` — le hook serveur de création
+ * fait autorité (emprunteur actif, champs d'identité forcés, événement lié
+ * validé sous P1, validation dates/catalogue/stock exploitable/notes/plafond).
+ * `eventId` est omis du payload quand aucun événement n'est choisi (jamais
+ * `eventId: ""`). Hors store de sync : aucune écriture Dexie.
+ * `requestKey: null` désactive l'auto-annulation du SDK.
  *
  * @throws BorrowerSpaceAuthRequiredError sans session
  * @throws BorrowerSpaceValidationError `teamId` vide
@@ -474,17 +523,19 @@ export async function createBorrowerLoanRequest(
       quantity: asNumber(item?.quantity),
     }))
     .filter((item) => item.materielId !== "");
-  const record = await pb.collection(BORROWER_LOAN_COLLECTION).create(
-    {
-      ownerId: id,
-      status: "asked",
-      startDate: asText(input.startDate),
-      endDate: asText(input.endDate),
-      materiels,
-      notes: asText(input.notes).trim(),
-    },
-    { requestKey: null },
-  );
+  const data: Record<string, unknown> = {
+    ownerId: id,
+    status: "asked",
+    startDate: asText(input.startDate),
+    endDate: asText(input.endDate),
+    materiels,
+    notes: asText(input.notes).trim(),
+  };
+  const eventId = asText(input.eventId).trim();
+  if (eventId !== "") data.eventId = eventId;
+  const record = await pb
+    .collection(BORROWER_LOAN_COLLECTION)
+    .create(data, { requestKey: null });
   return normalizeBorrowerSpaceLoan(record);
 }
 
@@ -527,6 +578,7 @@ export async function updateBorrowerLoan(
   if (input.startDate !== undefined) body.startDate = asText(input.startDate);
   if (input.endDate !== undefined) body.endDate = asText(input.endDate);
   if (input.notes !== undefined) body.notes = asText(input.notes).trim();
+  if (input.eventId !== undefined) body.eventId = asText(input.eventId).trim();
   if (input.materiels !== undefined) {
     body.materiels = (Array.isArray(input.materiels) ? input.materiels : [])
       .map((item) => ({

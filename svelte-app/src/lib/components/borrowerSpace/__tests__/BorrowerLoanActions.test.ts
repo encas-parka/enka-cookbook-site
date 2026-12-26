@@ -52,6 +52,7 @@ import {
   BORROWER_LOAN_CANCEL_ROUTE,
   BORROWER_LOAN_RETURN_ROUTE,
   BORROWER_LOAN_UPDATE_ROUTE,
+  type BorrowerSpaceEvent,
   type BorrowerSpaceLoan,
 } from "$lib/services/pb-borrowers-space";
 import BorrowerLoanActions from "../BorrowerLoanActions.svelte";
@@ -73,6 +74,8 @@ function makeLoan(overrides: Record<string, unknown> = {}): BorrowerSpaceLoan {
     startDate: "2026-11-14 00:00:00.000Z",
     endDate: "2026-11-16 00:00:00.000Z",
     expectedReturnDate: "",
+    eventId: "",
+    eventName: "",
     materiels: [
       {
         materielId: "mat1",
@@ -127,11 +130,19 @@ function interceptRoutes(
   return calls;
 }
 
+const EVENT: BorrowerSpaceEvent = {
+  id: "evt1",
+  name: "Fête du port",
+  dateStart: "2026-11-13 00:00:00.000Z",
+  dateEnd: "2026-11-17 00:00:00.000Z",
+};
+
 function mountActions(
   loan: BorrowerSpaceLoan,
   options: {
     borrowerStatus?: "active" | "revoked";
     now?: Date;
+    events?: BorrowerSpaceEvent[];
     catalogue?: Array<{ id: string; name: string; available: number }> | null;
     allowBorrowerReturn?: boolean;
     onChanged?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
@@ -141,6 +152,7 @@ function mountActions(
     loan,
     borrowerStatus: options.borrowerStatus ?? "active",
     now: options.now ?? NOW,
+    events: options.events ?? [],
     catalogue: options.catalogue ?? null,
     allowBorrowerReturn: options.allowBorrowerReturn ?? false,
     onChanged: options.onChanged ?? vi.fn(),
@@ -394,20 +406,29 @@ describe("BorrowerLoanEditForm — champs par fenêtre et payload partiel", () =
     expect(calls.update[0]).not.toHaveProperty("startDate");
     expect(calls.update[0]).not.toHaveProperty("notes");
     expect(calls.update[0]).not.toHaveProperty("materiels");
+    expect(calls.update[0]).not.toHaveProperty("eventId");
     expect(onChanged).toHaveBeenCalledTimes(1);
     expect(toastStub.success).toHaveBeenCalledWith("Demande modifiée");
   });
 
-  it("asked : seuls les champs modifiés sont soumis (note seule)", async () => {
+  it("asked : seuls les champs modifiés sont soumis (note seule), événement lié en place conservé", async () => {
     const fake = currentFakePb();
-    const loan = makeLoan({ status: "asked" });
+    const loan = makeLoan({
+      status: "asked",
+      eventId: EVENT.id,
+      eventName: EVENT.name,
+    });
     const calls = interceptRoutes(fake, {
       update: (body) => ({ ...loan, notes: body.notes }),
     });
     const onChanged = vi.fn();
-    const target = mountActions(loan, { onChanged });
+    const target = mountActions(loan, { events: [EVENT], onChanged });
 
     clickAction(target, "borrower-loan-edit");
+    const eventSelect = target.querySelector<HTMLSelectElement>(
+      '[data-role="borrower-edit-event"]',
+    );
+    expect(eventSelect?.value).toBe(EVENT.id);
     const notes = input(
       target,
       '[data-role="borrower-edit-notes"]',
@@ -429,6 +450,7 @@ describe("BorrowerLoanEditForm — champs par fenêtre et payload partiel", () =
     expect(calls.update[0]).not.toHaveProperty("startDate");
     expect(calls.update[0]).not.toHaveProperty("endDate");
     expect(calls.update[0]).not.toHaveProperty("materiels");
+    expect(calls.update[0]).not.toHaveProperty("eventId");
   });
 
   it("asked : modification des quantités matérielles", async () => {

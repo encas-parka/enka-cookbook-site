@@ -88,6 +88,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  setSelectValue,
 } from "$lib/test/mount-svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { presence } from "$lib/db-sync/presence";
@@ -190,6 +191,7 @@ function activeSpace(overrides: Record<string, unknown> = {}) {
     team: { id: TEAM_ID, name: TEAM_NAME },
     settings: { allowBorrowerReturn: false },
     loans: [],
+    events: [],
     contactUrl: "",
     ...overrides,
   };
@@ -768,6 +770,161 @@ describe("BorrowerSpacePage — état actif : catalogue, demande et liste", () =
     expect(
       row?.querySelector('[data-action="borrower-loan-cancel"]'),
     ).not.toBeNull();
+  });
+});
+
+describe("BorrowerSpacePage — événement lié des prêts et sélecteur", () => {
+  const EVENTS = [
+    {
+      id: "evt1",
+      name: "Nom courant de l'événement",
+      dateStart: "2099-01-09 00:00:00.000Z",
+      dateEnd: "2099-01-11 00:00:00.000Z",
+    },
+    {
+      id: "evt2",
+      name: "Autre événement",
+      dateStart: "2099-02-01 00:00:00.000Z",
+      dateEnd: "",
+    },
+  ];
+
+  it("affiche l'événement lié : nom courant via space.events, sinon snapshot loan.eventName, rien sans événement", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () =>
+        activeSpace({
+          events: EVENTS,
+          loans: [
+            makeLoan({
+              id: "loan-courant",
+              eventId: "evt1",
+              eventName: "Ancien nom",
+            }),
+            makeLoan({
+              id: "loan-snapshot",
+              eventId: "evt-hors-liste",
+              eventName: "Nom snapshot",
+            }),
+            makeLoan({ id: "loan-sans-event" }),
+          ],
+        }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const eventText = (loanId: string) =>
+      target
+        .querySelector(
+          `[data-section="borrower-loans"] [data-loan-id="${loanId}"] [data-role="borrower-loan-event"]`,
+        )
+        ?.textContent?.trim() ?? null;
+
+    expect(eventText("loan-courant")).toContain("Nom courant de l'événement");
+    expect(eventText("loan-courant")).not.toContain("Ancien nom");
+    expect(eventText("loan-snapshot")).toContain("Nom snapshot");
+    expect(eventText("loan-sans-event")).toBeNull();
+  });
+
+  it("revoked : événement lié affiché depuis le snapshot loan.eventName", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: () => ({
+        status: "revoked",
+        team: { id: TEAM_ID, name: TEAM_NAME },
+        settings: { allowBorrowerReturn: false },
+        loans: [
+          makeLoan({
+            id: "loan-revoked-event",
+            status: "accepted",
+            startDate: "2099-01-10 00:00:00.000Z",
+            endDate: "2099-01-12 00:00:00.000Z",
+            eventId: "evt-passe",
+            eventName: "Nom snapshot",
+          }),
+        ],
+        contactUrl: "",
+      }),
+    });
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-revoked"]');
+
+    const event = target.querySelector(
+      '[data-section="borrower-loans-current"] [data-loan-id="loan-revoked-event"] [data-role="borrower-loan-event"]',
+    );
+    expect(event?.textContent).toContain("Nom snapshot");
+  });
+
+  it("sélecteur du formulaire alimenté par space.events → eventId envoyé à la création", async () => {
+    const fake = currentFakePb();
+    installRoutes(fake, {
+      space: (body) => {
+        const hasPeriod = !!body.startDate && !!body.endDate;
+        return activeSpace({
+          events: EVENTS,
+          ...(hasPeriod
+            ? { catalogue: [{ id: "mat1", name: "Tente", available: 2 }] }
+            : {}),
+        });
+      },
+    });
+    const createCalls = interceptLoanCreate(fake);
+
+    const target = mountPage();
+    await waitForSelector(target, '[data-role="borrower-space-active"]');
+
+    const select = target.querySelector<HTMLSelectElement>(
+      '[data-role="borrower-request-event"]',
+    );
+    if (!select) throw new Error("Sélecteur d'événement introuvable");
+    expect(
+      Array.from(select.options).map((option) => option.textContent?.trim()),
+    ).toEqual([
+      "Aucun événement",
+      "Nom courant de l'événement",
+      "Autre événement",
+    ]);
+
+    const startInput = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-request-start"]',
+    );
+    const endInput = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-request-end"]',
+    );
+    if (!startInput || !endInput)
+      throw new Error("Dates de période introuvables");
+    setInputValue(startInput, "2099-01-10");
+    setInputValue(endInput, "2099-01-12");
+
+    await waitForSelector(
+      target,
+      '[data-role="borrower-catalogue-item"][data-materiel-id="mat1"]',
+    );
+    const quantity = target.querySelector<HTMLInputElement>(
+      '[data-role="borrower-catalogue-item"][data-materiel-id="mat1"] [data-role="borrower-catalogue-quantity"]',
+    );
+    if (!quantity) throw new Error("Champ quantité introuvable");
+    setInputValue(quantity, "1");
+    setSelectValue(select, "evt2");
+
+    const form = target.querySelector<HTMLFormElement>(
+      '[data-role="borrower-request-form"]',
+    );
+    if (!form) throw new Error("Formulaire de demande introuvable");
+    form.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    flushSync();
+
+    await waitForCondition(
+      () => createCalls.length > 0,
+      "création de la demande envoyée",
+      1000,
+      flushSync,
+    );
+    expect(createCalls[0]?.data).toMatchObject({ eventId: "evt2" });
   });
 });
 

@@ -13,14 +13,17 @@
    * avant tout appel réseau.
    *
    * États affichés : `active` (Espace emprunteur : choix de période,
-   * catalogue avec disponibilité, formulaire de Demande d'emprunt sans
-   * événement et liste des demandes/emprunts renvoyés par la route, avec leur
-   * phase libellée), `revoked` (« Accès retiré », section « Emprunts en
-   * cours » limitée aux prêts renvoyés par la route et renvoi vers la page
-   * publique de contact si présente), `none` (accès non accordé), `member`
-   * (renvoi vers l'espace équipe) ; écrans d'issue du lien (invalide,
-   * désactivé). Hors sync : uniquement les routes serveur et l'endpoint
-   * collection `materiel_loan` pour le dépôt, aucune lecture Dexie.
+   * catalogue avec disponibilité, formulaire de Demande d'emprunt avec
+   * sélecteur d'événement lié alimenté par `space.events` et liste des
+   * demandes/emprunts renvoyés par la route, avec leur phase libellée et leur
+   * événement lié — nom courant résolu dans `space.events`, sinon snapshot
+   * `loan.eventName`), `revoked` (« Accès retiré », section « Emprunts en
+   * cours » limitée aux prêts renvoyés par la route, événement lié affiché
+   * depuis le snapshot, et renvoi vers la page publique de contact si
+   * présente), `none` (accès non accordé), `member` (renvoi vers l'espace
+   * équipe) ; écrans d'issue du lien (invalide, désactivé). Hors sync :
+   * uniquement les routes serveur et l'endpoint collection `materiel_loan`
+   * pour le dépôt, aucune lecture Dexie.
    */
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
@@ -35,6 +38,7 @@
     BorrowerSpaceNotFoundError,
     type BorrowerSpace,
     type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceEvent,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import type { BorrowerAccessStatus } from "$lib/utils/borrower-loan-policy";
@@ -153,6 +157,20 @@
       step = "error";
       errorMsg = describeSyncError(err);
     }
+  }
+
+  /**
+   * Libellé de l'événement lié à un prêt : nom courant résolu dans
+   * `space.events` par `eventId` quand il y figure, sinon snapshot
+   * `loan.eventName`. Chaîne vide quand le prêt n'est lié à aucun événement.
+   */
+  function loanEventLabel(
+    loan: BorrowerSpaceLoan,
+    events: BorrowerSpaceEvent[] | undefined,
+  ): string {
+    if (!loan.eventId) return "";
+    const match = (events ?? []).find((item) => item.id === loan.eventId);
+    return match?.name || loan.eventName;
   }
 
   /** Recharge le catalogue disponible pour la période choisie (séquence anti-course). */
@@ -337,6 +355,14 @@
       </span>
     </div>
     <p class="mt-1">{loanItemsLabel(loan)}</p>
+    {#if loanEventLabel(loan, space?.events)}
+      <p
+        class="text-base-content/60 mt-1 text-xs"
+        data-role="borrower-loan-event"
+      >
+        Événement : {loanEventLabel(loan, space?.events)}
+      </p>
+    {/if}
     {#if borrowerStatus === "active" && loan.notes}
       <p class="text-base-content/60 mt-1 text-xs">
         {loan.notes}
@@ -345,6 +371,7 @@
     <BorrowerLoanActions
       {loan}
       {borrowerStatus}
+      events={space?.events ?? []}
       catalogue={borrowerStatus === "active" ? catalogue : undefined}
       allowBorrowerReturn={space?.settings?.allowBorrowerReturn === true}
       onChanged={handleRequestCreated}
@@ -475,6 +502,7 @@
             <h2 class="text-base font-semibold">Demande d'emprunt</h2>
             <BorrowerLoanRequestForm
               teamId={currentTeamId}
+              events={space.events ?? []}
               {catalogue}
               {catalogueLoading}
               onPeriodChange={handlePeriodChange}

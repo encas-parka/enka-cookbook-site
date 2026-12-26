@@ -40,6 +40,7 @@ import {
   mountSvelte,
   cleanupSvelte,
   setInputValue,
+  setSelectValue,
 } from "$lib/test/mount-svelte";
 import { toastStub } from "$lib/test/toast-stub";
 import { presence } from "$lib/db-sync/presence";
@@ -47,6 +48,7 @@ import { OFFLINE_WRITE_MESSAGE } from "$lib/utils/write-guard.svelte";
 import {
   BORROWER_LOAN_COLLECTION,
   type BorrowerSpaceCatalogueItem,
+  type BorrowerSpaceEvent,
   type BorrowerSpaceLoan,
 } from "$lib/services/pb-borrowers-space";
 import BorrowerLoanRequestForm from "../BorrowerLoanRequestForm.svelte";
@@ -57,6 +59,21 @@ const USER_ID = "t12user00000001";
 const CATALOGUE: BorrowerSpaceCatalogueItem[] = [
   { id: "mat1", name: "Ballon", available: 2 },
   { id: "mat2", name: "Tente", available: 1 },
+];
+
+const EVENTS: BorrowerSpaceEvent[] = [
+  {
+    id: "evt1",
+    name: "Fête du port",
+    dateStart: "2099-01-09 00:00:00.000Z",
+    dateEnd: "2099-01-11 00:00:00.000Z",
+  },
+  {
+    id: "evt2",
+    name: "Repas de quartier",
+    dateStart: "2099-02-01 00:00:00.000Z",
+    dateEnd: "",
+  },
 ];
 
 function signIn(): void {
@@ -92,6 +109,7 @@ function interceptCreate(fake: FakePocketBase) {
 
 function mountForm(
   options: {
+    events?: BorrowerSpaceEvent[];
     catalogue?: BorrowerSpaceCatalogueItem[] | null;
     onPeriodChange?: (startDate: string, endDate: string) => void;
     onCreated?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
@@ -99,10 +117,19 @@ function mountForm(
 ): HTMLElement {
   return mountSvelte(BorrowerLoanRequestForm, {
     teamId: TEAM_ID,
+    events: options.events ?? [],
     catalogue: options.catalogue === undefined ? CATALOGUE : options.catalogue,
     onPeriodChange: options.onPeriodChange ?? vi.fn(),
     onCreated: options.onCreated ?? vi.fn(),
   });
+}
+
+function eventSelect(target: HTMLElement): HTMLSelectElement {
+  const select = target.querySelector<HTMLSelectElement>(
+    '[data-role="borrower-request-event"]',
+  );
+  if (!select) throw new Error("Sélecteur d'événement introuvable");
+  return select;
 }
 
 function dateInput(
@@ -347,9 +374,71 @@ describe("BorrowerLoanRequestForm — succès", () => {
       },
     ]);
     expect(JSON.stringify(calls[0]?.data)).not.toContain("event");
+    expect(calls[0]?.data).not.toHaveProperty("eventId");
     expect(onCreated).toHaveBeenCalledTimes(1);
     expect(onCreated.mock.calls[0]?.[0]).toMatchObject({ status: "asked" });
     expect(toastStub.success).toHaveBeenCalled();
+  });
+});
+
+describe("BorrowerLoanRequestForm — sélecteur d'événement lié", () => {
+  it("borné à events, défaut aucun événement, libellé Événement lié, sans required natif", () => {
+    const target = mountForm({ events: EVENTS });
+    const select = eventSelect(target);
+
+    expect(select.value).toBe("");
+    expect(
+      Array.from(select.options).map((option) => ({
+        value: option.value,
+        label: option.textContent?.trim(),
+      })),
+    ).toEqual([
+      { value: "", label: "Aucun événement" },
+      { value: "evt1", label: "Fête du port" },
+      { value: "evt2", label: "Repas de quartier" },
+    ]);
+    expect(select.hasAttribute("required")).toBe(false);
+    expect(select.closest("label")?.textContent).toContain("Événement lié");
+  });
+
+  it("événement choisi : eventId envoyé dans le payload de création", async () => {
+    const fake = currentFakePb();
+    const calls = interceptCreate(fake);
+    const onCreated = vi.fn();
+
+    const target = mountForm({ events: EVENTS, onCreated });
+    setPeriod(target, "2099-01-10", "2099-01-12");
+    setInputValue(quantityInput(target, "mat1"), "1");
+    setSelectValue(eventSelect(target), "evt2");
+    submitForm(target);
+
+    await waitForCondition(
+      () => onCreated.mock.calls.length > 0,
+      "onCreated appelé après succès",
+      1000,
+      flushSync,
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.data).toMatchObject({ eventId: "evt2" });
+  });
+
+  it("défaut aucun événement : eventId omis du payload", async () => {
+    const fake = currentFakePb();
+    const calls = interceptCreate(fake);
+    const onCreated = vi.fn();
+
+    const target = mountForm({ events: EVENTS, onCreated });
+    setPeriod(target, "2099-01-10", "2099-01-12");
+    setInputValue(quantityInput(target, "mat1"), "1");
+    submitForm(target);
+
+    await waitForCondition(
+      () => onCreated.mock.calls.length > 0,
+      "onCreated appelé après succès",
+      1000,
+      flushSync,
+    );
+    expect(calls[0]?.data).not.toHaveProperty("eventId");
   });
 });
 

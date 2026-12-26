@@ -1,15 +1,20 @@
 <script lang="ts">
   /**
    * Édition en place d'un prêt de l'Espace emprunteur (dates, matériels,
-   * note) selon la politique emprunteur : seuls les champs autorisés sont
-   * affichés, seuls les champs modifiés sont soumis. Le geste appelle
-   * `allowWrite()` avant toute validation ou appel réseau, porte un `entryId`
-   * stable tant que le payload soumis ne change pas (rejeu idempotent). Les
-   * échecs d'action passent par `reportActionError` (message métier du serveur
-   * via `responseMessageOf`, sinon classification d'action) : toast + message
-   * rendu inline. Les refus de validation locale gardent leurs messages
-   * propres, sans toast. Le brouillon (`dirty`) est remonté au parent, qui
-   * porte la garde de fermeture.
+   * note, événement lié) selon la politique emprunteur : seuls les champs
+   * autorisés sont affichés, seuls les champs modifiés sont soumis. Le
+   * sélecteur « Événement lié » est alimenté par `events` (événements liables
+   * de l'espace) et désactivé hors `policy.canEditEvent` ; un lien courant
+   * absent de `events` (événement passé, annulé, archivé ou hors P1) garde une
+   * option dans le sélecteur pour ne jamais perdre le lien faute de choix —
+   * seule l'option « aucun événement » détache. Le geste appelle `allowWrite()`
+   * avant toute validation ou appel réseau, porte un `entryId` stable tant que
+   * le payload soumis ne change pas (rejeu idempotent). Les échecs d'action
+   * passent par `reportActionError` (message métier du serveur via
+   * `responseMessageOf`, sinon classification d'action) : toast + message rendu
+   * inline. Les refus de validation locale gardent leurs messages propres,
+   * sans toast. Le brouillon (`dirty`) est remonté au parent, qui porte la
+   * garde de fermeture.
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
@@ -19,6 +24,7 @@
     updateBorrowerLoan,
     NOTES_MAX_LENGTH,
     type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceEvent,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -31,6 +37,8 @@
   interface Props {
     loan: BorrowerSpaceLoan;
     policy: BorrowerLoanPolicy;
+    /** Événements liables de l'espace (`space.events`, statut `active`). */
+    events?: BorrowerSpaceEvent[];
     /** Catalogue disponible pour ajouter des matériels (optionnel). */
     catalogue?: BorrowerSpaceCatalogueItem[] | null;
     onSaved?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
@@ -42,6 +50,7 @@
   let {
     loan,
     policy,
+    events = [],
     catalogue = null,
     onSaved,
     onClose,
@@ -51,6 +60,7 @@
   const initial = untrack(() => ({
     start: toInputDate(loan.startDate),
     end: toInputDate(loan.endDate),
+    eventId: loan.eventId,
     notes: loan.notes,
     items: loan.materiels.map((item) => ({
       materielId: item.materielId,
@@ -65,6 +75,7 @@
   }));
   const initialStart = initial.start;
   const initialEnd = initial.end;
+  const initialEventId = initial.eventId;
   const initialNotes = initial.notes;
   const initialItems = initial.items;
   const loanItemIds = initial.itemIds;
@@ -75,6 +86,7 @@
 
   let startDate = $state(initialStart);
   let endDate = $state(initialEnd);
+  let eventId = $state(initialEventId);
   let notes = $state(initialNotes);
   let quantities = $state<Record<string, number>>(initialQuantities());
   let extraQuantities = $state<Record<string, number>>({});
@@ -89,9 +101,15 @@
       : [],
   );
 
+  const currentLinkOutsideEvents = $derived(
+    !!loan.eventId && !events.some((item) => item.id === loan.eventId),
+  );
+  const currentLinkLabel = $derived(loan.eventName || "Événement lié");
+
   function editSignature(
     start: string,
     end: string,
+    event: string,
     noteText: string,
     quantitiesMap: Record<string, number>,
     extrasMap: Record<string, number>,
@@ -108,6 +126,7 @@
     return JSON.stringify({
       startDate: start,
       endDate: end,
+      eventId: event,
       notes: noteText,
       quantities: loanQuantities,
       extras,
@@ -118,6 +137,7 @@
     editSignature(
       initialStart,
       initialEnd,
+      initialEventId,
       initialNotes,
       initialQuantities(),
       {},
@@ -129,8 +149,14 @@
   let baseline = $state(initialSignature);
 
   const isDirty = $derived(
-    editSignature(startDate, endDate, notes, quantities, extraQuantities) !==
-      baseline,
+    editSignature(
+      startDate,
+      endDate,
+      eventId,
+      notes,
+      quantities,
+      extraQuantities,
+    ) !== baseline,
   );
 
   $effect(() => {
@@ -190,6 +216,7 @@
       endDate?: string;
       materiels?: Array<{ materielId: string; quantity: number }>;
       notes?: string;
+      eventId?: string;
     } = {};
 
     try {
@@ -229,6 +256,9 @@
         }
         payload.notes = notes.trim();
       }
+      if (policy.canEditEvent && eventId !== initialEventId) {
+        payload.eventId = eventId;
+      }
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
       return;
@@ -255,6 +285,7 @@
       baseline = editSignature(
         startDate,
         endDate,
+        eventId,
         notes,
         quantities,
         extraQuantities,
@@ -279,6 +310,28 @@
     void handleSubmit();
   }}
 >
+  <label class="select select-sm w-full">
+    <span class="label">Événement lié</span>
+    <select
+      aria-label="Événement lié"
+      data-role="borrower-edit-event"
+      value={eventId}
+      disabled={submitting || !policy.canEditEvent}
+      onchange={(event) => {
+        eventId = (event.currentTarget as HTMLSelectElement).value;
+        errorMsg = "";
+      }}
+    >
+      <option value="">Aucun événement</option>
+      {#each events as item (item.id)}
+        <option value={item.id}>{item.name}</option>
+      {/each}
+      {#if currentLinkOutsideEvents}
+        <option value={loan.eventId}>{currentLinkLabel}</option>
+      {/if}
+    </select>
+  </label>
+
   <div class="flex flex-wrap gap-2">
     {#if policy.canEditStartDate}
       <label class="input input-sm min-w-36 flex-1">

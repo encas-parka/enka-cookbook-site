@@ -43,6 +43,7 @@ import {
   joinBorrowerByLink,
   normalizeBorrowerJoinResponse,
   normalizeBorrowerSpaceCatalogue,
+  normalizeBorrowerSpaceEvents,
   normalizeBorrowerSpaceLoan,
   normalizeBorrowerSpaceResponse,
   returnBorrowerLoan,
@@ -213,6 +214,8 @@ describe("pb-borrowers-space — lecture", () => {
           startDate: "2027-01-10 00:00:00.000Z",
           endDate: "2027-01-12 00:00:00.000Z",
           expectedReturnDate: "",
+          eventId: "",
+          eventName: "",
           materiels: [
             {
               materielId: "mat1",
@@ -363,6 +366,110 @@ describe("pb-borrowers-space — normalisation défensive", () => {
     expect(JSON.stringify(projected)).not.toContain("drop");
   });
 
+  it("événement lié d'un prêt : chaînes conservées, sinon chaînes vides", () => {
+    const linked = normalizeBorrowerSpaceLoan(
+      loanPayload({ eventId: "evt1", eventName: "Fête du port" }),
+    );
+    expect(linked.eventId).toBe("evt1");
+    expect(linked.eventName).toBe("Fête du port");
+
+    for (const bad of [
+      {},
+      { eventId: 42, eventName: { name: "x" } },
+      { eventId: null, eventName: false },
+    ]) {
+      const normalized = normalizeBorrowerSpaceLoan(loanPayload(bad));
+      expect(normalized.eventId).toBe("");
+      expect(normalized.eventName).toBe("");
+    }
+  });
+
+  it("events : normalisés en {id, name, dateStart, dateEnd}, ids non vides et chaînes seulement", () => {
+    expect(
+      normalizeBorrowerSpaceEvents([
+        {
+          id: "evt1",
+          name: "Fête",
+          dateStart: "2027-01-10 00:00:00.000Z",
+          dateEnd: "2027-01-12 00:00:00.000Z",
+          status: "confirmed",
+          createdBy: "secret",
+        },
+        { id: "", name: "Sans id" },
+        { id: 42, name: "Id numérique" },
+        null,
+        "pas un objet",
+        { id: "evt2", name: { fuite: true }, dateStart: 12, dateEnd: null },
+      ]),
+    ).toEqual([
+      {
+        id: "evt1",
+        name: "Fête",
+        dateStart: "2027-01-10 00:00:00.000Z",
+        dateEnd: "2027-01-12 00:00:00.000Z",
+      },
+      { id: "evt2", name: "", dateStart: "", dateEnd: "" },
+    ]);
+    expect(normalizeBorrowerSpaceEvents(undefined)).toBeUndefined();
+    expect(normalizeBorrowerSpaceEvents("pas un tableau")).toEqual([]);
+  });
+
+  it("events : retenus pour active seulement, absents de la réponse → clé absente", () => {
+    const active = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      events: [
+        {
+          id: "evt1",
+          name: "Fête",
+          dateStart: "2027-01-10 00:00:00.000Z",
+          dateEnd: "2027-01-12 00:00:00.000Z",
+        },
+      ],
+    });
+    expect(active.events).toEqual([
+      {
+        id: "evt1",
+        name: "Fête",
+        dateStart: "2027-01-10 00:00:00.000Z",
+        dateEnd: "2027-01-12 00:00:00.000Z",
+      },
+    ]);
+
+    const withoutEvents = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+    });
+    expect(withoutEvents).not.toHaveProperty("events");
+
+    const emptyEvents = normalizeBorrowerSpaceResponse({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      events: [],
+    });
+    expect(emptyEvents.events).toEqual([]);
+
+    const revoked = normalizeBorrowerSpaceResponse({
+      status: "revoked",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      events: [{ id: "evt1", name: "Fuite" }],
+    });
+    expect(revoked).not.toHaveProperty("events");
+
+    const member = normalizeBorrowerSpaceResponse({
+      status: "member",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      events: [{ id: "evt1", name: "Fuite" }],
+    });
+    expect(member).not.toHaveProperty("events");
+
+    const none = normalizeBorrowerSpaceResponse({
+      status: "none",
+      events: [{ id: "evt1", name: "Fuite" }],
+    });
+    expect(none).not.toHaveProperty("events");
+  });
+
   it("statut de prêt hors union ou absent → chaîne vide, phase traitée comme asked", () => {
     expect(
       normalizeBorrowerSpaceLoan(loanPayload({ status: "__weird__" })).status,
@@ -501,6 +608,7 @@ describe("pb-borrowers-space — dépôt de la Demande d'emprunt", () => {
       },
     ]);
     expect(JSON.stringify(calls[0]?.data)).not.toContain("event");
+    expect(calls[0]?.data).not.toHaveProperty("eventId");
     expect(created).toMatchObject({
       status: "asked",
       startDate: "2099-01-10",
@@ -516,6 +624,27 @@ describe("pb-borrowers-space — dépôt de la Demande d'emprunt", () => {
       ],
       notes: "Merci pour le prêt",
     });
+  });
+
+  it("crée un prêt avec événement lié : eventId trimé et inclus dans le payload", async () => {
+    const fake = currentFakePb();
+    const calls = interceptLoanCreate(fake);
+
+    await createBorrowerLoanRequest(TEAM_ID, {
+      ...REQUEST,
+      eventId: " evt1 ",
+    });
+
+    expect(calls[0]?.data).toMatchObject({ eventId: "evt1" });
+  });
+
+  it("eventId vide ou blanc : omis du payload de création", async () => {
+    const fake = currentFakePb();
+    const calls = interceptLoanCreate(fake);
+
+    await createBorrowerLoanRequest(TEAM_ID, { ...REQUEST, eventId: "   " });
+
+    expect(calls[0]?.data).not.toHaveProperty("eventId");
   });
 
   it("exige une session et un teamId avant tout appel réseau", async () => {
@@ -565,8 +694,31 @@ describe("pb-borrowers-space — édition et annulation d'un prêt", () => {
       },
     ]);
     expect(JSON.stringify(sent[0]?.options?.body)).not.toContain("startDate");
+    expect(sent[0]?.options?.body).not.toHaveProperty("eventId");
     expect(updated.notes).toBe("Note modifiée");
     expect(JSON.stringify(updated)).not.toContain("secret");
+  });
+
+  it("update : eventId transmis quand fourni, vide pour détachement, absent sinon", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => loanPayload());
+
+    await updateBorrowerLoan("loan000000001", {
+      entryId: "entry-3",
+      eventId: " evt-2 ",
+    });
+    await updateBorrowerLoan("loan000000001", {
+      entryId: "entry-4",
+      eventId: "",
+    });
+    await updateBorrowerLoan("loan000000001", {
+      entryId: "entry-5",
+      notes: "sans événement",
+    });
+
+    expect(sent[0]?.options?.body).toMatchObject({ eventId: "evt-2" });
+    expect(sent[1]?.options?.body).toMatchObject({ eventId: "" });
+    expect(sent[2]?.options?.body).not.toHaveProperty("eventId");
   });
 
   it("update : clientToday explicite et notes vidées transmises", async () => {

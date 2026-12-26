@@ -23,6 +23,7 @@
   import {
     cancelBorrowerLoan,
     type BorrowerSpaceCatalogueItem,
+    type BorrowerSpaceEvent,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
   import { reportActionError } from "$lib/utils/report-action-error";
@@ -38,6 +39,8 @@
   interface Props {
     loan: BorrowerSpaceLoan;
     borrowerStatus: BorrowerAccessStatus;
+    /** Événements liables de l'espace (`space.events`), transmis à l'édition. */
+    events?: BorrowerSpaceEvent[];
     catalogue?: BorrowerSpaceCatalogueItem[] | null;
     allowBorrowerReturn?: boolean;
     now?: Date;
@@ -47,6 +50,7 @@
   let {
     loan,
     borrowerStatus,
+    events = [],
     catalogue = null,
     allowBorrowerReturn = false,
     now,
@@ -216,6 +220,7 @@
     <BorrowerLoanEditForm
       {loan}
       {policy}
+      {events}
       {catalogue}
       bind:dirty={editDirty}
       onClose={requestEditClose}

@@ -24,7 +24,10 @@
   import { addCalendarDays, toInputDate } from "$lib/utils/date-helpers";
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
-  import { describeActionError } from "$lib/utils/sync-error-messages";
+  import {
+    describeActionError,
+    responseMessageOf,
+  } from "$lib/utils/sync-error-messages";
   import { resolveMaterielWriteError } from "$lib/stores/MaterielStore.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -257,7 +260,10 @@
   /** Résolution inline d'un échec d'écriture : le toast (track) porte déjà le
    * message ; le bandeau de la modale garde le même vocabulaire. */
   function showWriteError(err: unknown) {
-    error = resolveMaterielWriteError(err) ?? describeActionError(err);
+    error =
+      resolveMaterielWriteError(err) ??
+      responseMessageOf(err) ??
+      describeActionError(err);
   }
 
   // ---- Create ----
@@ -402,7 +408,8 @@
         {
           loading: "Suppression en cours...",
           success: "Matériel supprimé avec succès",
-          error: (err) => resolveMaterielWriteError(err),
+          error: (err) =>
+            resolveMaterielWriteError(err) ?? responseMessageOf(err),
         },
       );
       handleClose();

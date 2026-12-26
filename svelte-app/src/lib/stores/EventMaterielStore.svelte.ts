@@ -50,6 +50,7 @@ import {
   reconcileIntents,
   type IntentKey,
 } from "$lib/db-sync/intent-key";
+import { reduceEventLoan } from "$lib/services/pb-event-loan";
 
 /**
  * Formatte un apport inline : "jean x12", "marie (lieu1) x2", "(lieu3) x5"
@@ -914,13 +915,15 @@ export class EventMaterielStore {
   /**
    * Supprime un item et ses apports. Une ligne liée à un prêt (`loanId` non
    * vide) n'est pas supprimée côté client : le matériel est retiré du JSON
-   * du prêt, la projection (allocation et header vide) étant tenue par le
-   * serveur. Les lignes manuelles (`loanId` vide) sont supprimées
-   * directement. Si l'item est un header (pas de groupId), ses allocations
-   * suivent la même règle.
+   * du prêt résolu localement, ou par la route `event-loan-reduce` si le prêt
+   * n'est pas chargé (étranger) ; la projection (allocation et header vide)
+   * est tenue par le serveur. Les lignes manuelles (`loanId` vide) sont
+   * supprimées directement. Si l'item est un header (pas de groupId), ses
+   * allocations suivent la même règle.
    *
-   * Les suppressions manuelles et la mise à jour des prêts partent dans le
-   * **même lot** : un échec ne laisse ni l'un ni l'autre à moitié appliqué.
+   * Les suppressions manuelles et les mises à jour des prêts locaux partent
+   * dans un même lot, envoyé après les appels de route éventuels : un échec de
+   * route rejette sans écrire le lot.
    */
   async deleteItemAndRemoveFromLoan(itemId: string): Promise<void> {
     this.#loading = true;
@@ -955,12 +958,16 @@ export class EventMaterielStore {
   }
 
   /**
-   * Supprime les lignes manuelles (`loanId` vide) et retire les matériels
-   * correspondants du JSON des prêts (`loanId` non vide), en un seul lot.
-   * La projection des lignes de prêt est tenue par le serveur (hook de
-   * requête sur `materiel_loan`) : pour ces lignes le client ne met à jour
-   * que le prêt. Les ids de matériel retirés sont groupés par prêt pour
-   * n'émettre qu'une mise à jour par prêt.
+   * Supprime les lignes manuelles (`loanId` vide), retire les matériels
+   * correspondants du JSON des prêts résolus localement (`materielItems` non
+   * vide) et route les réservations des prêts non résolus localement
+   * (étrangers ou sans items connus) vers `event-loan-reduce` (quantité cible
+   * 0, un appel par prêt, séquentiel).
+   *
+   * Les appels de route partent avant l'envoi du lot manuel : un refus serveur
+   * rejette le geste sans écrire la suppression ni la mise à jour locale. Pour
+   * les lignes de prêt, aucune écriture `event_materiel` n'est émise par le
+   * client : la projection est tenue par le serveur.
    */
   async #removeItemsAndUpdateLoans(items: EventMateriel[]): Promise<void> {
     const batch = createSyncBatch(pb, {
@@ -968,27 +975,67 @@ export class EventMaterielStore {
     });
     let wrote = false;
 
-    const removedByLoan = new Map<string, Set<string>>();
+    const removedByLoan = new Map<
+      string,
+      { eventId: string; materielIds: Set<string> }
+    >();
     for (const item of items) {
       if (item.loanId) {
-        if (!item.sourceMaterielId) continue;
-        const removed = removedByLoan.get(item.loanId) ?? new Set<string>();
-        removed.add(item.sourceMaterielId);
-        removedByLoan.set(item.loanId, removed);
+        if (!item.sourceMaterielId) {
+          // Un header auto-créé (sans groupId) reste tenu par le
+          // planificateur serveur ; une allocation sans matériel source ne
+          // peut donner lieu à aucune écriture : erreur explicite, jamais un
+          // succès silencieux.
+          if (item.groupId) {
+            throw new Error(
+              "Allocation de prêt sans matériel source : retrait impossible.",
+            );
+          }
+          continue;
+        }
+        const entry = removedByLoan.get(item.loanId) ?? {
+          eventId: item.eventId || this.#currentEventId || "",
+          materielIds: new Set<string>(),
+        };
+        entry.materielIds.add(item.sourceMaterielId);
+        removedByLoan.set(item.loanId, entry);
         continue;
       }
       batch.collection("event_materiel").delete(item.id);
       wrote = true;
     }
 
-    for (const [loanId, removedMaterielIds] of removedByLoan) {
+    const foreignReductions: Array<{
+      loanId: string;
+      eventId: string;
+      materielIds: string[];
+    }> = [];
+    for (const [loanId, entry] of removedByLoan) {
       const loan = materielStore.getLoanById(loanId);
-      if (!loan || loan.materielItems.length === 0) continue;
+      if (!loan || !loan.materielItems || loan.materielItems.length === 0) {
+        foreignReductions.push({
+          loanId,
+          eventId: entry.eventId,
+          materielIds: [...entry.materielIds],
+        });
+        continue;
+      }
       const remaining = loan.materielItems.filter(
-        (item) => !removedMaterielIds.has(item.materielId),
+        (item) => !entry.materielIds.has(item.materielId),
       );
       materielStore.stageLoanUpdate(batch, loanId, { materiels: remaining });
       wrote = true;
+    }
+
+    for (const reduction of foreignReductions) {
+      await reduceEventLoan({
+        eventId: reduction.eventId,
+        loanId: reduction.loanId,
+        items: reduction.materielIds.map((materielId) => ({
+          materielId,
+          quantity: 0,
+        })),
+      });
     }
 
     if (wrote) await batch.send();

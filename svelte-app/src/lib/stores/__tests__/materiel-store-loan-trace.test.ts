@@ -62,6 +62,7 @@ import type {
   MaterielLoanModification,
 } from "$lib/types/materiel.types";
 import type { MaterielLoan } from "$lib/types/pb";
+import { todayInputDate } from "$lib/utils/date-helpers";
 
 const USER_ID = "testuser12345678";
 const OTHER_ID = "otheruser123456";
@@ -383,6 +384,13 @@ describe("MaterielStore — journal en lot (prêt lié à un événement) et ret
 
     await eventMaterielStore.deleteItemAndRemoveFromLoan(allocationId);
 
+    // Prêt résolu localement : aucune route, seule la mise à jour du prêt part.
+    expect(
+      currentFakePb().sendCalls.filter(
+        (call) => call.path === "/api/enka/event-loan-reduce",
+      ),
+    ).toHaveLength(0);
+
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([]);
     const entries = modificationsOf(server);
@@ -394,5 +402,95 @@ describe("MaterielStore — journal en lot (prêt lié à un événement) et ret
     // l'allocation et son header vide.
     const remaining = await pb.collection("event_materiel").getFullList();
     expect(remaining.find((item) => item.id === allocationId)).toBeDefined();
+  });
+
+  it("allocation d'un prêt étranger (absent de materielStore) : retrait routé, aucune écriture event_materiel", async () => {
+    await seedAndInitializeForEvent();
+    const foreignLoanId = "foreignloan0001";
+    const allocationId = await seedServerProjection(foreignLoanId);
+
+    await eventMaterielStore.deleteItemAndRemoveFromLoan(allocationId);
+
+    const calls = currentFakePb().sendCalls.filter(
+      (call) => call.path === "/api/enka/event-loan-reduce",
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.options).toEqual({
+      method: "POST",
+      body: {
+        eventId: TEST_EVENT_ID,
+        loanId: foreignLoanId,
+        items: [{ materielId: TEST_MATERIEL_ID, quantity: 0 }],
+        clientToday: todayInputDate(),
+      },
+    });
+    // Aucune écriture `event_materiel` côté client : la ligne reste au serveur,
+    // le retrait réel est porté par la route.
+    const rows = await pb.collection("event_materiel").getFullList();
+    expect(rows.find((row) => row.id === allocationId)).toMatchObject({
+      id: allocationId,
+      quantity: LOAN_ITEM.quantity,
+    });
+  });
+
+  it("échec de la route sur un prêt étranger : rejette et le lot manuel ne part pas", async () => {
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER_ID,
+        name: "Tables pliantes",
+        quantity: 2,
+      }),
+      makeEventMaterielRecord({
+        id: "t12evem00000012",
+        name: "Tables pliantes",
+        quantity: 1,
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        loanId: "foreignloan0001",
+        sourceMaterielId: TEST_MATERIEL_ID,
+      }),
+    ]);
+    await seedAndInitializeForEvent();
+    await waitForCondition(
+      () => eventMaterielStore.items.length === 2,
+      "header et allocation étrangère chargés",
+    );
+    vi.spyOn(currentFakePb(), "send").mockRejectedValue(
+      Object.assign(new Error("Bad Request"), {
+        status: 400,
+        response: { message: "Réduction refusée par le serveur (sonde)" },
+      }),
+    );
+
+    await expect(
+      eventMaterielStore.deleteItemAndRemoveFromLoan(TEST_EM_HEADER_ID),
+    ).rejects.toThrow();
+
+    const rows = await pb.collection("event_materiel").getFullList();
+    expect(rows).toHaveLength(2);
+  });
+
+  it("allocation de prêt sans sourceMaterielId : erreur explicite, aucune écriture ni appel route", async () => {
+    await seedAndInitializeForEvent();
+    const record = makeEventMaterielRecord({
+      id: "t12evem00000013",
+      groupId: TEST_EM_HEADER_ID,
+      loanId: "foreignloan0001",
+      sourceMaterielId: null,
+    });
+    currentFakePb().putRecord("event_materiel", record);
+    currentFakePb().emit("event_materiel", "create", record);
+    await waitForCondition(
+      () => eventMaterielStore.items.some((item) => item.id === record.id),
+      "l'allocation sans matériel source est propagée",
+    );
+
+    await expect(
+      eventMaterielStore.deleteItemAndRemoveFromLoan(record.id),
+    ).rejects.toThrow("Allocation de prêt sans matériel source");
+
+    expect(currentFakePb().sendCalls).toHaveLength(0);
+    const rows = await pb.collection("event_materiel").getFullList();
+    expect(rows.find((row) => row.id === record.id)).toBeDefined();
   });
 });

@@ -282,6 +282,47 @@ describe("EventMaterielModal — édition et suppression", () => {
     );
   });
 
+  it("suppression d'une allocation d'un prêt étranger en échec de route : message serveur affiché, aucune suppression", async () => {
+    const allocationId = "t12evem00000021";
+    await seedAndInit([
+      makeEventMaterielRecord({
+        id: allocationId,
+        name: "Tables pliantes",
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        quantity: 2,
+        loanId: "foreignloan0001",
+        sourceMaterielId: TEST_MATERIEL_ID,
+      }),
+    ]);
+    const { target } = mountModal({ itemId: allocationId });
+    vi.spyOn(currentFakePb(), "send").mockRejectedValue(
+      Object.assign(new Error("Bad Request"), {
+        status: 400,
+        response: { message: "Réduction refusée par le serveur (sonde)" },
+      }),
+    );
+
+    target
+      .querySelector<HTMLButtonElement>('button[title="Supprimer"]')!
+      .click();
+    flushSync();
+    getByText(target, "button", "Supprimer").click();
+
+    await waitForCondition(
+      () =>
+        modalDialog(target)?.textContent?.includes(
+          "Réduction refusée par le serveur (sonde)",
+        ) ?? false,
+      "le message serveur de la route est affiché dans la modale",
+      100,
+      flushSync,
+    );
+    expect(
+      await currentFakePb().collection("event_materiel").getFullList(),
+    ).toHaveLength(1);
+  });
+
   it("supprimer un besoin cascade sur ses allocations", async () => {
     await seedAndInit([
       makeEventMaterielRecord({ name: "Tables pliantes", quantity: 5 }),

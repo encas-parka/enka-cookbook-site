@@ -190,6 +190,12 @@ export interface BorrowerSpaceRequestOptions {
   /** Période de disponibilité du catalogue (jour local `YYYY-MM-DD`). */
   startDate?: string;
   endDate?: string;
+  /**
+   * Prêt à exclure du comptage de disponibilité (édition de son propre prêt).
+   * Le serveur ne l'honore que pour un prêt de l'équipe appartenant à
+   * l'appelant ; sinon il est ignoré.
+   */
+  excludeLoanId?: string;
 }
 
 // ===========================================================================
@@ -462,7 +468,10 @@ export async function joinBorrowerByLink(
 
 /**
  * État et projection de l'Espace emprunteur de l'équipe. Session requise ;
- * équipe inconnue → `BorrowerSpaceNotFoundError`.
+ * équipe inconnue → `BorrowerSpaceNotFoundError`. `startDate`/`endDate`
+ * demandent la disponibilité du catalogue sur la période ; `excludeLoanId`
+ * (fourni) exclut un prêt du comptage (le serveur l'ignore s'il n'appartient
+ * pas à l'appelant).
  *
  * @throws BorrowerSpaceAuthRequiredError sans session
  * @throws BorrowerSpaceValidationError `teamId` vide
@@ -484,6 +493,8 @@ export async function getBorrowerSpace(
   };
   if (typeof options.startDate === "string") body.startDate = options.startDate;
   if (typeof options.endDate === "string") body.endDate = options.endDate;
+  if (typeof options.excludeLoanId === "string")
+    body.excludeLoanId = options.excludeLoanId;
   let response: unknown;
   try {
     response = await pb.send(BORROWER_SPACE_ROUTE, {

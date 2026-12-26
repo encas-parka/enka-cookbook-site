@@ -8,12 +8,16 @@
  * `active` (ligne `team_borrowers` active), `revoked` (ligne révoquée),
  * `none` sinon. L'équipe est relue fraîche ; équipe inconnue → 404.
  *
- * Body : { teamId, clientToday, startDate?, endDate? } — `clientToday` est
- * le jour local du client (`YYYY-MM-DD`), borné à ±1 jour du jour UTC serveur
- * par `lib/borrower-calendar.js` (repli serveur) ; il alimente le calcul de
- * disponibilité du catalogue. `startDate`/`endDate` valides (jours
- * calendaires `YYYY-MM-DD`) et statut `active` → `catalogue` joint ; absent
- * sinon.
+ * Body : { teamId, clientToday, startDate?, endDate?, excludeLoanId? } —
+ * `clientToday` est le jour local du client (`YYYY-MM-DD`), borné à ±1 jour du
+ * jour UTC serveur par `lib/borrower-calendar.js` (repli serveur) ; il alimente
+ * le calcul de disponibilité du catalogue. `startDate`/`endDate` valides
+ * (jours calendaires `YYYY-MM-DD`) et statut `active` → `catalogue` joint ;
+ * absent sinon. `excludeLoanId` est honoré seulement s'il désigne un prêt
+ * `materiel_loan` existant de l'équipe appartenant à l'appelant (`ownerId =
+ * teamId` et `borrowerUser = userId`, relu frais) : sa réservation est alors
+ * exclue du comptage de disponibilité (édition de son propre prêt) ; sinon il
+ * est ignoré comme s'il était absent (aucun oracle inter-emprunteurs).
  * Réponse 200 : { status, team?, settings?, loans?, catalogue?, contactUrl }
  *   - `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ;
  *   - `settings: {allowBorrowerReturn}` pour `active`/`revoked` seulement
@@ -40,8 +44,8 @@
  * Aucune écriture (lecture seule des projections) ; les accès passent par
  * `$app.findRecordsByFilter` (hors règles API, réservées aux owners pour les
  * deux collections emprunteur). Décision pure :
- * `lib/borrower-space.js` (`validatePayload`, `resolveStatus`,
- * `projectLoans`, `buildContactUrl`, `buildSpaceResponse`),
+ * `lib/borrower-space.js` (`validatePayload`, `resolveExcludedLoanId`,
+ * `resolveStatus`, `projectLoans`, `buildContactUrl`, `buildSpaceResponse`),
  * `lib/borrower-availability.js` (`computeCatalogueAvailability`) et
  * `lib/borrower-calendar.js` (`resolveClientToday`). Contraintes JSVM :
  * CommonJS, `require(__hooks + "/lib/…")` dans le handler, pas d'async.
@@ -270,12 +274,34 @@ routerAdd(
         });
       }
 
+      var excludeLoanId = "";
+      if (validation.excludeLoanId) {
+        try {
+          var excludeLoanRow = $app.findRecordById(
+            "materiel_loan",
+            validation.excludeLoanId,
+          );
+          excludeLoanId = space.resolveExcludedLoanId(
+            {
+              id: excludeLoanRow.id,
+              ownerId: excludeLoanRow.getString("ownerId") || "",
+              borrowerUser: excludeLoanRow.getString("borrowerUser") || "",
+            },
+            teamId,
+            userId,
+          );
+        } catch (err) {
+          excludeLoanId = "";
+        }
+      }
+
       catalogueFact = availability.computeCatalogueAvailability(
         materielFacts,
         teamLoanFacts,
         body.startDate,
         body.endDate,
         today,
+        excludeLoanId,
       );
     }
 

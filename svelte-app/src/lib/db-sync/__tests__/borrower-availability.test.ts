@@ -52,6 +52,7 @@ interface AvailabilityModule {
     periodStart: string,
     periodEnd: string,
     today: string,
+    excludeLoanId?: string,
   ) => Array<{ id: string; name: string; available: number }>;
 }
 
@@ -453,6 +454,58 @@ describe("borrower-availability — quantités et catalogue", () => {
     }
   });
 
+  it("excludeLoanId libère la réservation du prêt exclu (édition), sans exclusion inchangé", () => {
+    const materiels = [
+      { id: "m1", name: "Ballon", quantity: 10, repairQuantity: 0 },
+    ];
+    const loans = [
+      makeLoan({
+        id: "own",
+        status: "asked",
+        startDate: "2026-12-20",
+        endDate: "2026-12-24",
+        materiels: [{ materielId: "m1", quantity: 4 }],
+      }),
+      makeLoan({
+        id: "other",
+        startDate: "2026-12-21",
+        endDate: "2026-12-23",
+        materiels: [{ materielId: "m1", quantity: 2 }],
+      }),
+    ];
+    const withoutExclusion = availability.computeCatalogueAvailability(
+      materiels,
+      loans,
+      "2026-12-22",
+      "2026-12-24",
+      TODAY,
+    );
+    expect(withoutExclusion).toEqual([
+      { id: "m1", name: "Ballon", available: 4 },
+    ]);
+    expect(
+      availability.computeCatalogueAvailability(
+        materiels,
+        loans,
+        "2026-12-22",
+        "2026-12-24",
+        TODAY,
+        "own",
+      ),
+    ).toEqual([{ id: "m1", name: "Ballon", available: 8 }]);
+    // Un id inconnu n'exclut rien : résultat identique à l'absence d'exclusion.
+    expect(
+      availability.computeCatalogueAvailability(
+        materiels,
+        loans,
+        "2026-12-22",
+        "2026-12-24",
+        TODAY,
+        "unknown",
+      ),
+    ).toEqual(withoutExclusion);
+  });
+
   it("parité client/serveur sur fixtures (fenêtres, chevauchements, quantités, disponibilité)", () => {
     const materiels = [
       { id: "m1", name: "Ballon", quantity: 10, repairQuantity: 0 },
@@ -581,6 +634,42 @@ describe("borrower-availability — quantités et catalogue", () => {
             serverById.has(materiel.id),
             `absent ${materiel.id} ${periodStart}..${periodEnd}`,
           ).toBe(false);
+        }
+      }
+
+      // Parité étendue avec exclusion du prêt édité (excludeLoanId).
+      for (const excluded of loans) {
+        const excludedServer = availability.computeCatalogueAvailability(
+          materiels,
+          loans,
+          periodStart,
+          periodEnd,
+          TODAY,
+          String(excluded.id),
+        );
+        const excludedById = new Map(
+          excludedServer.map((item) => [item.id, item.available]),
+        );
+        for (const materiel of materiels) {
+          const loaned = clientLoaned(
+            materiel.id,
+            loans,
+            periodStart,
+            periodEnd,
+            String(excluded.id),
+          );
+          const expected =
+            (materiel.quantity ?? 0) - loaned - (materiel.repairQuantity ?? 0);
+          const serverAvailable = excludedById.get(materiel.id);
+          expect(
+            serverAvailable ?? 0,
+            `catalogue exclu ${excluded.id} ${materiel.id} ${periodStart}..${periodEnd}`,
+          ).toBe(expected > 0 ? expected : 0);
+          if (expected > 0) {
+            expect(serverAvailable).toBe(expected);
+          } else {
+            expect(serverAvailable).toBeUndefined();
+          }
         }
       }
     }

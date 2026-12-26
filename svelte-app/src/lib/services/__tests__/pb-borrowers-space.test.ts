@@ -264,6 +264,46 @@ describe("pb-borrowers-space — lecture", () => {
     });
   });
 
+  it("transmet excludeLoanId quand fourni, l'omet sinon", async () => {
+    const fake = currentFakePb();
+    const sent = interceptSend(fake, () => ({
+      status: "active",
+      team: { id: TEAM_ID, name: "Les Copains" },
+      settings: { allowBorrowerReturn: false },
+      loans: [],
+      events: [],
+      catalogue: [],
+      contactUrl: "",
+    }));
+
+    await getBorrowerSpace(TEAM_ID, {
+      clientToday: "2026-12-25",
+      startDate: "2026-12-27",
+      endDate: "2026-12-29",
+      excludeLoanId: "loan000000001",
+    });
+    await getBorrowerSpace(TEAM_ID, {
+      clientToday: "2026-12-25",
+      startDate: "2026-12-27",
+      endDate: "2026-12-29",
+    });
+
+    expect(sent[0]?.options?.body).toEqual({
+      teamId: TEAM_ID,
+      clientToday: "2026-12-25",
+      startDate: "2026-12-27",
+      endDate: "2026-12-29",
+      excludeLoanId: "loan000000001",
+    });
+    expect(sent[1]?.options?.body).toEqual({
+      teamId: TEAM_ID,
+      clientToday: "2026-12-25",
+      startDate: "2026-12-27",
+      endDate: "2026-12-29",
+    });
+    expect(sent[1]?.options?.body).not.toHaveProperty("excludeLoanId");
+  });
+
   it("équipe inconnue : 404 converti en BorrowerSpaceNotFoundError", async () => {
     const fake = currentFakePb();
     interceptSend(fake, () => {

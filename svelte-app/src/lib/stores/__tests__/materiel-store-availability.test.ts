@@ -129,6 +129,44 @@ describe("MaterielStore — disponibilité avec fin effective", () => {
     expect(availableFor("2027-01-01", "2027-01-05")).toBe(5);
   });
 
+  it("excludeLoanId libère la quantité du prêt exclu sur la période", async () => {
+    const items = [
+      {
+        materielId: TEST_MATERIEL_ID,
+        materielName: "Gastro 1/1",
+        quantity: 2,
+      },
+    ];
+    const own = loanFor({
+      id: "ownloan00000001",
+      status: "asked",
+      startDate: "2026-06-10",
+      endDate: "2026-06-14",
+      materiels: items,
+    });
+    const other = loanFor({
+      id: "otherloan000001",
+      status: "asked",
+      startDate: "2026-06-11",
+      endDate: "2026-06-13",
+      materiels: items,
+    });
+    await seedAndInitialize(undefined, [own, other]);
+    const available = (excludeLoanId?: string) =>
+      materielStore
+        .getAvailableMaterielsForPeriod(
+          TEST_TEAM_ID,
+          "2026-06-12",
+          "2026-06-14",
+          excludeLoanId,
+          NOW,
+        )
+        .find((m) => m.id === TEST_MATERIEL_ID)?.availableForPeriod;
+    expect(available()).toBe(1);
+    expect(available("ownloan00000001")).toBe(3);
+    expect(available("otherloan000001")).toBe(3);
+  });
+
   it("updateLoan persiste expectedReturnDate et rouvre la disponibilité future", async () => {
     await seedAndInitialize(undefined, [loanFor()]);
     expect(availableFor("2027-01-01", "2027-01-05")).toBe(2);

@@ -5,9 +5,11 @@
  * (`borrower-space.pb.js`) relit l'équipe, la ligne `team_borrowers` du
  * couple et ne collecte que les faits utiles au statut résolu, puis délègue
  * ici :
- *   - `validatePayload` : `teamId` requis (`clientToday` et les dates de
- *     période sont lus par le handler — la disponibilité du catalogue est
- *     ajoutée par le calcul de période) ;
+ *   - `validatePayload` : `teamId` requis, `excludeLoanId` optionnel (trimé
+ *     s'il est non vide, omis sinon) — `clientToday` et les dates de période
+ *     sont lus par le handler — la disponibilité du catalogue est ajoutée par
+ *     le calcul de période ; le handler n'honore `excludeLoanId` que pour un
+ *     prêt de l'équipe appartenant à l'appelant (`resolveExcludedLoanId`) ;
  *   - `resolveStatus` : `member` (membre ou owner de l'équipe), `active`
  *     (ligne active), `revoked` (ligne révoquée), `none` sinon ;
  *   - `projectLoan` / `projectLoans` : projection minimale d'un prêt — id,
@@ -44,11 +46,14 @@ var MESSAGES = {
 };
 
 /**
- * Valide le corps de la requête (`teamId` requis). Les champs de période
- * (`clientToday`, `startDate`, `endDate`) sont acceptés sans être requis ici.
+ * Valide le corps de la requête (`teamId` requis, `excludeLoanId` optionnel).
+ * Les champs de période (`clientToday`, `startDate`, `endDate`) sont acceptés
+ * sans être requis ici. `excludeLoanId` est trimé s'il est une chaîne non
+ * vide, omis sinon.
  *
  * @param {*} body
- * @returns {{ok: true, teamId: string} | {ok: false, message: string}}
+ * @returns {{ok: true, teamId: string, excludeLoanId?: string}
+ *   | {ok: false, message: string}}
  */
 function validatePayload(body) {
   var input = body && typeof body === "object" ? body : {};
@@ -56,7 +61,34 @@ function validatePayload(body) {
   if (!teamId) {
     return { ok: false, message: MESSAGES.teamIdRequired };
   }
+  var excludeLoanId =
+    typeof input.excludeLoanId === "string" ? input.excludeLoanId.trim() : "";
+  if (excludeLoanId) {
+    return { ok: true, teamId: teamId, excludeLoanId: excludeLoanId };
+  }
   return { ok: true, teamId: teamId };
+}
+
+/**
+ * Prêt à exclure du calcul de disponibilité sur période : le prêt relu frais
+ * ne vaut que s'il appartient à l'équipe (`ownerId = teamId`) et à l'appelant
+ * (`borrowerUser = userId`). Sinon chaîne vide — aucune exclusion, aucun
+ * oracle inter-emprunteurs.
+ *
+ * @param {{id?: *, ownerId?: *, borrowerUser?: *}|null} loan fait du prêt
+ *   `materiel_loan` relu frais
+ * @param {string} teamId
+ * @param {string} userId appelant
+ * @returns {string} id du prêt à exclure, ou chaîne vide
+ */
+function resolveExcludedLoanId(loan, teamId, userId) {
+  if (!loan || typeof loan !== "object") return "";
+  var team = typeof teamId === "string" ? teamId : "";
+  var user = typeof userId === "string" ? userId : "";
+  if (!team || !user) return "";
+  if (text(loan.ownerId) !== team) return "";
+  if (text(loan.borrowerUser) !== user) return "";
+  return text(loan.id);
 }
 
 function isTeamMember(team, userId) {
@@ -387,6 +419,7 @@ module.exports = {
   MESSAGES: MESSAGES,
   isTeamMember: isTeamMember,
   validatePayload: validatePayload,
+  resolveExcludedLoanId: resolveExcludedLoanId,
   resolveStatus: resolveStatus,
   projectLoan: projectLoan,
   projectLoans: projectLoans,

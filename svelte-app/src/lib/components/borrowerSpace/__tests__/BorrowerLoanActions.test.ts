@@ -52,12 +52,14 @@ import {
   BORROWER_LOAN_CANCEL_ROUTE,
   BORROWER_LOAN_RETURN_ROUTE,
   BORROWER_LOAN_UPDATE_ROUTE,
+  BORROWER_SPACE_ROUTE,
   type BorrowerSpaceEvent,
   type BorrowerSpaceLoan,
 } from "$lib/services/pb-borrowers-space";
 import BorrowerLoanActions from "../BorrowerLoanActions.svelte";
 
 const USER_ID = "t12user00000001";
+const TEAM_ID = "t123team0000001";
 const NOW = new Date("2026-11-12T12:00:00");
 
 function signIn(): void {
@@ -107,9 +109,25 @@ function interceptRoutes(
     update: [] as Array<Record<string, unknown>>,
     cancel: [] as Array<Record<string, unknown>>,
     return: [] as Array<Record<string, unknown>>,
+    space: [] as Array<Record<string, unknown>>,
   };
   vi.spyOn(fake, "send").mockImplementation(async (path, options) => {
     const body = (options?.body ?? {}) as Record<string, unknown>;
+    if (path === BORROWER_SPACE_ROUTE) {
+      calls.space.push(body);
+      return {
+        status: "active",
+        team: { id: TEAM_ID, name: "Les Copains" },
+        settings: { allowBorrowerReturn: false },
+        loans: [],
+        events: [],
+        catalogue: [
+          { id: "mat1", name: "Ballon", available: 10 },
+          { id: "mat2", name: "Tente", available: 10 },
+        ],
+        contactUrl: "",
+      } as never;
+    }
     if (path === BORROWER_LOAN_UPDATE_ROUTE) {
       calls.update.push(body);
       if (!handlers.update) throw new Error("update inattendu");
@@ -143,7 +161,6 @@ function mountActions(
     borrowerStatus?: "active" | "revoked";
     now?: Date;
     events?: BorrowerSpaceEvent[];
-    catalogue?: Array<{ id: string; name: string; available: number }> | null;
     allowBorrowerReturn?: boolean;
     onChanged?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
   } = {},
@@ -151,9 +168,9 @@ function mountActions(
   return mountSvelte(BorrowerLoanActions, {
     loan,
     borrowerStatus: options.borrowerStatus ?? "active",
+    teamId: TEAM_ID,
     now: options.now ?? NOW,
     events: options.events ?? [],
-    catalogue: options.catalogue ?? null,
     allowBorrowerReturn: options.allowBorrowerReturn ?? false,
     onChanged: options.onChanged ?? vi.fn(),
   });
@@ -1288,8 +1305,8 @@ describe("BorrowerLoanActions — fermeture sur brouillon sale", () => {
     const holder = bindableProps<{
       loan: BorrowerSpaceLoan;
       borrowerStatus: "active" | "revoked";
+      teamId: string;
       now: Date;
-      catalogue: null;
       allowBorrowerReturn: boolean;
       onChanged: () => void;
     }>({
@@ -1299,8 +1316,8 @@ describe("BorrowerLoanActions — fermeture sur brouillon sale", () => {
         endDate: "2026-11-16 00:00:00.000Z",
       }),
       borrowerStatus: "active",
+      teamId: TEAM_ID,
       now: NOW,
-      catalogue: null,
       allowBorrowerReturn: true,
       onChanged: vi.fn(),
     });

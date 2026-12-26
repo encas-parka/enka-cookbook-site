@@ -276,6 +276,8 @@ function calculateLoanedQuantityForPeriod(
  * @param {string} periodStart
  * @param {string} periodEnd
  * @param {string} today
+ * @param {string} [excludeLoanId] prêt à exclure du comptage (édition du
+ *   prêt : sa propre réservation ne s'auto-bloque pas)
  * @returns {Array<{id: string, name: string, available: number}>}
  */
 function computeCatalogueAvailability(
@@ -284,6 +286,7 @@ function computeCatalogueAvailability(
   periodStart,
   periodEnd,
   today,
+  excludeLoanId,
 ) {
   var list = Array.isArray(materiels) ? materiels : [];
   var out = [];
@@ -303,6 +306,7 @@ function computeCatalogueAvailability(
       periodStart,
       periodEnd,
       today,
+      excludeLoanId,
     );
     var quantity = finiteNumber(materiel.quantity);
     var repair = finiteNumber(materiel.repairQuantity);

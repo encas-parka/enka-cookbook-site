@@ -22,7 +22,6 @@
   import BorrowerLoanReturnForm from "$lib/components/borrowerSpace/BorrowerLoanReturnForm.svelte";
   import {
     cancelBorrowerLoan,
-    type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceEvent,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
@@ -39,9 +38,10 @@
   interface Props {
     loan: BorrowerSpaceLoan;
     borrowerStatus: BorrowerAccessStatus;
+    /** Équipe de l'espace (catalogue et disponibilité de l'édition). */
+    teamId: string;
     /** Événements liables de l'espace (`space.events`), transmis à l'édition. */
     events?: BorrowerSpaceEvent[];
-    catalogue?: BorrowerSpaceCatalogueItem[] | null;
     allowBorrowerReturn?: boolean;
     now?: Date;
     onChanged?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
@@ -50,8 +50,8 @@
   let {
     loan,
     borrowerStatus,
+    teamId,
     events = [],
-    catalogue = null,
     allowBorrowerReturn = false,
     now,
     onChanged,
@@ -220,8 +220,8 @@
     <BorrowerLoanEditForm
       {loan}
       {policy}
+      {teamId}
       {events}
-      {catalogue}
       bind:dirty={editDirty}
       onClose={requestEditClose}
       onSaved={handleSaved}

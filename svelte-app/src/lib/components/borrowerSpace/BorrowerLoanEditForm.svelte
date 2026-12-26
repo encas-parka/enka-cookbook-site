@@ -7,21 +7,35 @@
    * de l'espace) et désactivé hors `policy.canEditEvent` ; un lien courant
    * absent de `events` (événement passé, annulé, archivé ou sans participation
    * de l'appelant) garde une option dans le sélecteur pour ne jamais perdre le
-   * lien faute de choix —
-   * seule l'option « aucun événement » détache. Le geste appelle `allowWrite()`
-   * avant toute validation ou appel réseau, porte un `entryId` stable tant que
-   * le payload soumis ne change pas (rejeu idempotent). Les échecs d'action
-   * passent par `reportActionError` (message métier du serveur via
-   * `responseMessageOf`, sinon classification d'action) : toast + message rendu
-   * inline. Les refus de validation locale gardent leurs messages propres,
-   * sans toast. Le brouillon (`dirty`) est remonté au parent, qui porte la
-   * garde de fermeture.
+   * lien faute de choix — seule l'option « aucun événement » détache.
+   *
+   * Disponibilité sur période (garde UI indicative, jamais un contrôle
+   * serveur) : la disponibilité du catalogue de l'équipe est chargée pour la
+   * période effective du formulaire (dates éditables saisies, sinon dates du
+   * prêt) avec le prêt édité exclu (`excludeLoanId`), à l'ouverture et à
+   * chaque changement de date. Tous les items (existants et ajoutés depuis le
+   * catalogue) sont bornés par cette disponibilité, et un update qui touche
+   * `materiels` ou les dates est revalidé sur une lecture fraîche avant
+   * envoi : un item au-dessus de la disponibilité (ou absent du catalogue de
+   * la période, disponibilité 0) est refusé localement et doit être réduit ou
+   * retiré ; un update de `notes` ou `eventId` seuls ne dépend jamais de la
+   * disponibilité. Un échec de lecture du catalogue quand la validation est
+   * requise bloque la sauvegarde (aucun repli permissif).
+   *
+   * Le geste appelle `allowWrite()` avant toute validation ou appel réseau,
+   * porte un `entryId` stable tant que le payload soumis ne change pas (rejeu
+   * idempotent). Les échecs d'action passent par `reportActionError` (message
+   * métier du serveur via `responseMessageOf`, sinon classification d'action) :
+   * toast + message rendu inline. Les refus de validation locale gardent leurs
+   * messages propres, sans toast. Le brouillon (`dirty`) est remonté au parent,
+   * qui porte la garde de fermeture.
    */
   import { untrack } from "svelte";
   import { AlertCircle, LoaderCircle } from "@lucide/svelte";
   import { selectOnFocus } from "$lib/attachments/selectOnFocus.svelte";
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
+    getBorrowerSpace,
     updateBorrowerLoan,
     NOTES_MAX_LENGTH,
     type BorrowerSpaceCatalogueItem,
@@ -38,10 +52,10 @@
   interface Props {
     loan: BorrowerSpaceLoan;
     policy: BorrowerLoanPolicy;
+    /** Équipe de l'espace (catalogue et disponibilité). */
+    teamId: string;
     /** Événements liables de l'espace (`space.events`, statut `active`). */
     events?: BorrowerSpaceEvent[];
-    /** Catalogue disponible pour ajouter des matériels (optionnel). */
-    catalogue?: BorrowerSpaceCatalogueItem[] | null;
     onSaved?: (loan: BorrowerSpaceLoan) => void | Promise<void>;
     onClose?: () => void;
     /** Brouillon modifié — remonté au parent, qui porte la garde de fermeture. */
@@ -51,12 +65,15 @@
   let {
     loan,
     policy,
+    teamId,
     events = [],
-    catalogue = null,
     onSaved,
     onClose,
     dirty = $bindable(false),
   }: Props = $props();
+
+  const AVAILABILITY_LOAD_ERROR =
+    "Impossible de vérifier la disponibilité pour cette période. Réessayez.";
 
   const initial = untrack(() => ({
     start: toInputDate(loan.startDate),
@@ -96,9 +113,82 @@
   let entryId = newPbId();
   let lastPayloadKey = "";
 
+  let availability = $state<Record<string, number>>({});
+  let catalogueItems = $state<BorrowerSpaceCatalogueItem[]>([]);
+  let availabilityLoading = $state(false);
+  let availabilityError = $state(false);
+  let availabilitySeq = 0;
+
+  const effectiveStart = $derived(
+    policy.canEditStartDate ? startDate : initialStart,
+  );
+  const effectiveEnd = $derived(policy.canEditEndDate ? endDate : initialEnd);
+
+  function catalogueMap(
+    list: BorrowerSpaceCatalogueItem[],
+  ): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const item of list) out[item.id] = item.available;
+    return out;
+  }
+
+  function availableFor(materielId: string): number {
+    return availability[materielId] ?? 0;
+  }
+
+  async function loadAvailability(
+    startDay: string,
+    endDay: string,
+  ): Promise<void> {
+    const seq = ++availabilitySeq;
+    if (
+      !isValidInputDay(startDay) ||
+      !isValidInputDay(endDay) ||
+      !(startDay < endDay)
+    ) {
+      availability = {};
+      catalogueItems = [];
+      availabilityLoading = false;
+      availabilityError = false;
+      return;
+    }
+    availabilityLoading = true;
+    availabilityError = false;
+    try {
+      const response = await getBorrowerSpace(teamId, {
+        startDate: startDay,
+        endDate: endDay,
+        excludeLoanId: loan.id,
+      });
+      if (seq !== availabilitySeq) return;
+      if (response.status === "active" && Array.isArray(response.catalogue)) {
+        catalogueItems = response.catalogue;
+        availability = catalogueMap(response.catalogue);
+        availabilityError = false;
+      } else {
+        catalogueItems = [];
+        availability = {};
+        availabilityError = true;
+      }
+    } catch {
+      if (seq !== availabilitySeq) return;
+      catalogueItems = [];
+      availability = {};
+      availabilityError = true;
+    } finally {
+      if (seq === availabilitySeq) availabilityLoading = false;
+    }
+  }
+
+  $effect(() => {
+    const startDay = effectiveStart;
+    const endDay = effectiveEnd;
+    void loadAvailability(startDay, endDay);
+  });
+
   const extraCatalogue = $derived(
-    policy.canEditItems && Array.isArray(catalogue)
-      ? catalogue.filter((item) => !loanItemIds.has(item.id))
+    policy.canEditItems
+      ? catalogueItems.filter((item) => !loanItemIds.has(item.id))
       : [],
   );
 
@@ -207,6 +297,69 @@
     return out;
   }
 
+  async function freshAvailability(
+    startDay: string,
+    endDay: string,
+  ): Promise<
+    | {
+        ok: true;
+        available: Record<string, number>;
+        names: Record<string, string>;
+      }
+    | { ok: false }
+  > {
+    try {
+      const response = await getBorrowerSpace(teamId, {
+        startDate: startDay,
+        endDate: endDay,
+        excludeLoanId: loan.id,
+      });
+      if (response.status !== "active" || !Array.isArray(response.catalogue)) {
+        return { ok: false };
+      }
+      const available: Record<string, number> = {};
+      const names: Record<string, string> = {};
+      for (const item of response.catalogue) {
+        available[item.id] = item.available;
+        names[item.id] = item.name;
+      }
+      return { ok: true, available, names };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  async function availabilityViolation(payload: {
+    startDate?: string;
+    endDate?: string;
+    materiels?: Array<{ materielId: string; quantity: number }>;
+  }): Promise<string | null> {
+    const submitStart = payload.startDate ?? initialStart;
+    const submitEnd = payload.endDate ?? initialEnd;
+    if (
+      !isValidInputDay(submitStart) ||
+      !isValidInputDay(submitEnd) ||
+      !(submitStart < submitEnd)
+    ) {
+      return "Date de début ou de fin invalide.";
+    }
+    const fresh = await freshAvailability(submitStart, submitEnd);
+    if (!fresh.ok) return AVAILABILITY_LOAD_ERROR;
+    const items = payload.materiels ?? initialItems;
+    for (const item of items) {
+      const available = fresh.available[item.materielId] ?? 0;
+      if (item.quantity > available) {
+        const label =
+          fresh.names[item.materielId] ||
+          loan.materiels.find((entry) => entry.materielId === item.materielId)
+            ?.materielName ||
+          item.materielId;
+        return `Quantité demandée supérieure à la disponibilité pour ${label}.`;
+      }
+    }
+    return null;
+  }
+
   async function handleSubmit(): Promise<void> {
     if (submitting) return;
     if (!allowWrite()) return;
@@ -270,14 +423,24 @@
       return;
     }
 
-    const payloadKey = JSON.stringify(payload);
-    if (payloadKey !== lastPayloadKey) {
-      entryId = newPbId();
-      lastPayloadKey = payloadKey;
-    }
-
     submitting = true;
     try {
+      const needsAvailability =
+        payload.materiels !== undefined ||
+        payload.startDate !== undefined ||
+        payload.endDate !== undefined;
+      if (needsAvailability) {
+        const violation = await availabilityViolation(payload);
+        if (violation) {
+          errorMsg = violation;
+          return;
+        }
+      }
+      const payloadKey = JSON.stringify(payload);
+      if (payloadKey !== lastPayloadKey) {
+        entryId = newPbId();
+        lastPayloadKey = payloadKey;
+      }
       const updated = await updateBorrowerLoan(loan.id, {
         entryId,
         ...payload,
@@ -376,6 +539,22 @@
   </div>
 
   {#if policy.canEditItems}
+    {#if availabilityLoading}
+      <p
+        class="text-base-content/60 flex items-center gap-2 text-sm"
+        data-role="borrower-edit-availability-loading"
+      >
+        <LoaderCircle class="text-primary animate-spin" size={16} />
+        <span>Chargement de la disponibilité…</span>
+      </p>
+    {:else if availabilityError}
+      <p
+        class="text-warning text-sm"
+        data-role="borrower-edit-availability-error"
+      >
+        Disponibilité indisponible pour cette période.
+      </p>
+    {/if}
     <ul class="space-y-1">
       {#each loan.materiels as item (item.materielId)}
         <li
@@ -384,12 +563,19 @@
           data-materiel-id={item.materielId}
         >
           <span class="min-w-0 flex-1 truncate">{item.materielName}</span>
+          <span
+            class="text-base-content/60 text-sm"
+            data-role="borrower-edit-available"
+          >
+            Disponible : {availableFor(item.materielId)}
+          </span>
           <input
             type="number"
             class="input input-sm w-20"
             aria-label={`Quantité pour ${item.materielName}`}
             data-role="borrower-edit-quantity"
             min="0"
+            max={availableFor(item.materielId)}
             step="1"
             value={quantities[item.materielId] ?? 0}
             {@attach selectOnFocus}
@@ -410,6 +596,12 @@
           data-materiel-id={item.id}
         >
           <span class="min-w-0 flex-1 truncate">{item.name}</span>
+          <span
+            class="text-base-content/60 text-sm"
+            data-role="borrower-edit-available"
+          >
+            Disponible : {item.available}
+          </span>
           <input
             type="number"
             class="input input-sm w-20"

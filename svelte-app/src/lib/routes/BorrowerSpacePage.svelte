@@ -371,8 +371,8 @@
     <BorrowerLoanActions
       {loan}
       {borrowerStatus}
+      teamId={currentTeamId}
       events={space?.events ?? []}
-      catalogue={borrowerStatus === "active" ? catalogue : undefined}
       allowBorrowerReturn={space?.settings?.allowBorrowerReturn === true}
       onChanged={handleRequestCreated}
     />

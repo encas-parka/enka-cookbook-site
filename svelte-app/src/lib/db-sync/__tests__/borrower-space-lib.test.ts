@@ -14,8 +14,14 @@ interface SpaceModule {
   validatePayload: (body: unknown) => {
     ok: boolean;
     teamId?: string;
+    excludeLoanId?: string;
     message?: string;
   };
+  resolveExcludedLoanId: (
+    loan: unknown,
+    teamId: string,
+    userId: string,
+  ) => string;
   resolveStatus: (facts: Record<string, unknown>) => string;
   projectLoan: (loan: Record<string, unknown>) => Record<string, unknown>;
   projectLoans: (loans: Array<Record<string, unknown>>) => Array<object>;
@@ -97,6 +103,74 @@ describe("borrower-space — validatePayload", () => {
       expect(result.ok).toBe(false);
       expect(result.message).toBe(mod.MESSAGES.teamIdRequired);
     }
+  });
+
+  it("renvoie excludeLoanId trimé s'il est une chaîne non vide, l'omet sinon", () => {
+    expect(
+      mod.validatePayload({ teamId: "team1", excludeLoanId: " loan1 " }),
+    ).toEqual({ ok: true, teamId: "team1", excludeLoanId: "loan1" });
+    for (const bad of ["", "   ", 42, null, { id: "x" }]) {
+      const result = mod.validatePayload({
+        teamId: "team1",
+        excludeLoanId: bad,
+      });
+      expect(result).toEqual({ ok: true, teamId: "team1" });
+      expect(result).not.toHaveProperty("excludeLoanId");
+    }
+    expect(mod.validatePayload({ teamId: "team1" })).not.toHaveProperty(
+      "excludeLoanId",
+    );
+  });
+});
+
+describe("borrower-space — resolveExcludedLoanId", () => {
+  it("n'honore que le prêt de l'équipe appartenant à l'appelant", () => {
+    expect(
+      mod.resolveExcludedLoanId(
+        { id: "loan1", ownerId: "team1", borrowerUser: "u1" },
+        "team1",
+        "u1",
+      ),
+    ).toBe("loan1");
+  });
+
+  it("prêt étranger, appelant étranger, id inconnu ou malformé : aucune exclusion", () => {
+    expect(
+      mod.resolveExcludedLoanId(
+        { id: "loan1", ownerId: "other-team", borrowerUser: "u1" },
+        "team1",
+        "u1",
+      ),
+    ).toBe("");
+    expect(
+      mod.resolveExcludedLoanId(
+        { id: "loan1", ownerId: "team1", borrowerUser: "other-user" },
+        "team1",
+        "u1",
+      ),
+    ).toBe("");
+    expect(mod.resolveExcludedLoanId(null, "team1", "u1")).toBe("");
+    expect(
+      mod.resolveExcludedLoanId(
+        { id: "loan1", ownerId: "", borrowerUser: "u1" },
+        "team1",
+        "u1",
+      ),
+    ).toBe("");
+    expect(
+      mod.resolveExcludedLoanId(
+        { ownerId: "team1", borrowerUser: "u1" },
+        "team1",
+        "u1",
+      ),
+    ).toBe("");
+    expect(
+      mod.resolveExcludedLoanId(
+        { id: "loan1", ownerId: "team1", borrowerUser: "u1" },
+        "",
+        "u1",
+      ),
+    ).toBe("");
   });
 });
 

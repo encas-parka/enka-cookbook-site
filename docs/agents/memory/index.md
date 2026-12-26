@@ -21,9 +21,11 @@ adjacents ci-dessous (créer `architecture.md`, `pitfalls.md` ou
 - `docs/agents/issue-tracker.md` — tracker local Markdown, findings, tickets.
 - `docs/adr/` — arbitrages ; en particulier 0014 (suppression de compte),
   0016 (garde d'écriture au geste), 0027 (pages publiques hors sync), 0029
-  (emprunteurs d'équipe hors sync), 0030 (duplication emprunteur : primitives
+  (emprunteurs d'équipe hors sync ; amendé le 26-12-2026 : lien emprunteur →
+  événement sous prédicat participant), 0030 (duplication emprunteur : primitives
   extraites, parité ciblée, double-runtime réaffirmé), 0032 (primitive de
-  cache mémoire par clé et identité).
+  cache mémoire par clé et identité), 0033 (projection `event_materiel` écrite
+  exclusivement côté serveur).
 - `docs/pocketbase_collections.md` — schéma des collections, règles API, hooks
   et routes serveur ; source opérante du backend.
 - `docs/pocketbase-flux-metier.md` — flux métier (stock, emprunts, parts,

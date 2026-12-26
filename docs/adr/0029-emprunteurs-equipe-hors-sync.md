@@ -170,3 +170,22 @@ Rejetée : le rôle reste borné au matériel ; élargir les règles de `events`
 - **Accès emprunteur à un événement (`eventId`) ou à d'autres collections** :
   exige d'élargir les règles API (`events`, `teamdocs`, …) et la projection de
   l'Espace ; rouvre l'arbitrage de visibilité et le besoin d'un rôle distinct.
+
+## Amendement 26-12-2026 — lien emprunteur → événement sous prédicat participant
+
+Le lien emprunteur → événement est acté sans élargir les règles API : la
+Demande d'emprunt (`materiel_loan`) accepte un `eventId` si l'appelant est
+participant de l'événement (créateur, `guestUsers`, membre d'une équipe liée),
+validé serveur sur un événement existant, non `canceled`/`archive`, non passé
+(jour serveur UTC à la création, jour client résolu à l'édition), avec
+`eventName` toujours forcé depuis le record `events` ; un `eventId` inchangé
+n'est jamais revalidé. L'accès emprunteur aux événements se limite aux seuls
+événements où il est participant, exposés par `borrower-space.events`
+(`{id, name, dateStart, dateEnd}`) pour le sélecteur de l'Espace emprunteur —
+y compris via une équipe dont l'appelant est membre. Aucune règle API `events`
+n'est élargie et aucun rôle distinct n'est créé. Détail opérant :
+[`pocketbase_collections.md`](../pocketbase_collections.md) § Routes emprunteur
+et gestion des emprunteurs et § Projection serveur `event_materiel` ;
+[`pocketbase-flux-metier.md`](../pocketbase-flux-metier.md) § Emprunteurs
+d'équipe — lien, demandes, révocation. ADR de la projection serveur :
+[ADR 0033](0033-projection-serveur-event-materiel.md).

@@ -68,6 +68,44 @@ de disponibilité et à la liste des réservations impactées.
 Le champ est optionnel et rétrocompatible : les prêts existants restent
 `null`, l'import le copie tel quel, aucune résolution d'id.
 
+### Projection `event_materiel` (serveur unique)
+
+Un prêt lié à un événement (`eventId`/`eventName`) est projeté dans
+`event_materiel` (header de besoin + allocation par matériel) **exclusivement
+côté serveur**, dans la transaction de l'écriture du prêt (hook de requête
+membre, routes `borrower-loan-*`, `borrower-revoke`, `event-loan-reduce`,
+cascades) — [ADR 0033](adr/0033-projection-serveur-event-materiel.md), règle
+opérante :
+[pocketbase_collections.md](pocketbase_collections.md) § Projection serveur
+`event_materiel`.
+
+- Statut d'allocation dérivé du prêt à chaque planification : `asked`/vide →
+  `to_check` ; `accepted` → `confirmed` ; `completed`/`returned`/`archived` →
+  `confirmed` conservé ; `canceled`/`refused` → lignes retirées ; jamais
+  `to_find`.
+- Retour : projection conservée `confirmed` (l'apport a eu lieu), quantités
+  d'allocation à jour ; les déclarations `lost`/`broken` restent dans le JSON
+  `materiels` du prêt.
+- Refus/annulation et suppression d'un prêt : projection retirée ; changement
+  d'événement A→B : lignes de A retirées, B projeté ; détachement (`eventId`
+  vide) : retrait par `loanId`.
+- Header auto-créé (porteur d'un `loanId`) supprimé dès qu'il n'a plus
+  d'allocation ; encore référencé, conservé tel quel avec son `loanId`
+  (marqueur d'auto-création) ; header manuel (`loanId` vide) jamais supprimé
+  par le planificateur.
+- Le client lit la projection (Dexie/SSE/delta), écrit les besoins manuels
+  (`loanId` vide) et édite `who`/`where`/`notes` ; il ne crée/supprime plus de
+  ligne de prêt ni ne fixe `quantity`/`status` (gestes client restants :
+  rattachement d'allocation, quantité de header dans la modale des besoins,
+  tolérance API — voir la règle opérante).
+- Suppression d'événement : `asked` (toute date) et `accepted` à venir →
+  `canceled` avec tampon de clôture sans entrée `modifications` ; `accepted`
+  commencé et terminaux conservés avec `eventId` vidé et snapshot `eventName`
+  gardé ; `canceled`/`refused` inchangés. Suppression d'équipe : projections
+  des prêts supprimés nettoyées pour les événements non passés seulement
+  (`dateEnd` vide ou ≥ jour serveur UTC), les événements passés gardant la
+  trace.
+
 ## Traçabilité des acteurs d'un prêt
 
 Deux traces cohabitent sur `materiel_loan` (migration `1796910800`, hook
@@ -104,11 +142,12 @@ Deux traces cohabitent sur `materiel_loan` (migration `1796910800`, hook
   hook de requête : aucune trace forcée n'y est garantie.
 
 **Prêt vidé, modifiable conservé.** Vider la liste de matériels retire la
-projection `event_materiel` mais ne supprime ni ne clôture le prêt : il
-reste un dossier éditable selon sa phase (le retrait de ligne depuis
-l'événement passe par le même journal). Un prêt vide dont la date de retour
-est passée reste donc en sustentation indéfinie — son annulation automatique
-est un finding tracker ouvert, pas un comportement actuel.
+projection `event_materiel` (par le planificateur serveur, ADR 0033) mais ne
+supprime ni ne clôture le prêt : il reste un dossier éditable selon sa phase
+(le retrait de ligne depuis l'événement passe par le même journal). Un prêt
+vide dont la date de retour est passée reste donc en sustentation indéfinie —
+son annulation automatique est un finding tracker ouvert, pas un comportement
+actuel.
 
 **Cascade du 0 (modale des besoins).** Remettre un besoin à 0 supprime le
 besoin et ses apports à l'enregistrement, après confirmation détaillée —
@@ -194,24 +233,36 @@ ligne (glossaire).
 ### Demande d'emprunt (cycle et fenêtres)
 
 - **Dépôt** : un emprunteur actif crée une **Demande d'emprunt** par
-  l'endpoint collection `materiel_loan` (`status: "asked"`, sans événement) ;
-  le hook `onRecordCreateRequest` (`borrower-loan-create.pb.js`) est
-  l'autorité : emprunteur actif de l'équipe (403 « Accès emprunteur
-  requis. » sinon), champs d'identité forcés, `eventId` refusé, validation des
-  dates/items/quantités/notes et plafond de 5 Demandes `asked` simultanées par
-  couple (voir `pocketbase_collections.md`).
+  l'endpoint collection `materiel_loan` (`status: "asked"`), avec un `eventId`
+  facultatif ; le hook `onRecordCreateRequest` (`borrower-loan-create.pb.js`)
+  est l'autorité : emprunteur actif de l'équipe (403 « Accès emprunteur
+  requis. » sinon), champs d'identité forcés, `eventId` accepté si l'événement
+  existe, n'est ni `canceled`/`archive` ni passé au jour serveur UTC et que
+  l'appelant en est participant (créateur, `guestUsers`, membre d'une équipe
+  liée — `lib/event-participant.js`), `eventName` forcé serveur depuis le
+  record `events`, validation des dates/items/quantités/stock/notes et plafond
+  de 5 Demandes `asked` simultanées par couple, projection `event_materiel`
+  planifiée dans la même transaction (voir `pocketbase_collections.md`).
 - **Lecture** : `borrower-space` projette l'état de l'Espace emprunteur —
   statut `active` (tous ses prêts de l'équipe, tous statuts, y compris prêts
   historiques d'un ancien membre), `revoked` (**seulement** les `accepted`
   dans la section « Emprunts en cours »), `member`, `none` (aucune fuite du
-  nom de l'équipe). La projection est minimale (sans `actorId`/`entryId`) ;
-  la disponibilité sur période du catalogue (`active`, dates valides) suit la
-  formule et les fenêtres bloquantes de l'UI membre et ne renvoie que
-  `available > 0`.
-- **Un emprunteur ne choisit pas d'événement** : la Demande d'emprunt n'a pas
-  d'`eventId`, aucune projection `event_materiel` n'est touchée par les gestes
-  emprunteur, et l'emprunteur n'a aucun accès aux événements, documents ni
-  recettes.
+  nom de l'équipe). La projection des prêts porte `eventId`/`eventName`
+  (chaînes vides si absent) et reste minimale (sans `actorId`/`entryId`) ; pour
+  `active` seulement, `events` expose `{id, name, dateStart, dateEnd}` des
+  événements où l'appelant est participant, non `canceled`/`archive`, non
+  passés (`dateEnd` absent ou ≥ jour client résolu) ; la disponibilité sur
+  période du catalogue (`active`, dates valides) suit la formule et les
+  fenêtres bloquantes de l'UI membre et ne renvoie que `available > 0`.
+- **Lien emprunteur → événement (prédicat participant)** : une Demande
+  d'emprunt peut porter un `eventId` si l'emprunteur est participant de
+  l'événement (créateur, `guestUsers`, membre d'une équipe liée) ; événement
+  existant, non `canceled`/`archive`, non passé (jour serveur UTC à la
+  création, jour client résolu à l'édition) ; `eventName` toujours forcé côté
+  serveur. Le sélecteur de l'Espace emprunteur lit `space.events` (aucune
+  lecture Dexie des événements) et l'emprunteur n'a aucun autre accès aux
+  événements, documents ni recettes. Le prêt lié est projeté dans
+  `event_materiel` par le serveur (ADRs 0033 et 0029 amendé).
 - **Édition** (`borrower-loan-update`) : emprunteur **actif** seulement, ligne
   `team_borrowers` résolue par `(loan.ownerId, auth)` (multi-équipes) ; fenêtres
   alignées sur la politique membre et restreintes à `asked` + `accepted`
@@ -219,13 +270,19 @@ ligne (glossaire).
   le jour de début : idem ; `accepted` le jour de début : `endDate` et
   `materiels` seuls ; après le jour de début ou terminal : aucun champ
   éditable par l'emprunteur). `entryId` requis, journal `amended` fusionné,
-  nom d'item écrasé par le catalogue courant, aucune projection d'événement.
+  nom d'item écrasé par le catalogue courant ; `eventId` accepté (chaîne
+  vide/`null` = détachement) seulement si `policy.canEditEvent`
+  (`reservationEditable`) et lien validé sous prédicat participant (un
+  `eventId` inchangé n'est jamais revalidé) ; `eventName` forcé serveur ;
+  projection retirée pour l'ancien événement puis écrite pour le nouveau par
+  le planificateur dans la transaction.
 - **Annulation** (`borrower-loan-cancel`) : actif → `asked` ou `accepted`
   **jusqu'au jour de début inclus** ; révoqué → `accepted` seul, même fenêtre ;
   statut `canceled`, tampon de clôture et entrée `amended` (acteur de
-  session). Idempotence par état attendu : `entryId` déjà journalisé avec un
-  prêt `canceled` → 200 no-op ; dans un autre état → 400 ; prêt terminal sans
-  `entryId` → 400 « Prêt déjà clos. ».
+  session), projection retirée par le planificateur. Idempotence par état
+  attendu : `entryId` déjà journalisé avec un prêt `canceled` → 200 no-op ;
+  dans un autre état → 400 ; prêt terminal sans `entryId` → 400 « Prêt déjà
+  clos. ».
 - **Retour** (`borrower-loan-return`) : uniquement si le réglage de l'équipe
   `allowBorrowerReturn` est actif (défaut **faux** ; sinon 403 « Réglage de
   retour emprunteur désactivé pour cette équipe. ») et sur un prêt `accepted`
@@ -236,7 +293,9 @@ ligne (glossaire).
   400 « Déclaration supérieure au stock pour <matériel>. » ; sinon
   `quantity −= lostQuantity` et `repairQuantity += brokenQuantity`, prêt
   `completed` (`returnedAt`, tampon de clôture, `returnNotes`, `materiels`
-  avec déclarations, journal `amended`). Idempotence `entryId` + prêt
+  avec déclarations, journal `amended`), projection conservée `confirmed` par
+  le planificateur (quantités d'allocation à jour) ; les déclarations
+  `lost`/`broken` restent portées par le prêt. Idempotence `entryId` + prêt
   `completed` → 200 no-op **sans écriture de stock** (un rejeu ne décrémente
   jamais deux fois).
 
@@ -248,7 +307,8 @@ ligne (glossaire).
   est conservé. Dans la même transaction, tous les prêts `asked` du couple
   (`ownerId`, `borrowerUser`) passent `canceled` avec tampon de clôture et une
   entrée `amended` portant un `entryId` généré côté serveur (sans collision
-  avec le journal stocké, acteur = owner) ; les prêts `accepted` restent
+  avec le journal stocké, acteur = owner), leurs projections `event_materiel`
+  sont retirées par le planificateur ; les prêts `accepted` restent
   intacts. Ligne déjà révoquée → 200 idempotent sans nouvelle écriture ni
   email ; l'emprunteur révoqué est prévenu par email (« accès retiré »).
 - L'emprunteur **révoqué** voit « Accès retiré » et une section restreinte
@@ -730,26 +790,34 @@ doit pas traiter ces ids comme une corruption.
 
 Passés de relation à texte par le durcissement des références faibles
 (valeurs conservées : les ids PB de `materiel` et `materiel_loan` — voir
-[ADR 0010](adr/0010-weak-references-and-relations.md)). Ces ids ne
-servent qu'au client : clé d'appariement de `EventMaterielStore.syncFromLoan` et
-filtre de `#removeItemsAndUpdateLoans`. Supprimer un matériel ou un prêt ne dépend
-plus des projections passées (le hook de suppression du matériel n'a plus de
-projection à détacher).
+[ADR 0010](adr/0010-weak-references-and-relations.md)). Ce sont des
+références de projection : `sourceMaterielId` identifie l'item de
+`materiel_loan.materiels` qu'apparie l'allocation ; `loanId` est le marqueur
+de provenance, porté par l'allocation et par le header auto-créé.
 
-**Écriture** : le prêt et sa projection partent dans un seul lot
-transactionnel. Les lignes créées portent un id dérivé stable de
-`(prêt, matériel, rôle)` — un rejeu réécrit la même ligne. Un header auto-créé
-par un prêt porte `loanId` (provenance de projection) ; un header partagé ou
-saisi à la main reste sans `loanId`. Retirer un prêt supprime ses projections ;
-un header encore référencé par un apport non lié survit, détaché
-(`loanId: null`).
+**Écriture** : la projection des lignes de prêt (`loanId` non vide) est
+écrite **exclusivement côté serveur** par le planificateur
+`lib/event-materiel-projection.js` dans la transaction du prêt
+([ADR 0033](adr/0033-projection-serveur-event-materiel.md), règle opérante :
+[pocketbase_collections.md](pocketbase_collections.md) § Projection serveur
+`event_materiel`). Les lignes créées portent un id dérivé stable de
+`(prêt, matériel, rôle)` (`derivePbId`, parité avec `$lib/utils/pb-id`) : un
+rejeu réécrit la même ligne. Un header auto-créé est supprimé dès qu'il n'a
+plus d'allocation ; encore référencé, il est conservé avec son `loanId`
+inchangé (marqueur d'auto-création) ; un header manuel (`loanId` vide) n'est
+jamais supprimé par le planificateur. Retirer un prêt, un refus ou une
+annulation retire ses projections par `loanId` ; un changement d'événement
+A→B retire les lignes de l'ancien et projette le nouveau.
 
-À cache froid, les projections du prêt sont relues côté serveur (`loanId`,
-meilleur effort) avant planification : une ligne créée par une version
-antérieure (id aléatoire) est mise à jour, jamais dupliquée. Le plafond d'un
-lot dépend de l'opération (12 lignes pour un changement d'événement, 24 pour
-une création) : au-delà, `SyncBatchLimitError` refuse l'opération entière —
-jamais de découpage. Table par opération : `db-sync/README.md` § Opérations batch.
+Côté client, la projection n'est plus écrite pour les lignes de prêt : la
+suppression d'une allocation depuis l'événement met à jour le prêt
+(`stageLoanUpdate` pour un prêt local chargé ; route `event-loan-reduce` à 0
+pour un prêt étranger/non chargé, sans succès silencieux : un refus serveur
+rejette le geste et le lot manuel n'est pas envoyé). Restent des gestes
+client sur ces lignes : le rattachement d'allocation à un autre besoin
+(`groupId`) et l'édition de quantité d'un header depuis la modale des besoins.
+L'index `idx_event_materiel_loanId` sert les relectures par prêt (cascade
+d'équipe).
 
 ### Suppression d'un matériel
 

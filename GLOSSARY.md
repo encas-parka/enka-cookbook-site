@@ -125,7 +125,7 @@ Prévision de retour tardive portée par `expectedReturnDate`, distincte de la p
 _Avoid_: date de retour (sans qualifier promesse, annonce ou fait), report de la fin
 
 **Annulation**:
-Clôture une réservation qui n'a pas eu lieu, jusqu'au jour de début inclus. Libère le matériel et retire les projections d'événement dans le même lot ; le statut devient `canceled`.
+Clôture une réservation qui n'a pas eu lieu, jusqu'au jour de début inclus. Libère le matériel et retire ses projections d'événement dans la même transaction serveur ; le statut devient `canceled`.
 _Avoid_: suppression (l'annulation conserve la trace), retour
 
 **Emprunt non effectué**:
@@ -167,7 +167,7 @@ _Avoid_: bon de retour, inventaire de retour, export (pour l'écran)
 ### Emprunteurs d'équipe
 
 **Emprunteur d'équipe**:
-Compte `users` **hors équipe** rattaché à une équipe par une ligne `team_borrowers` (active ou révoquée), autorisé à déposer des Demandes d'emprunt sur le matériel de l'équipe sans accéder aux événements, documents ni recettes. Un membre de l'équipe peut emprunter de fait, **sans ligne** `team_borrowers` : le rôle et l'appartenance ne se chevauchent jamais à ligne (invariant membre ≠ emprunteur).
+Compte `users` **hors équipe** rattaché à une équipe par une ligne `team_borrowers` (active ou révoquée), autorisé à déposer des Demandes d'emprunt sur le matériel de l'équipe sans accéder librement aux événements, documents ni recettes ; il peut seulement lier une Demande d'emprunt à un événement dont il est participant (créateur, invité, membre d'une équipe liée) et voir ces événements dans l'Espace emprunteur. Un membre de l'équipe peut emprunter de fait, **sans ligne** `team_borrowers` : le rôle et l'appartenance ne se chevauchent jamais à ligne (invariant membre ≠ emprunteur).
 _Avoid_: emprunteur (seul)
 
 **Responsable d'emprunt**:
@@ -178,10 +178,10 @@ URL à jeton secret par équipe (`/emprunter/:teamId?token=…`), révocable (d�
 _Avoid_: lien de partage, lien public, lien d'invitation (réservés à `/join/:linkId` et aux pages publiques)
 
 **Espace emprunteur**:
-Page `/emprunter/:teamId`, hors tableau de bord : état de l'adhésion, catalogue avec disponibilité sur période, Demandes d'emprunt et Emprunts de l'emprunteur pour cette équipe.
+Page `/emprunter/:teamId`, hors tableau de bord : état de l'adhésion, catalogue avec disponibilité sur période, sélecteur d'événement lié (défaut aucun, options `space.events`), Demandes d'emprunt et Emprunts de l'emprunteur pour cette équipe, avec l'événement lié affiché sur les prêts.
 
 **Demande d'emprunt**:
-Fiche `materiel_loan` créée par un Emprunteur d'équipe, toujours au statut `asked` (phase « En attente »), sans événement. Distincte de l'**Emprunt** (réservation d'un membre).
+Fiche `materiel_loan` créée par un Emprunteur d'équipe, toujours au statut `asked` (phase « En attente »), éventuellement liée à un événement dont l'emprunteur est participant (prédicat participant ; modifiable dans la fenêtre `canEditEvent`), dont la projection `event_materiel` est écrite par le serveur. Distincte de l'**Emprunt** (réservation d'un membre).
 _Avoid_: réservation (dans l'Espace emprunteur)
 
 **Révocation d'accès emprunteur**:

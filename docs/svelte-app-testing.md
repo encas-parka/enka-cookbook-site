@@ -119,7 +119,9 @@ toujours requis : la suite ne type pas les `.svelte`.
   (`createUser`, `createTeam`, `createMateriel`, `createBorrowerLine`,
   `createBorrowerSettings`, `createLoan`), `extraHooks` (p. ex. pour prouver
   un rollback) et `stop()` ; un script par zone (`probe-borrower-access`,
-  `-settings`, `-join-space`, `-space-catalogue`, `-loans`, `-admin`, `-mails`).
+  `-settings`, `-join-space`, `-space-catalogue`, `-loans`, `-loan-event-link`,
+  `-admin`, `-mails`) plus les sondes de projection
+  `probe-event-materiel-projection` et `probe-event-cascades-projection`.
   Patron pour ce que les tests jsdom ne prouvent pas : règles API et hooks
   d'une instance réelle, transactions, SSE et courses.
 - **Stubs d'environnement**
@@ -405,6 +407,21 @@ pas pour la présentation pure.
   (`AddMaterielNeedsModal.test.ts`, `EventMaterielPage.journey.test.ts`,
   `QuickAddCatalogModal.test.ts`, 12-2026) — pas un changement de config
   global.
+
+- **Sondes PocketBase — rate-limit local de `/api/batch`** : les réglages
+  `_params.settings.rateLimits` de l'instance de sonde plafonnent `/api/batch`
+  à 3 requêtes / 1 s (429 au-delà) ; espacer les appels batch d'environ 1,1 s
+  dans les sondes (`scripts_dev/probe-*.ts`).
+- **Sonde cascades — date PocketBase** : `events.dateEnd` relu en sonde a la
+  forme `YYYY-MM-DD 00:00:00.000Z` ; `parseValidDay` l'analyse pour classer un
+  événement passé. Un `event-loan-reduce` rejoué avec une cible retirée à 0
+  n'est plus dans `materiels` et retombe sur le refus `materiel_inconnu`
+  (comportement inchangé).
+- **Simulation du hook projection dans les tests client** :
+  `AddMaterielNeedsModal.test.ts` rejoue le hook serveur avec la lib réelle
+  `pocketbase/pb_hooks/lib/event-materiel-projection.js` sur le transport
+  factice (création/update/delete de prêt appliqués + emit realtime), sans
+  modifier `harness/stub-pb.ts`.
 
 ## Modales
 

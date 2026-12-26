@@ -427,9 +427,12 @@ tombstone ni SSE :
   `materiel_loan`, **jamais** `MaterielStore.createLoan`),
   `updateBorrowerLoan`, `cancelBorrowerLoan`, `returnBorrowerLoan` ; types et
   normalisation défensive (`BorrowerSpace`, `BorrowerSpaceLoan`,
-  `BorrowerSpaceCatalogueItem`), erreurs typées (401/403/404) ; `entryId`
+  `BorrowerSpaceEvent`, `events?`, `eventId`/`eventName` sur les prêts),
+  erreurs typées (401/403/404) ; `entryId`
   généré par `newPbId()` stable tant que le payload soumis est identique (rejeu
-  idempotent), renouvelé s'il change.
+  idempotent), renouvelé s'il change. `createBorrowerLoanRequest` omet
+  `eventId` quand le sélecteur est vide ; `updateBorrowerLoan` ne transmet
+  `eventId` que lorsqu'il est fourni (chaîne vide = détachement).
 - **Service et store côté responsable** `services/pb-borrowers-owner.ts`
   (`getBorrowerSettings`, `ensureBorrowerSettings`, `updateBorrowerSettings`,
   `rotateBorrowerSettings`, `listBorrowers`, `inviteBorrowers`,
@@ -451,18 +454,32 @@ tombstone ni SSE :
   accordé (`none`), renvoi vers l'espace équipe (`member`,
   `/dashboard/materiel/{teamId}`, `/dashboard` en repli sans `teamId`).
 - **États de l'Espace** : `active` — choix de période, catalogue avec
-  Disponibilité sur période, formulaire de **Demande d'emprunt** sans champ
-  événement (`BorrowerLoanRequestForm.svelte`), liste de ses demandes/emprunts
+  Disponibilité sur période, formulaire de **Demande d'emprunt** avec
+  sélecteur « Événement lié » (défaut « Aucun événement », options bornées à
+  `space.events`, libellé « Événement lié », sans `required` natif) —
+  `BorrowerLoanRequestForm.svelte` — liste de ses demandes/emprunts
   avec phase libellée et actions modifier / annuler / déclarer un retour
   (`BorrowerLoanActions`, `BorrowerLoanEditForm`, `BorrowerLoanReturnForm` —
   nouveaux composants hors sync ; `LoanForm`/`LoanReturnForm` ne sont pas
-  réemployés) ; `revoked` — « Accès retiré » + section restreinte « Emprunts en
+  réemployés) ; l'affichage des prêts porte l'événement lié
+  (`data-role="borrower-loan-event"`, nom courant résolu dans `space.events`
+  par `eventId`, sinon snapshot `loan.eventName`), actif et révoqué ;
+  `revoked` — « Accès retiré » + section restreinte « Emprunts en
   cours » (prêts que la route renvoie) avec annulation jusqu'au jour de début et
   retour si le réglage l'autorise, plus le renvoi `contactUrl` vers la page
   publique de contact si présente. Quand `allowBorrowerReturn` est faux,
   l'action de retour est masquée et un texte explique que seul un membre de
   l'équipe peut enregistrer le retour et que le responsable peut activer le
-  réglage. **Politique miroir** `utils/borrower-loan-policy.ts`
+  réglage. L'édition (`BorrowerLoanEditForm`) porte le même sélecteur
+  « Événement lié », désactivé hors `policy.canEditEvent` ; un lien courant
+  absent de `space.events` (événement passé, annulé, archivé ou hors prédicat
+  participant) garde une option au libellé snapshot pour ne jamais le perdre,
+  seule l'option « Aucun événement » détache ; seuls les champs modifiés
+  (dont `eventId`) partent. La projection `event_materiel` des prêts liés n'est
+  plus écrite par le client : le serveur la tient dans la transaction du prêt
+  et elle arrive par sync/SSE (ADR 0033) ; primitives issues du nettoyage SPA
+  réemployées : `isValidInputDay`, `BorrowerLinkButton`,
+  `borrower-presentation`. **Politique miroir** `utils/borrower-loan-policy.ts`
   (`getBorrowerLoanEditPolicy`, `canCancelBorrowerLoan`, `canReturnBorrowerLoan`,
   `getBorrowerLoanPolicy`) : testée en parité contre la lib serveur réelle ;
   l'UI calcule les actions avec un `now` injectable. Chaque geste d'écriture

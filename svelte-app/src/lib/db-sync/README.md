@@ -499,21 +499,9 @@ sequenceDiagram
 
 `createBatch()` chaîne des opérations sur UNE collection ; `createSyncBatch(pb, { onPassOutcome })` en couvre plusieurs. Les deux passent par le même cœur : un `pb.createBatch()`, donc une transaction serveur, des écritures Dexie optimistes avant l'appel et un rollback en cas d'échec. La forme multi-collection fait un rollback **par collection** — chaque collection restaure ses propres snapshots, et les lignes créées par un upsert optimiste sont supprimées — donc une opération échouée ne laisse ni ligne orpheline ni miroir à moitié appliqué. Aucune des deux formes ne découpe : au-delà de `PB_BATCH_MAX_REQUESTS`, l'envoi est refusé (`SyncBatchLimitError`). Les opérations `bulk*` sont l'outil de découpage, pour des records indépendants d'une seule collection.
 
-**Exemple — un emprunt et sa projection d'événement.** `MaterielStore` écrit un emprunt (`materiel_loan`) et sa projection `event_materiel` dans UN seul batch : création, update (changement d'événement, quantités), retour (mises à jour de stock `materiel` + statut), refus/annulation et suppression (retrait de la projection + statut/delete). Une jambe échouée annule toutes les collections, donc il n'existe pas d'état « emprunt enregistré, projection manquante » ; l'appelant reçoit `EventMaterielSyncError` (message métier côté app) et rien n'a été écrit. Les lignes de projection créées par un emprunt portent un **id dérivé** (`derivePbId` dans `$lib/utils/pb-id`), stable pour un `(loan, material, role)` donné : un rejeu réécrit la même ligne au lieu d'en ajouter une seconde, et l'en-tête auto-créé porte le `loanId` de l'emprunt comme provenance. Le retrait conserve un en-tête encore référencé par une allocation hors emprunt, en le détachant (`loanId: null`).
+**Exemple — un emprunt et sa projection serveur.** `MaterielStore` écrit un prêt (`materiel_loan`) seul dans UN batch : création, update (changement d'événement, items), retour (mise à jour de stock `materiel` + statut), refus/annulation et suppression. La projection `event_materiel` d'un prêt n'est plus écrite par le client : le serveur la crée, la met à jour ou la retire dans la même transaction que l'écriture du prêt (hook de requête membre, routes `borrower-loan-*`, `borrower-revoke`, cascades, `event-loan-reduce`), et elle arrive au client par delta/SSE (ADR 0033 ; `docs/pocketbase_collections.md` § Projection serveur `event_materiel`). Une jambe échouée annule toutes les collections du batch ; l'appelant reçoit `EventMaterielSyncError` (nom conservé pour l'erreur d'écriture d'un prêt, message métier côté app) et rien n'a été écrit.
 
-**Cache froid.** Avant de planifier une projection, un matériel sans correspondance dans le cache Dexie déclenche une lecture serveur ciblée des projections de l'emprunt (`loanId`, best effort) et les miroite : une ligne créée par une version plus ancienne (id aléatoire, absente du cache) est mise à jour au lieu d'être dupliquée. La même lecture remplit l'ensemble des retraits quand le cache n'a aucune ligne pour l'emprunt. Une lecture échouée retombe sur le cache et ne bloque jamais l'écriture.
-
-**Plafond de taille, par opération** (N = lignes d'emprunt ; au-delà du plafond, `SyncBatchLimitError` est levée telle quelle — jamais de découpage) :
-
-| Opération                              | Sous-requêtes                                                            | N max |
-| -------------------------------------- | ------------------------------------------------------------------------ | ----- |
-| create (nouvelle projection)           | `1 + 2N`                                                                 | 24    |
-| update, même événement                 | jusqu'à `1 + 3N` (updates, créations, retraits)                          | 16    |
-| update, changement d'événement         | jusqu'à `1 + 4N` (retraits de l'ancien événement + créations du nouveau) | 12    |
-| retour (stock `materiel` + projection) | jusqu'à `1 + 2N`                                                         | 24    |
-| delete / refus / annulation            | jusqu'à `1 + 2N`                                                         | 24    |
-
-L'app traduit la limite en un message actionnable (réduire les lignes de l'emprunt) ; l'emprunt est refusé d'un bloc, jamais enregistré en transactions successives.
+**Suppression d'une allocation de prêt vue depuis l'événement.** `EventMaterielStore::deleteItemAndRemoveFromLoan` envoie les lignes manuelles (`loanId` vide) en `delete` dans le lot. Pour une allocation de prêt, le client ne touche pas `event_materiel` : il retire le matériel du prêt (`stageLoanUpdate`) quand le prêt est chargé localement, sinon il appelle la route `event-loan-reduce` à quantité 0 pour un prêt étranger ou non chargé — groupé par prêt et séquentiel. Un échec de route remonte (message serveur via `responseMessageOf`) et le lot manuel n'est pas envoyé ; aucun succès silencieux sans écriture.
 
 ```mermaid
 sequenceDiagram
@@ -708,8 +696,14 @@ Une transaction atomique sur plusieurs collections. Chaque opération mise en fi
 const batch = createSyncBatch(pb, {
   onPassOutcome: (outcome) => store.recordOutcome(outcome),
 });
-batch.collection("materiel_loan").create({ ...loan, id: loanId });
-batch.collection("event_materiel").create({ ...projection, loanId });
+batch.collection("materiel_loan").update(loanId, {
+  status: "completed",
+  returnedAt: "2026-12-26T10:00:00.000Z",
+});
+batch.collection("materiel").update(materielId, {
+  quantity: 3,
+  repairQuantity: 1,
+});
 const { records } = await batch.send();
 ```
 

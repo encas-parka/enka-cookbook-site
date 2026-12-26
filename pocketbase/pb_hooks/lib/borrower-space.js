@@ -16,9 +16,9 @@
  *     lostQuantity, brokenQuantity}`, notes, tampons de clôture, journal
  *     réduit à `{at, actorName, action}` (jamais `actorId` ni `entryId`) ;
  *   - `projectEvents` : filtre et projette les événements liables de l'Espace
- *     `active` — participants P1 (prédicat `isEventParticipant` injecté,
- *     `lib/event-participant.js`), non `canceled`/`archive`, `dateEnd` absent
- *     ou ≥ `today` — en `{id, name, dateStart, dateEnd}` ;
+ *     `active` — participants de l'événement (prédicat `isEventParticipant`
+ *     injecté, `lib/event-participant.js`), non `canceled`/`archive`,
+ *     `dateEnd` absent ou ≥ `today` — en `{id, name, dateStart, dateEnd}` ;
  *   - `buildContactUrl` : `/cantines/{slug}` seulement pour un statut
  *     `revoked` quand une page d'équipe est publiée avec formulaire de
  *     contact actif ; vide sinon ;
@@ -203,7 +203,7 @@ function projectLoans(loans) {
 
 /**
  * Événements liables de l'Espace emprunteur (`active` seulement) : garde les
- * événements où l'appelant est participant P1 (prédicat `isEventParticipant`
+ * événements où l'appelant est participant (prédicat `isEventParticipant`
  * injecté depuis `lib/event-participant.js`), non `canceled`/`archive`, dont
  * `dateEnd` est absent ou ≥ `today` (jour résolu `YYYY-MM-DD`). Projette
  * seulement `{id, name, dateStart, dateEnd}`.
@@ -214,7 +214,7 @@ function projectLoans(loans) {
  *   événements relus par le handler (`events.teams` → `teams.members` aplatis)
  * @param {string} today jour de référence `YYYY-MM-DD`
  * @param {string} userId appelant
- * @param {Function} isEventParticipant prédicat P1 obligatoire
+ * @param {Function} isEventParticipant prédicat participant obligatoire
  *   (`isEventParticipant` de `lib/event-participant.js`)
  * @returns {Array<{id: string, name: string, dateStart: string,
  *   dateEnd: string}>}

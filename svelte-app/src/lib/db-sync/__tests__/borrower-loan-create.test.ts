@@ -74,7 +74,7 @@ const CATALOGUE = [
   { id: "mat_tente", name: "Tente courante", quantity: 4, repairQuantity: 1 },
   { id: "mat_casse", name: "Toboggan casse", quantity: 1, repairQuantity: 1 },
 ];
-const EVENT_P1 = {
+const EVENT_PARTICIPANT = {
   id: "event000000001",
   name: "Événement serveur",
   status: "confirmed",
@@ -434,20 +434,20 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
   });
 });
 
-describe("decideBorrowerLoanCreate — eventId sous P1", () => {
-  it("eventId P1 (créateur) : accepté, eventName forcé depuis l'événement serveur", () => {
+describe("decideBorrowerLoanCreate — eventId sous prédicat participant", () => {
+  it("eventId avec participant créateur : accepté, eventName forcé depuis l'événement serveur", () => {
     const decision = decide({
-      event: EVENT_P1,
+      event: EVENT_PARTICIPANT,
       loan: {
         ...baseInput().loan,
-        eventId: EVENT_P1.id,
+        eventId: EVENT_PARTICIPANT.id,
         eventName: "Nom client piège",
       },
     });
     expect(decision.action).toBe("create");
     if (decision.action !== "create") throw new Error("attendu create");
-    expect(decision.fields.eventId).toBe(EVENT_P1.id);
-    expect(decision.fields.eventName).toBe(EVENT_P1.name);
+    expect(decision.fields.eventId).toBe(EVENT_PARTICIPANT.id);
+    expect(decision.fields.eventName).toBe(EVENT_PARTICIPANT.name);
     expect(decision.fields.eventName).not.toBe("Nom client piège");
   });
 
@@ -460,10 +460,10 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
       "teamsMembers",
       { createdBy: "", guestUsers: [], teamsMembers: [BORROWER.id] },
     ],
-  ])("participant P1 via %s : accepté", (_label, membership) => {
+  ])("participant de l'événement via %s : accepté", (_label, membership) => {
     const decision = decide({
-      event: { ...EVENT_P1, ...membership },
-      loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+      event: { ...EVENT_PARTICIPANT, ...membership },
+      loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
     });
     expect(decision.action).toBe("create");
   });
@@ -472,12 +472,12 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
     expect(
       decide({
         event: {
-          ...EVENT_P1,
+          ...EVENT_PARTICIPANT,
           createdBy: "autre",
           guestUsers: [],
           teamsMembers: [],
         },
-        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+        loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
       }),
     ).toEqual({
       action: "refuse",
@@ -491,8 +491,8 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
     (status) => {
       expect(
         decide({
-          event: { ...EVENT_P1, status },
-          loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+          event: { ...EVENT_PARTICIPANT, status },
+          loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
         }),
       ).toEqual({
         action: "refuse",
@@ -506,8 +506,8 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
     expect(
       decide({
         today: TODAY,
-        event: { ...EVENT_P1, dateEnd: "2026-12-25" },
-        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+        event: { ...EVENT_PARTICIPANT, dateEnd: "2026-12-25" },
+        loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
       }),
     ).toEqual({
       action: "refuse",
@@ -519,8 +519,8 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
   it("événement sans dateEnd : non passé, accepté", () => {
     expect(
       decide({
-        event: { ...EVENT_P1, dateEnd: "" },
-        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+        event: { ...EVENT_PARTICIPANT, dateEnd: "" },
+        loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
       }).action,
     ).toBe("create");
   });
@@ -529,7 +529,7 @@ describe("decideBorrowerLoanCreate — eventId sous P1", () => {
     expect(
       decide({
         event: null,
-        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+        loan: { ...baseInput().loan, eventId: EVENT_PARTICIPANT.id },
       }),
     ).toEqual({
       action: "refuse",

@@ -32,8 +32,8 @@
  *     de code, lien d'événement : un `eventId` inchangé n'est jamais revalidé
  *     ni refusé ; un `eventId` changé exige `policy.canEditEvent`, et s'il est
  *     non vide un événement existant, non `canceled`/`archive`, non passé au
- *     jour résolu `today`, appelant participant P1 (`isEventParticipant`
- *     injecté) ; `eventName` toujours forcé depuis l'événement serveur (vide
+ *     jour résolu `today`, appelant participant (`isEventParticipant` injecté) ;
+ *     `eventName` toujours forcé depuis l'événement serveur (vide
  *     au détachement) ; plafond de 5 demandes `asked` du couple en excluant le
  *     prêt courant ; entrée `amended` fusionnée par la lib de traçabilité avec
  *     l'acteur de session ;
@@ -231,16 +231,16 @@ function fullPolicy() {
 }
 
 /**
- * Valide un lien vers un événement sous prédicat P1 : événement existant,
- * non `canceled`/`archive`, non passé au jour résolu `today` (`dateEnd`
- * absente ou ≥ `today`), appelant participant P1. Retourne le nom serveur de
- * l'événement pour forcer `eventName`.
+ * Valide un lien vers un événement sous prédicat participant : événement
+ * existant, non `canceled`/`archive`, non passé au jour résolu `today`
+ * (`dateEnd` absente ou ≥ `today`), appelant participant. Retourne le nom
+ * serveur de l'événement pour forcer `eventName`.
  *
  * @param {*} event faits frais collectés par le handler (ou null)
  * @param {string} today jour résolu `YYYY-MM-DD`
  * @param {string} userId appelant
  * @param {Function} parseValidDay analyse de jour obligatoire
- * @param {Function} isEventParticipant prédicat P1 injecté
+ * @param {Function} isEventParticipant prédicat participant injecté
  * @returns {{ok: true, name: string} | {ok: false, code: string,
  *   message: string}}
  */
@@ -521,7 +521,7 @@ function appendAmendedEntry(facts, entryId) {
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @param {Function} facts.validateLoanItems validation des items obligatoire
  *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
- * @param {Function} facts.isEventParticipant prédicat P1 obligatoire
+ * @param {Function} facts.isEventParticipant prédicat participant obligatoire
  *   (`isEventParticipant` de `lib/event-participant.js`)
  * @param {{name?: string, status?: string, dateEnd?: string,
  *   createdBy?: string, guestUsers?: string[], teamsMembers?: string[]}|null}

@@ -27,9 +27,9 @@
  * `materiels` avec déclarations, journal `modifications` fusionné en `amended`
  * avec l'acteur de session). La projection `event_materiel` du prêt lié est
  * recalculée dans la même transaction (`lib/event-materiel-projection.js`,
- * mode `upsert`, acteur = `e.auth.id`) : statut conservé `confirmed` (D4),
- * quantités de `materiels` synchronisées (`lostQuantity`/`brokenQuantity`
- * portés par le prêt).
+ * mode `upsert`, acteur = `e.auth.id`) : allocation conservée `confirmed`,
+ * quantités d'allocation mises à jour ; les déclarations `lost`/`broken`
+ * restent portées par le JSON du prêt, pas par `event_materiel`.
  *
  * Idempotence par état attendu : `entryId` journalisé et prêt `completed` →
  * 200 no-op (prêt projeté) sans aucune écriture de stock ; `entryId` journalisé
@@ -147,8 +147,8 @@ routerAdd(
         }
         return copy;
       });
-      // D5 : un header auto-créé partagé par une autre référence conserve son
-      // id dérivé d'origine ; en cas de collision dans l'événement cible,
+      // Header auto-créé partagé par une autre référence : conserve son id
+      // dérivé d'origine ; en cas de collision dans l'événement cible,
       // l'id du header (et le groupId de ses allocations du plan) est
       // re-dérivé avec l'événement cible.
       var takenIds = {};
@@ -240,8 +240,8 @@ routerAdd(
       }
     };
 
-    // Projection conservée au retour (statut `completed` → allocation
-    // `confirmed`, D4) : lignes de l'événement du prêt relues frais.
+    // Projection conservée au retour (allocation `confirmed`) : lignes de
+    // l'événement du prêt relues frais.
     var projectLoanProjection = function (txApp, saved) {
       var eventId = saved.getString("eventId") || "";
       if (!eventId) return;
@@ -263,7 +263,6 @@ routerAdd(
           id: saved.id,
           status: saved.getString("status") || "",
           eventId: eventId,
-          eventName: targetEvent.getString("name") || "",
           ownerName: saved.getString("ownerName") || "",
           responsibleName: saved.getString("responsibleName") || "",
         },

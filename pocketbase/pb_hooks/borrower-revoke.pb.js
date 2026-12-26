@@ -138,19 +138,19 @@ routerAdd(
         throw new ForbiddenError(admin.FORBIDDEN_MESSAGE);
       }
 
-      var plan = admin.planLineRevoke({
+      var revokePlan = admin.planLineRevoke({
         status: row.getString("status") || "",
         actor: actor,
         nowIso: nowIso,
       });
-      if (plan.action === "noop") {
+      if (revokePlan.action === "noop") {
         response = projectRow(row);
         return;
       }
 
-      row.set("status", plan.fields.status);
-      row.set("revokedAt", plan.fields.revokedAt);
-      row.set("revokedBy", plan.fields.revokedBy);
+      row.set("status", revokePlan.fields.status);
+      row.set("revokedAt", revokePlan.fields.revokedAt);
+      row.set("revokedBy", revokePlan.fields.revokedBy);
       txApp.save(row);
 
       // Demandes en attente du couple annulées dans la même transaction ; les
@@ -228,15 +228,15 @@ routerAdd(
             rows.push(toRawRow(eventRows[r]));
           }
         }
-        var plan = projection.planProjection({
+        var projectionPlan = projection.planProjection({
           mode: "remove",
           rows: rows,
           loanIds: canceledLoanIds,
         });
-        for (var d = 0; d < plan.deleteIds.length; d++) {
+        for (var d = 0; d < projectionPlan.deleteIds.length; d++) {
           var toDelete = txApp.findRecordById(
             "event_materiel",
-            plan.deleteIds[d],
+            projectionPlan.deleteIds[d],
           );
           txApp.delete(toDelete);
         }

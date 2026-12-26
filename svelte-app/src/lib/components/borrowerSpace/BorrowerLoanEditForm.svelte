@@ -5,8 +5,9 @@
    * autorisés sont affichés, seuls les champs modifiés sont soumis. Le
    * sélecteur « Événement lié » est alimenté par `events` (événements liables
    * de l'espace) et désactivé hors `policy.canEditEvent` ; un lien courant
-   * absent de `events` (événement passé, annulé, archivé ou hors P1) garde une
-   * option dans le sélecteur pour ne jamais perdre le lien faute de choix —
+   * absent de `events` (événement passé, annulé, archivé ou sans participation
+   * de l'appelant) garde une option dans le sélecteur pour ne jamais perdre le
+   * lien faute de choix —
    * seule l'option « aucun événement » détache. Le geste appelle `allowWrite()`
    * avant toute validation ou appel réseau, porte un `entryId` stable tant que
    * le payload soumis ne change pas (rejeu idempotent). Les échecs d'action

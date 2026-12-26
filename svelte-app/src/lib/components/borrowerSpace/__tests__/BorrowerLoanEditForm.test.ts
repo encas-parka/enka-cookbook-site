@@ -8,8 +8,9 @@
  * Comportements observables :
  *  - sélecteur alimenté par `events`, lien courant sélectionné, libellé = nom
  *    courant de `events` quand l'événement y figure ;
- *  - lien courant hors `events` (événement passé, annulé, archivé ou hors P1)
- *    conservé en option libellée `loan.eventName || "Événement lié"` — jamais
+ *  - lien courant hors `events` (événement passé, annulé, archivé ou sans
+ *    participation de l'appelant) conservé en option libellée
+ *    `loan.eventName || "Événement lié"` — jamais
  *    perdu faute de choix ;
  *  - seule l'option « Aucun événement » détache (`eventId: ""`) ;
  *  - le payload ne porte `eventId` que s'il change (les autres champs modifiés

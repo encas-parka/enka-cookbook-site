@@ -23,9 +23,10 @@
  *     wrapper (natif `$security` en JSVM, faux sous Vitest), régénéré en
  *     cas de collision avec un entryId déjà stocké.
  *
- * Le prédicat participant P1 vit dans `lib/event-participant.js` (source
- * unique serveur) et le plan de projection dans
- * `lib/event-materiel-projection.js` (mode `reduce`, sémantique header D5) :
+ * Le prédicat participant de l'événement vit dans `lib/event-participant.js`
+ * (source unique serveur) et le plan de projection dans
+ * `lib/event-materiel-projection.js` (mode `reduce`, header auto-créé partagé
+ * conservé avec son `loanId`) :
  * le handler les charge et les appelle dans sa transaction.
  *
  * Chargé par `require(__hooks + "/lib/event-loan-reduce.js")` DANS le

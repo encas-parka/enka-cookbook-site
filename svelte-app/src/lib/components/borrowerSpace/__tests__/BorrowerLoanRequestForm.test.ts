@@ -225,7 +225,8 @@ describe("BorrowerLoanRequestForm — bornes UI", () => {
     setInputValue(quantityInput(target, "mat1"), "3");
     submitForm(target);
 
-    await waitForTick();
+    // Observation bornée d'une absence : 3 ticks bornent la validation sans appel.
+    await waitForTick(3);
     expect(calls).toEqual([]);
     expect(onCreated).not.toHaveBeenCalled();
     const error = target.querySelector('[data-role="borrower-request-error"]');
@@ -246,7 +247,8 @@ describe("BorrowerLoanRequestForm — bornes UI", () => {
     ).toBeNull();
     submitForm(target);
 
-    await waitForTick();
+    // Observation bornée d'une absence : 3 ticks bornent le refus de période.
+    await waitForTick(3);
     expect(calls).toEqual([]);
     expect(
       target.querySelector('[data-role="borrower-request-error"]'),
@@ -261,7 +263,8 @@ describe("BorrowerLoanRequestForm — bornes UI", () => {
     setPeriod(target, "2099-01-10", "2099-01-12");
     submitForm(target);
 
-    await waitForTick();
+    // Observation bornée d'une absence : 3 ticks bornent le refus sans matériel.
+    await waitForTick(3);
     expect(calls).toEqual([]);
     expect(
       target.querySelector('[data-role="borrower-request-error"]'),
@@ -283,7 +286,8 @@ describe("BorrowerLoanRequestForm — bornes UI", () => {
     setInputValue(notes, "a".repeat(501));
     submitForm(target);
 
-    await waitForTick();
+    // Observation bornée d'une absence : 3 ticks bornent le refus de note.
+    await waitForTick(3);
     expect(calls).toEqual([]);
     expect(onCreated).not.toHaveBeenCalled();
     expect(
@@ -455,7 +459,8 @@ describe("BorrowerLoanRequestForm — garde d'écriture hors ligne", () => {
     flushSync();
     submitForm(target);
 
-    await waitForTick();
+    // Observation bornée d'une absence : 3 ticks bornent la garde hors ligne.
+    await waitForTick(3);
     expect(toastStub.warning).toHaveBeenCalledWith(OFFLINE_WRITE_MESSAGE, {
       autoCloseDelay: 3000,
     });

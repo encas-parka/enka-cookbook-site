@@ -7,17 +7,18 @@
  *   - création/édition/suppression par un membre (API directe et `/api/batch`)
  *     → projection `event_materiel` créée/mise à jour/retirée dans la même
  *     transaction, lignes manuelles intactes ;
- *   - statuts D3/D4 : `asked` → `to_check`, `accepted` → `confirmed`,
- *     édition d'items d'un `asked` → `to_check`, `completed`/`returned`/
- *     `archived` → `confirmed` conservé, `canceled`/`refused` → lignes
- *     retirées ;
+ *   - statuts d'allocation dérivés du prêt : `asked` → `to_check`,
+ *     `accepted` → `confirmed`, édition d'items d'un `asked` → `to_check`,
+ *     `completed`/`returned`/`archived` → `confirmed` conservé,
+ *     `canceled`/`refused` → lignes retirées ;
  *   - `/api/batch` : projection et trace dans la même transaction, journal
  *     `modifications` reconstruit par le hook trace ;
  *   - changement d'événement A→B (retrait dans A puis projection dans B) et
  *     détachement (`eventId` vide → retrait par `loanId`) ;
  *   - membre non participant de l'événement lié : édition d'items (lot OK),
  *     retour, refus/annulation sans échec ni projection orpheline ;
- *   - garde D8 : `eventId` créé ou changé vers événement non P1 / `canceled` /
+ *   - garde du lien événement : `eventId` créé ou changé vers événement
+ *     sans participation / `canceled` /
  *     `archive` / passé refusé (aucune écriture), `eventId` inchangé jamais
  *     revalidé ;
  *   - superuser et chemin emprunteur : aucune projection automatique ;
@@ -345,7 +346,7 @@ async function main(): Promise<void> {
     };
 
     // =====================================================================
-    // 1. Création membre liée (P1 créateur) : header + allocation to_check
+    // 1. Création membre liée (créateur participant) : header + allocation to_check
     // =====================================================================
     const createAsked = await createLoanAsMember({
       status: "asked",
@@ -394,7 +395,7 @@ async function main(): Promise<void> {
     );
 
     // =====================================================================
-    // 2. Création membre liée (P1 guestUsers), accepté → confirmed
+    // 2. Création membre liée (participant via guestUsers), accepté → confirmed
     // =====================================================================
     const createAccepted = await createLoanAsMember({
       status: "accepted",
@@ -623,7 +624,7 @@ async function main(): Promise<void> {
     );
 
     // =====================================================================
-    // 6. canceled / refused retirent les lignes (header partagé D5 inclus)
+    // 6. canceled / refused retirent les lignes (header auto-créé partagé inclus)
     // =====================================================================
     const createCancel = await createLoanAsMember({
       status: "accepted",
@@ -759,7 +760,7 @@ async function main(): Promise<void> {
     );
 
     // =====================================================================
-    // 7b. Header partagé conservé (D5) + changement d'événement A→B
+    // 7b. Header auto-créé partagé conservé + changement d'événement A→B
     // =====================================================================
     const createShare1 = await createLoanAsMember({
       status: "accepted",
@@ -987,7 +988,7 @@ async function main(): Promise<void> {
     );
 
     // =====================================================================
-    // 9. Garde D8 : eventId créé ou changé vers événement interdit
+    // 9. Garde du lien événement : eventId créé ou changé vers événement interdit
     // =====================================================================
     const attemptGuard = async (id: string, eventId: string) => {
       const res = await ctx.request("/api/collections/materiel_loan/records", {
@@ -1000,20 +1001,23 @@ async function main(): Promise<void> {
       const rows = await rowsByLoan(id);
       return { res, loanRes, rows };
     };
-    const guardNonP1Id = probeId("gdnp", suffix);
+    const guardNonParticipantId = probeId("gdnp", suffix);
     const guardCanceledId = probeId("gdcanc", suffix);
     const guardArchiveId = probeId("gdarch", suffix);
     const guardPastId = probeId("gdpast", suffix);
-    const guardNonP1 = await attemptGuard(guardNonP1Id, eventNp.id);
+    const guardNonParticipant = await attemptGuard(
+      guardNonParticipantId,
+      eventNp.id,
+    );
     const guardCanceled = await attemptGuard(guardCanceledId, eventCanceled.id);
     const guardArchive = await attemptGuard(guardArchiveId, eventArchive.id);
     const guardPast = await attemptGuard(guardPastId, eventPast.id);
     check(
       failures,
       "garde-d8-creation-refus-sans-ecriture",
-      guardNonP1.res.status === 403 &&
-        guardNonP1.loanRes.status === 404 &&
-        guardNonP1.rows.length === 0 &&
+      guardNonParticipant.res.status === 403 &&
+        guardNonParticipant.loanRes.status === 404 &&
+        guardNonParticipant.rows.length === 0 &&
         guardCanceled.res.status === 400 &&
         guardCanceled.loanRes.status === 404 &&
         guardCanceled.rows.length === 0 &&
@@ -1023,7 +1027,7 @@ async function main(): Promise<void> {
         guardPast.res.status === 400 &&
         guardPast.loanRes.status === 404 &&
         guardPast.rows.length === 0,
-      `nonP1=${guardNonP1.res.status}/${guardNonP1.loanRes.status}/${guardNonP1.rows.length}, canceled=${guardCanceled.res.status}/${guardCanceled.loanRes.status}/${guardCanceled.rows.length}, archive=${guardArchive.res.status}/${guardArchive.loanRes.status}/${guardArchive.rows.length}, past=${guardPast.res.status}/${guardPast.loanRes.status}/${guardPast.rows.length}`,
+      `nonParticipant=${guardNonParticipant.res.status}/${guardNonParticipant.loanRes.status}/${guardNonParticipant.rows.length}, canceled=${guardCanceled.res.status}/${guardCanceled.loanRes.status}/${guardCanceled.rows.length}, archive=${guardArchive.res.status}/${guardArchive.loanRes.status}/${guardArchive.rows.length}, past=${guardPast.res.status}/${guardPast.loanRes.status}/${guardPast.rows.length}`,
     );
 
     const createGuard = await createLoanAsMember({
@@ -1040,11 +1044,11 @@ async function main(): Promise<void> {
     });
     const guardLoanId = createGuard.json?.id as string;
     const guardRowsBefore = await rowsByLoan(guardLoanId);
-    const guardChangeNonP1 = await patchLoan(guardLoanId, {
+    const guardChangeNonParticipant = await patchLoan(guardLoanId, {
       eventId: eventNp.id,
     });
-    const guardLoanAfterNonP1 = await getLoan(guardLoanId);
-    const guardRowsAfterNonP1 = await rowsByLoan(guardLoanId);
+    const guardLoanAfterNonParticipant = await getLoan(guardLoanId);
+    const guardRowsAfterNonParticipant = await rowsByLoan(guardLoanId);
     const guardChangePast = await patchLoan(guardLoanId, {
       eventId: eventPast.id,
     });
@@ -1056,16 +1060,18 @@ async function main(): Promise<void> {
       "garde-d8-changement-refus-et-rollback",
       (createGuard.status === 200 || createGuard.status === 201) &&
         guardRowsBefore.length === 2 &&
-        guardChangeNonP1.status === 403 &&
-        guardLoanAfterNonP1.json?.eventId === eventGuest.id &&
-        guardRowsAfterNonP1.length === 2 &&
-        guardRowsAfterNonP1.every((row) => row.eventId === eventGuest.id) &&
+        guardChangeNonParticipant.status === 403 &&
+        guardLoanAfterNonParticipant.json?.eventId === eventGuest.id &&
+        guardRowsAfterNonParticipant.length === 2 &&
+        guardRowsAfterNonParticipant.every(
+          (row) => row.eventId === eventGuest.id,
+        ) &&
         guardChangePast.status === 400 &&
         guardLoanAfterPast.json?.eventId === eventGuest.id &&
         guardRowsAfterPast.length === 2 &&
         guardRowsAfterPast.every((row) => row.eventId === eventGuest.id) &&
         guardNoLeakInNp.every((row) => row.eventId !== eventNp.id),
-      `create=${createGuard.status}, rows=${guardRowsBefore.length}, nonP1=${guardChangeNonP1.status}:${guardLoanAfterNonP1.json?.eventId}, rowsNonP1=${guardRowsAfterNonP1.length}, past=${guardChangePast.status}:${guardLoanAfterPast.json?.eventId}, rowsPast=${guardRowsAfterPast.length}, leak=${guardNoLeakInNp.filter((row) => row.eventId === eventNp.id).length}`,
+      `create=${createGuard.status}, rows=${guardRowsBefore.length}, nonParticipant=${guardChangeNonParticipant.status}:${guardLoanAfterNonParticipant.json?.eventId}, rowsNonParticipant=${guardRowsAfterNonParticipant.length}, past=${guardChangePast.status}:${guardLoanAfterPast.json?.eventId}, rowsPast=${guardRowsAfterPast.length}, leak=${guardNoLeakInNp.filter((row) => row.eventId === eventNp.id).length}`,
     );
 
     // =====================================================================
@@ -1325,7 +1331,7 @@ async function main(): Promise<void> {
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — hook membre projection, statuts, A→B, garde D8, batch, tolérance API et trace vérifiés"
+      ? "VERDICT global: ok — hook membre projection, statuts, A→B, garde du lien événement, batch, tolérance API et trace vérifiés"
       : `VERDICT global: FAIL — ${failures.length} vérification(s) en échec`,
   );
   if (failures.length > 0) {

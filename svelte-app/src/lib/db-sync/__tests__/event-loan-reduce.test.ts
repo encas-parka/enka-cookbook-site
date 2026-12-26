@@ -204,7 +204,7 @@ describe("applyReduction — transformation, prêt vidé conservé", () => {
   });
 });
 
-describe("isEventParticipant — prédicat P1 (lib/event-participant.js)", () => {
+describe("isEventParticipant — prédicat participant (lib/event-participant.js)", () => {
   const base = {
     createdBy: "creator",
     guestUsers: ["guest-1"],

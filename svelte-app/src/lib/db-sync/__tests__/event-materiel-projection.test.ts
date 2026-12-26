@@ -2,8 +2,10 @@
  * Planificateur pur de projection `event_materiel`
  * (`pocketbase/pb_hooks/lib/event-materiel-projection.js`) — importé comme
  * module réel (pas de copie) : parité `derivePbId` avec `pb-id.ts`, vecteurs
- * de score d'appariement, départage déterministe, règles de statut D3/D4,
- * header D5, préservation D7, modes `upsert`/`reduce`/`remove`.
+ * de score d'appariement, départage déterministe, dérivation du statut
+ * d'allocation depuis le prêt, header auto-créé partagé conservé avec son
+ * `loanId`, préservation de `who`/`where`/`notes`, modes
+ * `upsert`/`reduce`/`remove`.
  */
 
 import { readFileSync } from "node:fs";
@@ -341,7 +343,7 @@ describe("planProjection — création en mode upsert", () => {
   });
 });
 
-describe("planProjection — statut d'allocation dérivé du prêt (D3/D4)", () => {
+describe("planProjection — statut d'allocation dérivé du prêt", () => {
   it("table de statuts : asked/vide → to_check, accepted/terminaux conservés → confirmed", () => {
     const cases: Array<[string, string]> = [
       ["", "to_check"],
@@ -464,7 +466,7 @@ describe("planProjection — statut d'allocation dérivé du prêt (D3/D4)", () 
   });
 });
 
-describe("planProjection — ligne existante : D7 (who/where/notes préservés)", () => {
+describe("planProjection — ligne existante : who/where/notes préservés", () => {
   it("seuls quantity et status sont mis à jour", () => {
     const rows = [
       makeHeader("h1", "Table pliante", { loanId: "loan1" }),
@@ -496,7 +498,7 @@ describe("planProjection — ligne existante : D7 (who/where/notes préservés)"
   });
 });
 
-describe("planProjection — header D5 (auto-créé, partagé, manuel, balayage)", () => {
+describe("planProjection — header auto-créé (partagé, manuel, balayage)", () => {
   it("item retiré : allocation supprimée et header auto vidé supprimé ; header restant conservé", () => {
     const rows = [
       makeHeader("h1", "Table pliante", { loanId: "loan1" }),
@@ -592,7 +594,7 @@ describe("planProjection — header D5 (auto-créé, partagé, manuel, balayage)
 });
 
 describe("planProjection — mode reduce", () => {
-  it("baisse seule sur les cibles, statut re-dérivé D3 sur les lignes mises à jour", () => {
+  it("baisse seule sur les cibles, statut re-dérivé du prêt sur les lignes mises à jour", () => {
     const rows = [
       makeHeader("h1", "Table pliante", { loanId: "loan1" }),
       makeHeader("h2", "Chaises", { loanId: "loan1" }),
@@ -689,7 +691,7 @@ describe("planProjection — mode remove (loanIds multiples, périmètre fourni)
     makeHeader("mempty", "Manuel vide", { loanId: null }),
   ];
 
-  it("retire les allocations des loanIds présents dans rows, sémantique header D5, aucune création", () => {
+  it("retire les allocations des loanIds présents dans rows, header auto-créé partagé conservé, aucune création", () => {
     const plan = mod.planProjection({
       mode: "remove",
       rows,

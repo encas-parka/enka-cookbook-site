@@ -501,7 +501,8 @@ export async function getBorrowerSpace(
  * Dépose une Demande d'emprunt (prêt `asked`) sur le catalogue de l'équipe
  * via l'endpoint collection `materiel_loan` — le hook serveur de création
  * fait autorité (emprunteur actif, champs d'identité forcés, événement lié
- * validé sous P1, validation dates/catalogue/stock exploitable/notes/plafond).
+ * validé sous prédicat participant, validation dates/catalogue/stock
+ * exploitable/notes/plafond).
  * `eventId` est omis du payload quand aucun événement n'est choisi (jamais
  * `eventId: ""`). Hors store de sync : aucune écriture Dexie.
  * `requestKey: null` désactive l'auto-annulation du SDK.

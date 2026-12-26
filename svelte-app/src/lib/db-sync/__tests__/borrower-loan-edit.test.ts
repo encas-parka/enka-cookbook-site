@@ -972,7 +972,7 @@ describe("decideBorrowerLoanUpdate — lien événement", () => {
     teamsMembers: [ACTOR.id],
   };
 
-  it("eventId créé sous P1 : accepté, eventName forcé serveur (client ignoré)", () => {
+  it("eventId créé sous prédicat participant : accepté, eventName forcé serveur (client ignoré)", () => {
     const result = edit.decideBorrowerLoanUpdate(
       updateFacts({
         event: EVENT_A,
@@ -986,7 +986,7 @@ describe("decideBorrowerLoanUpdate — lien événement", () => {
     expect(result.fields.eventName).not.toBe("Nom client piège");
   });
 
-  it("participant P1 via teamsMembers : accepté", () => {
+  it("participant de l'événement via teamsMembers : accepté", () => {
     const result = edit.decideBorrowerLoanUpdate(
       updateFacts({
         event: EVENT_B,
@@ -999,7 +999,7 @@ describe("decideBorrowerLoanUpdate — lien événement", () => {
     expect(result.fields.eventName).toBe(EVENT_B.name);
   });
 
-  it("eventId changé A→B : accepté sous P1, eventName du nouvel événement", () => {
+  it("eventId changé A→B : accepté sous prédicat participant, eventName du nouvel événement", () => {
     const result = edit.decideBorrowerLoanUpdate(
       updateFacts({
         loan: makeLoan({ eventId: EVENT_A.id, eventName: EVENT_A.name }),

@@ -12,8 +12,9 @@
  *
  * Body : { loanId, clientToday, entryId, startDate?, endDate?, materiels?,
  *          notes?, eventId? } — `entryId` requis ; `eventId` accepté (chaîne,
- * vide/`null` = détachement, validé sous P1 et fenêtre `canEditEvent` quand il
- * est créé ou changé ; un `eventId` inchangé n'est jamais revalidé) ;
+ * vide/`null` = détachement, validé sous prédicat participant et fenêtre
+ * `canEditEvent` quand il est créé ou changé ; un `eventId` inchangé n'est
+ * jamais revalidé) ;
  * `eventName` forcé serveur depuis l'enregistrement `events` (jamais du
  * client) ; `ownerId`/`status`/`borrowerUser`/`responsibleId` restent refusés
  * (400).
@@ -21,7 +22,7 @@
  * Tout se déroule dans une transaction (`runInTransaction`) : prêt, ligne
  * emprunteur, catalogue, événement cible et compteur de demandes `asked` relus
  * frais, décision pure (`lib/borrower-loan-edit.js`, validation d'items par
- * `lib/borrower-loan-validation.js`, prédicat P1
+ * `lib/borrower-loan-validation.js`, prédicat participant
  * `lib/event-participant.js`), écriture par `txApp.save` (bump `updated` +
  * SSE), puis projection `event_materiel` par
  * `lib/event-materiel-projection.js` dans la même transaction : retrait des
@@ -193,8 +194,8 @@ routerAdd(
         }
         return copy;
       });
-      // D5 : un header auto-créé partagé par une autre référence conserve son
-      // id dérivé d'origine ; en cas de collision dans l'événement cible,
+      // Header auto-créé partagé par une autre référence : conserve son id
+      // dérivé d'origine ; en cas de collision dans l'événement cible,
       // l'id du header (et le groupId de ses allocations du plan) est
       // re-dérivé avec l'événement cible.
       var takenIds = {};
@@ -331,7 +332,6 @@ routerAdd(
           id: fresh.id,
           status: fresh.getString("status") || "",
           eventId: finalEventId,
-          eventName: targetEvent.getString("name") || "",
           ownerName: fresh.getString("ownerName") || "",
           responsibleName: fresh.getString("responsibleName") || "",
         },

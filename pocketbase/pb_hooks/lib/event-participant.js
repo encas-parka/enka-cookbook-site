@@ -1,5 +1,5 @@
 /**
- * Prédicat participant d'un événement — source unique serveur (P1) :
+ * Prédicat participant d'un événement — source unique serveur :
  * créateur de l'événement, membre de `guestUsers`, ou membre d'une équipe
  * liée à l'événement (`teamsMembers` = `members` aplatis des équipes liées).
  * Miroir de la règle d'écriture `event_materiel` vivante :

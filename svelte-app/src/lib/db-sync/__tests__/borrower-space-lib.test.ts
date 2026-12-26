@@ -285,7 +285,7 @@ describe("borrower-space — projectEvents", () => {
     },
   ];
 
-  it("garde les événements P1, non canceled/archive, dateEnd absent ou ≥ today", () => {
+  it("garde les événements où l'appelant participe, non canceled/archive, dateEnd absent ou ≥ today", () => {
     const result = mod.projectEvents(
       EVENTS,
       TODAY,

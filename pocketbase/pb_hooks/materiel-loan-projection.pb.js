@@ -4,7 +4,7 @@
  * Hook requête : projection `event_materiel` des écritures API de
  * `materiel_loan` par les membres de l'équipe propriétaire.
  *
- * Périmètre (D9) : seules les écritures API d'un compte `users` membre de
+ * Périmètre : seules les écritures API d'un compte `users` membre de
  * l'équipe `ownerId.members` sont traitées. Superuser, session absente ou
  * hors collection `users`, et écritures non-membres (chemin emprunteur,
  * planifié explicitement par sa route) passent inchangées — aucune projection
@@ -14,7 +14,7 @@
  *   - l'événement cible est validé avant `e.next()` quand `eventId` est créé
  *     ou changé : événement existant, non `canceled`/`archive`, non passé
  *     (jour serveur UTC : `dateEnd` absente ou ≥ jour) et appelant participant
- *     au sens P1 (`lib/event-participant.js`) ; un `eventId` inchangé n'est
+ *     au sens prédicat participant (`lib/event-participant.js`) ; un `eventId` inchangé n'est
  *     jamais revalidé ; un refus annule la transaction ;
  *   - `e.next()` laisse la chaîne continuer, notamment vers
  *     `materiel-loan-trace.pb.js` (journal `modifications` et tampons de
@@ -155,9 +155,9 @@ onRecordCreateRequest(function (e) {
   const applyPlan = (txApp, plan) => {
     const collection = txApp.findCollectionByNameOrId("event_materiel");
     const creates = plan.creates.map((create) => ({ ...create }));
-    // D5 : un header auto-créé partagé par un autre prêt reste dans son
-    // événement avec son id dérivé d'origine ; un changement d'événement du
-    // prêt créateur réutilise sinon le même id dérivé dans l'événement cible.
+    // Header auto-créé partagé par un autre prêt : reste dans son événement
+    // avec son id dérivé d'origine ; un changement d'événement du prêt
+    // créateur réutilise sinon le même id dérivé dans l'événement cible.
     // En cas de collision constatée, l'id du header (et le groupId de ses
     // allocations dans le plan) est re-dérivé avec l'événement cible.
     const takenIds = {};
@@ -300,7 +300,6 @@ onRecordCreateRequest(function (e) {
         id: loanId,
         status: fresh.getString("status") || "",
         eventId: finalEventId,
-        eventName: targetEvent.getString("name") || "",
         ownerName: fresh.getString("ownerName") || "",
         responsibleName: fresh.getString("responsibleName") || "",
       },
@@ -472,9 +471,9 @@ onRecordUpdateRequest(function (e) {
   const applyPlan = (txApp, plan) => {
     const collection = txApp.findCollectionByNameOrId("event_materiel");
     const creates = plan.creates.map((create) => ({ ...create }));
-    // D5 : un header auto-créé partagé par un autre prêt reste dans son
-    // événement avec son id dérivé d'origine ; un changement d'événement du
-    // prêt créateur réutilise sinon le même id dérivé dans l'événement cible.
+    // Header auto-créé partagé par un autre prêt : reste dans son événement
+    // avec son id dérivé d'origine ; un changement d'événement du prêt
+    // créateur réutilise sinon le même id dérivé dans l'événement cible.
     // En cas de collision constatée, l'id du header (et le groupId de ses
     // allocations dans le plan) est re-dérivé avec l'événement cible.
     const takenIds = {};
@@ -624,7 +623,6 @@ onRecordUpdateRequest(function (e) {
         id: loanId,
         status: fresh.getString("status") || "",
         eventId: finalEventId,
-        eventName: targetEvent.getString("name") || "",
         ownerName: fresh.getString("ownerName") || "",
         responsibleName: fresh.getString("responsibleName") || "",
       },

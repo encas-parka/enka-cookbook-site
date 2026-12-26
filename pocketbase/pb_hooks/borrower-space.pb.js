@@ -25,7 +25,7 @@
  *     `eventId`/`eventName` compris) ;
  *   - `events` pour `active` seulement, toujours présent (tableau,
  *     éventuellement vide) : événements du serveur où l'appelant est
- *     participant P1 (`lib/event-participant.js`, faits `events.teams` →
+ *     participant (`lib/event-participant.js`, faits `events.teams` →
  *     `teams.members`), non `canceled`/`archive`, `dateEnd` absent ou ≥ jour
  *     client résolu ; filtrés et projetés `{id, name, dateStart, dateEnd}`
  *     par `lib/borrower-space.js` (`projectEvents`) ; clé absente pour
@@ -165,7 +165,7 @@ routerAdd(
     }
 
     // Événements liables (statut `active` seulement) : événements du serveur
-    // où l'appelant est candidat P1, faits `events.teams` → `teams.members`
+    // où l'appelant est participant, faits `events.teams` → `teams.members`
     // collectés, puis filtre et projection par `lib/borrower-space.js`.
     var eventsFacts = [];
     if (status === "active") {

@@ -12,8 +12,9 @@
  *   - non-membre sans ligne `team_borrowers` active → `refuse` forbidden
  *     (« Accès emprunteur requis. » : ni ligne absente ni ligne révoquée ne
  *     passe) ;
- *   - `eventId` non vide → lien validé sous P1 (`isEventParticipant`, injecté
- *     depuis `lib/event-participant.js`) sur les faits frais de l'événement :
+ *   - `eventId` non vide → lien validé sous prédicat participant
+ *     (`isEventParticipant`, injecté depuis `lib/event-participant.js`) sur
+ *     les faits frais de l'événement :
  *     événement existant, non `canceled`/`archive`, non passé au jour serveur
  *     UTC (`dateEnd` absente ou ≥ jour), appelant participant ; `eventName`
  *     forcé depuis l'enregistrement `events` (jamais du client) ; `eventId`
@@ -98,16 +99,16 @@ function refuse(code, message) {
 }
 
 /**
- * Valide un lien vers un événement sous prédicat P1 : événement existant,
- * non `canceled`/`archive`, non passé au jour `today` (`dateEnd` absente ou
- * ≥ `today`), appelant participant P1. Retourne le nom serveur de
+ * Valide un lien vers un événement sous prédicat participant : événement
+ * existant, non `canceled`/`archive`, non passé au jour `today` (`dateEnd`
+ * absente ou ≥ `today`), appelant participant. Retourne le nom serveur de
  * l'événement pour forcer `eventName`.
  *
  * @param {*} event faits frais collectés par le handler (ou null)
  * @param {string} today jour de référence `YYYY-MM-DD`
  * @param {string} userId appelant
  * @param {Function} parseValidDay analyse de jour obligatoire
- * @param {Function} isEventParticipant prédicat P1 injecté
+ * @param {Function} isEventParticipant prédicat participant injecté
  * @returns {{ok: true, name: string} | {ok: false, code: string,
  *   message: string}}
  */
@@ -181,7 +182,7 @@ function validateEventLink(
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @param {Function} input.validateLoanItems validation des items obligatoire
  *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
- * @param {Function} input.isEventParticipant prédicat P1 obligatoire
+ * @param {Function} input.isEventParticipant prédicat participant obligatoire
  *   (`isEventParticipant` de `lib/event-participant.js`)
  * @returns {{action: "pass"}
  *   | {action: "create", fields: Object, items: Array<{materielId: string,

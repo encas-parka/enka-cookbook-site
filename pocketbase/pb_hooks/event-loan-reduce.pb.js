@@ -20,9 +20,10 @@
  *
  * Décision pure : `lib/event-loan-reduce.js` (validation décroissante,
  * phase éditable minimale sur le jour résolu, retry d'unicité d'entryId),
- * prédicat participant P1 dans `lib/event-participant.js` (source unique
- * serveur, faits `events.teams` → `teams.members`), plan de projection dans
- * `lib/event-materiel-projection.js` (mode `reduce`, sémantique header D5).
+ * prédicat participant de l'événement dans `lib/event-participant.js`
+ * (source unique serveur, faits `events.teams` → `teams.members`), plan de
+ * projection dans `lib/event-materiel-projection.js` (mode `reduce`, header
+ * auto-créé partagé conservé avec son `loanId`).
  * Le chargement des lignes se fait par le handler via `findAllRecords`
  * filtré eventId. Tout — résolution événement/participant, relecture du
  * prêt, écritures — dans UNE transaction (`runInTransaction`) : items mis à
@@ -30,9 +31,9 @@
  * vidé conservé et modifiable), entrée `modifications` `event_reduced`
  * appendée via la fusion du hook de traçabilité (acteur reconstruit depuis
  * la session ; seul ce chemin interne pose `event_reduced`), projection
- * appliquée par le planificateur (`creates`/`updates`/`deleteIds`). Un
- * rejeu du même payload est un no-op accepté : aucune écriture, aucune
- * entrée en double.
+ * appliquée par le planificateur (`updates`/`deleteIds` — le mode `reduce`
+ * ne crée jamais). Un rejeu du même payload est un no-op accepté : aucune
+ * écriture, aucune entrée en double.
  *
  * Le save interne ne déclenche pas le hook de requête de traçabilité
  * (`materiel-loan-trace.pb.js` est en `onRecordUpdateRequest`) ; même s'il
@@ -205,7 +206,6 @@ routerAdd(
           id: loanId,
           status: freshLoan.getString("status") || "",
           eventId: eventId,
-          eventName: freshLoan.getString("eventName") || "",
           ownerName: freshLoan.getString("ownerName") || "",
           responsibleName: freshLoan.getString("responsibleName") || "",
         },
@@ -254,20 +254,10 @@ routerAdd(
       freshLoan.set("modifications", JSON.stringify(merged));
       txApp.save(freshLoan);
 
-      var collection = txApp.findCollectionByNameOrId("event_materiel");
+      // Le mode `reduce` ne crée jamais : seuls mises à jour et suppressions.
       var u;
       var rowRecord;
       var key;
-      for (u = 0; u < plan.creates.length; u++) {
-        var create = plan.creates[u];
-        rowRecord = new Record(collection);
-        for (key in create) {
-          var value = create[key];
-          if (value === null || value === undefined) continue;
-          rowRecord.set(key, value);
-        }
-        txApp.save(rowRecord);
-      }
       for (u = 0; u < plan.updates.length; u++) {
         rowRecord = txApp.findRecordById("event_materiel", plan.updates[u].id);
         for (key in plan.updates[u].fields) {

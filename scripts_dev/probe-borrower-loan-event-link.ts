@@ -5,17 +5,20 @@
  * jetable (harnais partagé `probe-borrower-harness.ts`).
  *
  * Vérifie le branchement réel :
- *   - création emprunteur avec `eventId` où il est participant P1 :
+ *   - création emprunteur avec `eventId` où il est participant :
  *     prêt créé, `eventName` forcé serveur (valeur client ignorée),
  *     projection `event_materiel` créée (`asked` → allocation `to_check`) ;
- *   - création avec événement non P1 / `canceled` / `archive` / passé :
+ *   - création avec événement sans participation / `canceled` / `archive` /
+ *     passé :
  *     refusée sans aucune écriture ; création sans `eventId` : `eventName`
  *     vide, aucune projection ;
- *   - édition : `eventId` changé vers un événement P1 (`clientToday` résolu) →
+ *   - édition : `eventId` changé vers un événement où l'appelant participe
+ *     (`clientToday` résolu) →
  *     projection déplacée A→B (A retiré, B projeté) ; `eventId` inchangé avec
  *     d'autres champs modifiés → accepté sans revalidation ; changement hors
  *     fenêtre `canEditEvent` → refusé ; détachement (`eventId` vide) →
- *     projection retirée ; changement vers non P1 / passé refusé ; la réponse
+ *     projection retirée ; changement vers événement sans participation / passé
+ *     refusé ; la réponse
  *     `borrower-loan-update` porte `eventId` et `eventName` ;
  *   - cycle de vie : acceptation par l'équipe (prêt `accepted`) → allocation
  *     `confirmed` ; retour (`borrower-loan-return`) → projection conservée
@@ -23,8 +26,9 @@
  *     (`borrower-loan-cancel`) → projection retirée (allocation et header
  *     auto-créé, aucune orpheline) ; révocation (`borrower-revoke`) → prêts
  *     `asked` annulés, projection retirée pour chacun ;
- *   - `borrower-space` `active` : `events` présent (P1 non `canceled`/`archive`
- *     et non passés ; passés, `canceled`, `archive`, non P1 absents), `loans`
+ *   - `borrower-space` `active` : `events` présent (participant, non
+ *     `canceled`/`archive` et non passés ; passés, `canceled`, `archive`,
+ *     sans participation absents), `loans`
  *     portant `eventId`/`eventName` ; `revoked` : pas de clé `events`, `loans`
  *     portant `eventId`/`eventName` ;
  *   - superuser : routes inchangées (auth hors `users` non atteignable sur ce
@@ -228,24 +232,24 @@ async function main(): Promise<void> {
       members: [actors.borrower.id],
     });
 
-    const eventP1 = await createEvent({
-      name: `Evenement P1 ${suffix}`,
+    const eventParticipant = await createEvent({
+      name: `Evenement participant ${suffix}`,
       createdBy: actors.owner.id,
       status: "confirmed",
       guestUsers: [actors.borrower.id],
       dateStart: day(0),
       dateEnd: day(5),
     });
-    const eventP1Teams = await createEvent({
-      name: `Evenement P1 equipes ${suffix}`,
+    const eventParticipantTeams = await createEvent({
+      name: `Evenement participant equipes ${suffix}`,
       createdBy: actors.owner.id,
       status: "proposition",
       teams: [eventTeam.id],
       dateStart: day(1),
       dateEnd: day(6),
     });
-    const eventNonP1 = await createEvent({
-      name: `Evenement non P1 ${suffix}`,
+    const eventNonParticipant = await createEvent({
+      name: `Evenement sans participant ${suffix}`,
       createdBy: actors.owner.id,
       status: "confirmed",
       dateStart: day(0),
@@ -330,14 +334,14 @@ async function main(): Promise<void> {
       });
 
     // =====================================================================
-    // 1. Création avec eventId P1 : eventName forcé serveur + projection
+    // 1. Création avec eventId où l'appelant participe : eventName forcé serveur + projection
     // =====================================================================
-    const createP1Res = await createAsBorrower({
-      eventId: eventP1.id,
+    const createParticipantRes = await createAsBorrower({
+      eventId: eventParticipant.id,
       eventName: "Nom client piege",
       notes: "creation-p1",
     });
-    const loan1 = (createP1Res.json ?? {}) as Record<string, any>;
+    const loan1 = (createParticipantRes.json ?? {}) as Record<string, any>;
     const loan1Stored = loan1.id ? await adminLoan(loan1.id) : null;
     const loan1Rows = loan1.id ? await rowsByLoan(loan1.id) : [];
     const loan1Alloc = loan1Rows.find((row) => row.groupId);
@@ -345,21 +349,22 @@ async function main(): Promise<void> {
     check(
       failures,
       "creation-p1-eventname-serveur-projection-to_check",
-      (createP1Res.status === 200 || createP1Res.status === 201) &&
+      (createParticipantRes.status === 200 ||
+        createParticipantRes.status === 201) &&
         !!loan1.id &&
         loan1Stored?.status === "asked" &&
-        loan1Stored?.eventId === eventP1.id &&
-        loan1Stored?.eventName === eventP1.name &&
+        loan1Stored?.eventId === eventParticipant.id &&
+        loan1Stored?.eventName === eventParticipant.name &&
         loan1Stored?.eventName !== "Nom client piege" &&
         loan1Rows.length === 2 &&
         !!loan1Header &&
         loan1Header.loanId === loan1.id &&
-        loan1Header.eventId === eventP1.id &&
+        loan1Header.eventId === eventParticipant.id &&
         loan1Header.name === matLink.name &&
         loan1Header.status === "to_find" &&
         !!loan1Alloc &&
         loan1Alloc.loanId === loan1.id &&
-        loan1Alloc.eventId === eventP1.id &&
+        loan1Alloc.eventId === eventParticipant.id &&
         loan1Alloc.groupId === loan1Header.id &&
         loan1Alloc.sourceMaterielId === matLink.id &&
         loan1Alloc.name === matLink.name &&
@@ -369,7 +374,7 @@ async function main(): Promise<void> {
         loan1Alloc.who === actors.borrower.name &&
         loan1Alloc.fromTeamName === teamLink.name &&
         loan1Alloc.createdBy === actors.borrower.id,
-      `→ ${createP1Res.status}:${messageOf(createP1Res)} eventId=${loan1Stored?.eventId} eventName=${loan1Stored?.eventName} rows=${loan1Rows.length} alloc=${loan1Alloc?.status}/${loan1Alloc?.quantity}/${loan1Alloc?.name} header=${loan1Header?.status}/${loan1Header?.loanId}`,
+      `→ ${createParticipantRes.status}:${messageOf(createParticipantRes)} eventId=${loan1Stored?.eventId} eventName=${loan1Stored?.eventName} rows=${loan1Rows.length} alloc=${loan1Alloc?.status}/${loan1Alloc?.quantity}/${loan1Alloc?.name} header=${loan1Header?.status}/${loan1Header?.loanId}`,
     );
 
     // =====================================================================
@@ -398,7 +403,7 @@ async function main(): Promise<void> {
     );
 
     // =====================================================================
-    // 3. Créations refusées : non P1, canceled, archive, passé (zéro écriture)
+    // 3. Créations refusées : sans participation, canceled, archive, passé (zéro écriture)
     // =====================================================================
     const loansBeforeInvalid = (await loansForTeam(teamLink.id)).length;
     const rowsBeforeInvalid = (
@@ -407,8 +412,8 @@ async function main(): Promise<void> {
         token: adminToken,
       })
     ).json?.items?.length;
-    const createNonP1 = await createAsBorrower({
-      eventId: eventNonP1.id,
+    const createNonParticipant = await createAsBorrower({
+      eventId: eventNonParticipant.id,
       notes: "creation-non-p1",
     });
     const createCanceled = await createAsBorrower({
@@ -433,8 +438,9 @@ async function main(): Promise<void> {
     check(
       failures,
       "creation-refus-non-p1-canceled-archive-passe-sans-ecriture",
-      createNonP1.status === 403 &&
-        messageOf(createNonP1) === "Vous ne participez pas à cet événement." &&
+      createNonParticipant.status === 403 &&
+        messageOf(createNonParticipant) ===
+          "Vous ne participez pas à cet événement." &&
         createCanceled.status === 400 &&
         messageOf(createCanceled) === "Événement non réservable." &&
         createArchive.status === 400 &&
@@ -443,39 +449,39 @@ async function main(): Promise<void> {
         messageOf(createPast) === "Événement passé." &&
         loansAfterInvalid === loansBeforeInvalid &&
         rowsAfterInvalid === rowsBeforeInvalid,
-      `nonP1=${createNonP1.status}:${messageOf(createNonP1)}, annulé=${createCanceled.status}:${messageOf(createCanceled)}, archivé=${createArchive.status}:${messageOf(createArchive)}, passé=${createPast.status}:${messageOf(createPast)}, prets=${loansBeforeInvalid}→${loansAfterInvalid}, event_materiel=${rowsBeforeInvalid}→${rowsAfterInvalid}`,
+      `nonParticipant=${createNonParticipant.status}:${messageOf(createNonParticipant)}, annulé=${createCanceled.status}:${messageOf(createCanceled)}, archivé=${createArchive.status}:${messageOf(createArchive)}, passé=${createPast.status}:${messageOf(createPast)}, prets=${loansBeforeInvalid}→${loansAfterInvalid}, event_materiel=${rowsBeforeInvalid}→${rowsAfterInvalid}`,
     );
 
     // =====================================================================
-    // 4. Édition : changement A→B (P1) → A retiré, B projeté, réponse porteur
+    // 4. Édition : changement A→B (participant) → A retiré, B projeté, réponse porteur
     // =====================================================================
     const aToBRes = await callUpdate({
       loanId: loan1.id,
       entryId: "probe-a-vers-b-01",
-      eventId: eventP1Teams.id,
+      eventId: eventParticipantTeams.id,
     });
     const loan1AfterMove = await adminLoan(loan1.id);
-    const rowsA = await rowsByLoanInEvent(loan1.id, eventP1.id);
-    const rowsB = await rowsByLoanInEvent(loan1.id, eventP1Teams.id);
+    const rowsA = await rowsByLoanInEvent(loan1.id, eventParticipant.id);
+    const rowsB = await rowsByLoanInEvent(loan1.id, eventParticipantTeams.id);
     const allocB = rowsB.find((row) => row.groupId);
     const headerB = rowsB.find((row) => !row.groupId);
     check(
       failures,
       "edition-changement-a-vers-b-projection-deplacee-reponse-evenement",
       aToBRes.status === 200 &&
-        aToBRes.json?.eventId === eventP1Teams.id &&
-        aToBRes.json?.eventName === eventP1Teams.name &&
-        loan1AfterMove.eventId === eventP1Teams.id &&
-        loan1AfterMove.eventName === eventP1Teams.name &&
+        aToBRes.json?.eventId === eventParticipantTeams.id &&
+        aToBRes.json?.eventName === eventParticipantTeams.name &&
+        loan1AfterMove.eventId === eventParticipantTeams.id &&
+        loan1AfterMove.eventName === eventParticipantTeams.name &&
         rowsA.length === 0 &&
         rowsB.length === 2 &&
         !!allocB &&
-        allocB.eventId === eventP1Teams.id &&
+        allocB.eventId === eventParticipantTeams.id &&
         allocB.status === "to_check" &&
         allocB.quantity === 2 &&
         allocB.sourceMaterielId === matLink.id &&
         !!headerB &&
-        headerB.eventId === eventP1Teams.id &&
+        headerB.eventId === eventParticipantTeams.id &&
         headerB.loanId === loan1.id &&
         (await rowsByLoan(loan1.id)).length === 2,
       `→ ${aToBRes.status}:${messageOf(aToBRes)} response=${aToBRes.json?.eventId}/${aToBRes.json?.eventName} stored=${loan1AfterMove.eventId}/${loan1AfterMove.eventName} rowsA=${rowsA.length} rowsB=${rowsB.length} allocB=${allocB?.status}/${allocB?.quantity} total=${(await rowsByLoan(loan1.id)).length}`,
@@ -484,40 +490,42 @@ async function main(): Promise<void> {
     // =====================================================================
     // 5. eventId inchangé + autres champs modifiés : accepté sans revalidation
     // =====================================================================
-    const archiveB = await patchEvent(eventP1Teams.id, { status: "archive" });
+    const archiveB = await patchEvent(eventParticipantTeams.id, {
+      status: "archive",
+    });
     const unchangedRes = await callUpdate({
       loanId: loan1.id,
       entryId: "probe-inchange-01",
-      eventId: eventP1Teams.id,
+      eventId: eventParticipantTeams.id,
       notes: "notes-evenement-archive",
     });
     const loan1AfterUnchanged = await adminLoan(loan1.id);
     const rowsBAfterUnchanged = await rowsByLoanInEvent(
       loan1.id,
-      eventP1Teams.id,
+      eventParticipantTeams.id,
     );
     check(
       failures,
       "edition-eventid-inchange-accepte-sans-revalidation",
       archiveB.status === 200 &&
         unchangedRes.status === 200 &&
-        unchangedRes.json?.eventId === eventP1Teams.id &&
-        unchangedRes.json?.eventName === eventP1Teams.name &&
+        unchangedRes.json?.eventId === eventParticipantTeams.id &&
+        unchangedRes.json?.eventName === eventParticipantTeams.name &&
         unchangedRes.json?.notes === "notes-evenement-archive" &&
-        loan1AfterUnchanged.eventId === eventP1Teams.id &&
-        loan1AfterUnchanged.eventName === eventP1Teams.name &&
+        loan1AfterUnchanged.eventId === eventParticipantTeams.id &&
+        loan1AfterUnchanged.eventName === eventParticipantTeams.name &&
         loan1AfterUnchanged.notes === "notes-evenement-archive" &&
         rowsBAfterUnchanged.length === 2,
       `archive=${archiveB.status}, update=${unchangedRes.status}:${messageOf(unchangedRes)} response=${unchangedRes.json?.eventId}/${unchangedRes.json?.eventName}/${unchangedRes.json?.notes} stored=${loan1AfterUnchanged.eventId}/${loan1AfterUnchanged.eventName}/${loan1AfterUnchanged.notes} rowsB=${rowsBAfterUnchanged.length}`,
     );
 
     // =====================================================================
-    // 6. Changement d'eventId vers non P1 / passé : refusé sans écriture
+    // 6. Changement d'eventId vers événement sans participation / passé : refusé sans écriture
     // =====================================================================
-    const changeNonP1 = await callUpdate({
+    const changeNonParticipant = await callUpdate({
       loanId: loanNoEvent.id,
       entryId: "probe-changement-non-p1",
-      eventId: eventNonP1.id,
+      eventId: eventNonParticipant.id,
     });
     const changePast = await callUpdate({
       loanId: loanNoEvent.id,
@@ -528,14 +536,15 @@ async function main(): Promise<void> {
     check(
       failures,
       "edition-changement-refus-non-p1-passe-sans-ecriture",
-      changeNonP1.status === 403 &&
-        messageOf(changeNonP1) === "Vous ne participez pas à cet événement." &&
+      changeNonParticipant.status === 403 &&
+        messageOf(changeNonParticipant) ===
+          "Vous ne participez pas à cet événement." &&
         changePast.status === 400 &&
         messageOf(changePast) === "Événement passé." &&
         loanNoEventAfterRefus.eventId === "" &&
         loanNoEventAfterRefus.eventName === "" &&
         (await rowsByLoan(loanNoEvent.id)).length === 0,
-      `nonP1=${changeNonP1.status}:${messageOf(changeNonP1)}, passé=${changePast.status}:${messageOf(changePast)}, stored=${loanNoEventAfterRefus.eventId}/${loanNoEventAfterRefus.eventName}, rows=${(await rowsByLoan(loanNoEvent.id)).length}`,
+      `nonParticipant=${changeNonParticipant.status}:${messageOf(changeNonParticipant)}, passé=${changePast.status}:${messageOf(changePast)}, stored=${loanNoEventAfterRefus.eventId}/${loanNoEventAfterRefus.eventName}, rows=${(await rowsByLoan(loanNoEvent.id)).length}`,
     );
 
     // =====================================================================
@@ -550,7 +559,7 @@ async function main(): Promise<void> {
     const outOfWindowRes = await callUpdate({
       loanId: startedLoan.id,
       entryId: "probe-hors-fenetre-01",
-      eventId: eventP1.id,
+      eventId: eventParticipant.id,
     });
     const startedLoanAfter = await adminLoan(startedLoan.id);
     check(
@@ -583,7 +592,7 @@ async function main(): Promise<void> {
         loan1AfterDetach.eventId === "" &&
         loan1AfterDetach.eventName === "" &&
         loan1RowsAfterDetach.length === 0 &&
-        (await rowsByEvent(eventP1Teams.id)).filter(
+        (await rowsByEvent(eventParticipantTeams.id)).filter(
           (row) => row.loanId === loan1.id,
         ).length === 0,
       `→ ${detachRes.status}:${messageOf(detachRes)} response=${detachRes.json?.eventId}/${detachRes.json?.eventName} stored=${loan1AfterDetach.eventId}/${loan1AfterDetach.eventName} rows=${loan1RowsAfterDetach.length}`,
@@ -708,7 +717,7 @@ async function main(): Promise<void> {
     // 11. Cycle de vie — annulation : projection retirée, aucune orpheline
     // =====================================================================
     const cancelCreateRes = await createAsBorrower({
-      eventId: eventP1.id,
+      eventId: eventParticipant.id,
       notes: "cycle-annulation",
       materiels: [
         { materielId: matLink.id, materielName: "Faux", quantity: 1 },
@@ -716,7 +725,7 @@ async function main(): Promise<void> {
     });
     const cancelLoan = (cancelCreateRes.json ?? {}) as Record<string, any>;
     const cancelRowsBefore = cancelLoan.id
-      ? await rowsByLoanInEvent(cancelLoan.id, eventP1.id)
+      ? await rowsByLoanInEvent(cancelLoan.id, eventParticipant.id)
       : [];
     const cancelAllocBefore = cancelRowsBefore.find((row) => row.groupId);
     const cancelRes = cancelLoan.id
@@ -729,7 +738,9 @@ async function main(): Promise<void> {
     const cancelRowsAfter = cancelLoan.id
       ? await rowsByLoan(cancelLoan.id)
       : [];
-    const eventP1RowsAfterCancel = await rowsByEvent(eventP1.id);
+    const eventParticipantRowsAfterCancel = await rowsByEvent(
+      eventParticipant.id,
+    );
     check(
       failures,
       "cycle-annulation-retire-projection-sans-orpheline",
@@ -740,16 +751,16 @@ async function main(): Promise<void> {
         !!cancelRes &&
         cancelRes.status === 200 &&
         cancelRes.json?.status === "canceled" &&
-        cancelRes.json?.eventId === eventP1.id &&
-        cancelRes.json?.eventName === eventP1.name &&
+        cancelRes.json?.eventId === eventParticipant.id &&
+        cancelRes.json?.eventName === eventParticipant.name &&
         cancelStored?.status === "canceled" &&
         cancelRowsAfter.length === 0 &&
-        eventP1RowsAfterCancel.length === 0,
-      `→ create=${cancelCreateRes.status}:${messageOf(cancelCreateRes)} avant=${cancelRowsBefore.length}/${cancelAllocBefore?.status} cancel=${cancelRes?.status}:${cancelRes ? messageOf(cancelRes) : "n/a"} reponse=${cancelRes?.json?.status}/${cancelRes?.json?.eventId}/${cancelRes?.json?.eventName} stocke=${cancelStored?.status} rows=${cancelRowsAfter.length} event=${eventP1RowsAfterCancel.length}`,
+        eventParticipantRowsAfterCancel.length === 0,
+      `→ create=${cancelCreateRes.status}:${messageOf(cancelCreateRes)} avant=${cancelRowsBefore.length}/${cancelAllocBefore?.status} cancel=${cancelRes?.status}:${cancelRes ? messageOf(cancelRes) : "n/a"} reponse=${cancelRes?.json?.status}/${cancelRes?.json?.eventId}/${cancelRes?.json?.eventName} stocke=${cancelStored?.status} rows=${cancelRowsAfter.length} event=${eventParticipantRowsAfterCancel.length}`,
     );
 
     // =====================================================================
-    // 12. Préparation révocation + espace active : événements P1 filtrés et
+    // 12. Préparation révocation + espace active : événements à participation filtrés et
     //     prêts porteurs d'eventId/eventName
     // =====================================================================
     const revLoanACreate = await createAsBorrower({
@@ -761,7 +772,7 @@ async function main(): Promise<void> {
     });
     const revLoanA = (revLoanACreate.json ?? {}) as Record<string, any>;
     const revLoanBCreate = await createAsBorrower({
-      eventId: eventP1.id,
+      eventId: eventParticipant.id,
       notes: "revocation-b",
       materiels: [
         { materielId: matLink.id, materielName: "Faux", quantity: 1 },
@@ -788,16 +799,16 @@ async function main(): Promise<void> {
       .map((event) => String(event?.id ?? ""))
       .sort();
     const expectedEventIds = [
-      eventP1.id,
+      eventParticipant.id,
       eventLife.id,
       eventLifeTeams.id,
     ].sort();
     const excludedEventIds = [
-      eventP1Teams.id,
+      eventParticipantTeams.id,
       eventCanceled.id,
       eventArchive.id,
       eventPast.id,
-      eventNonP1.id,
+      eventNonParticipant.id,
     ];
     const activeLoans = Array.isArray(spaceActiveRes.json?.loans)
       ? (spaceActiveRes.json.loans as any[])
@@ -852,7 +863,9 @@ async function main(): Promise<void> {
     const keptAfterRevoke = keptLoan.id ? await adminLoan(keptLoan.id) : null;
     const revRowsA = revLoanA.id ? await rowsByLoan(revLoanA.id) : [];
     const revRowsB = revLoanB.id ? await rowsByLoan(revLoanB.id) : [];
-    const eventP1RowsAfterRevoke = await rowsByEvent(eventP1.id);
+    const eventParticipantRowsAfterRevoke = await rowsByEvent(
+      eventParticipant.id,
+    );
     const eventLifeRowsAfterRevoke = await rowsByEvent(eventLife.id);
     const keptRowsAfterRevoke = keptLoan.id
       ? await rowsByLoanInEvent(keptLoan.id, eventLife.id)
@@ -872,14 +885,14 @@ async function main(): Promise<void> {
         keptAfterRevoke?.status === "accepted" &&
         revRowsA.length === 0 &&
         revRowsB.length === 0 &&
-        eventP1RowsAfterRevoke.length === 0 &&
+        eventParticipantRowsAfterRevoke.length === 0 &&
         eventLifeRowsAfterRevoke.length === 3 &&
         !eventLifeRowsAfterRevoke.some((row) => row.loanId === revLoanA.id) &&
         keptRowsAfterRevoke.length === 1 &&
         keptRowsAfterRevoke[0]?.status === "confirmed" &&
         cycleRowsAfterRevoke.length === 2 &&
         cycleRowsAfterRevoke.find((row) => row.groupId)?.status === "confirmed",
-      `→ revoke=${revokeRes.status}:${messageOf(revokeRes)}:${revokeRes.json?.status} revA=${revLoanAAfter?.status} revB=${revLoanBAfter?.status} kept=${keptAfterRevoke?.status} rowsA=${revRowsA.length} rowsB=${revRowsB.length} eventP1=${eventP1RowsAfterRevoke.length} eventLife=${eventLifeRowsAfterRevoke.length} keptRows=${keptRowsAfterRevoke.length}/${keptRowsAfterRevoke[0]?.status} cycleRows=${cycleRowsAfterRevoke.length}/${cycleRowsAfterRevoke.find((row) => row.groupId)?.status}`,
+      `→ revoke=${revokeRes.status}:${messageOf(revokeRes)}:${revokeRes.json?.status} revA=${revLoanAAfter?.status} revB=${revLoanBAfter?.status} kept=${keptAfterRevoke?.status} rowsA=${revRowsA.length} rowsB=${revRowsB.length} eventParticipant=${eventParticipantRowsAfterRevoke.length} eventLife=${eventLifeRowsAfterRevoke.length} keptRows=${keptRowsAfterRevoke.length}/${keptRowsAfterRevoke[0]?.status} cycleRows=${cycleRowsAfterRevoke.length}/${cycleRowsAfterRevoke.find((row) => row.groupId)?.status}`,
     );
 
     // =====================================================================
@@ -981,7 +994,7 @@ async function main(): Promise<void> {
 
   console.log(
     failures.length === 0
-      ? "VERDICT global: ok — lien emprunteur vers evenement (creation P1, refus, edition A vers B, inchange, hors fenetre, detachement, cycle acceptation/retour/annulation/revocation, space active/revoked, superuser)"
+      ? "VERDICT global: ok — lien emprunteur vers evenement (creation avec participation, refus, edition A vers B, inchange, hors fenetre, detachement, cycle acceptation/retour/annulation/revocation, space active/revoked, superuser)"
       : `VERDICT global: FAIL — ${failures.length} vérification(s) en échec`,
   );
   if (failures.length > 0) {

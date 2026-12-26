@@ -22,7 +22,9 @@
  *   - `creates` : lignes complètes à créer (ids dérivés déterministes) ;
  *   - `updates` : `[{ id, fields }]` (seuls les champs modifiés) ;
  *   - `deleteIds` : ids à supprimer.
- * Pure, déterministe et indépendante de l'ordre des lignes.
+ * Pure, déterministe et indépendante de l'ordre des lignes. Propriété de
+ * l'invariant : `docs/adr/0033` (projection `event_materiel` écrite
+ * exclusivement côté serveur).
  *
  * Règles portées :
  *   - statut d'allocation dérivé du statut du prêt (jamais `to_find`) :
@@ -174,7 +176,7 @@ function collectReferencedHeaders(rows, deletedSet, creates) {
 }
 
 /**
- * Supprime les headers auto-créés devenus vides (D5) après application des
+ * Supprime les headers auto-créés devenus vides après application des
  * suppressions planifiées ; un header encore référencé reste tel quel.
  */
 function sweepEmptyAutoHeaders(rows, deletedSet, creates) {

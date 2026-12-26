@@ -16,7 +16,7 @@
  *     (`dateEnd` vide ou ≥ jour serveur UTC, `dateEnd` au format PB
  *     `YYYY-MM-DD 00:00:00.000Z`), lignes conservées pour un événement passé
  *     (`loanId` mort toléré), lignes manuelles intactes, header auto vide
- *     balayé (D5) ;
+ *     balayé ;
  *   - `event-loan-reduce` : réduction via le planificateur (allocation cible
  *     mise à jour, allocation 0 et header auto vidé supprimés, header manuel
  *     intact), entrée `event_reduced`, gardes (baisse seule, phase,

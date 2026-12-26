@@ -15,8 +15,9 @@
  *     catalogue `materiel` de l'équipe relu frais, événement cible relu frais
  *     (record `events` + `events.teams` → `teams.members`, jour serveur UTC)
  *     quand `eventId` est soumis, validation du payload (lien `eventId` sous
- *     P1 `lib/event-participant.js`, dates, items/quantités/stock exploitable
- *     par `lib/borrower-loan-validation.js`, notes) ;
+ *     prédicat participant (`lib/event-participant.js`), dates,
+ *     items/quantités/stock exploitable par `lib/borrower-loan-validation.js`,
+ *     notes) ;
  *   - succès : champs d'identité et de forme FORCÉS côté serveur par la lib
  *     (`lib/borrower-loan-create.js`), `e.next()` dans la transaction, puis
  *     projection `event_materiel` planifiée par
@@ -108,8 +109,8 @@ onRecordCreateRequest(function (e) {
       }
       return copy;
     });
-    // D5 : un header auto-créé partagé par un autre prêt reste dans son
-    // événement avec son id dérivé d'origine ; en cas de collision constatée
+    // Header auto-créé partagé par un autre prêt : reste dans son événement
+    // avec son id dérivé d'origine ; en cas de collision constatée
     // dans l'événement cible, l'id du header (et le groupId de ses
     // allocations dans le plan) est re-dérivé avec l'événement cible.
     var takenIds = {};
@@ -370,7 +371,6 @@ onRecordCreateRequest(function (e) {
             id: freshLoan.id,
             status: freshLoan.getString("status") || "",
             eventId: createdEventId,
-            eventName: decision.fields.eventName || "",
             ownerName: freshLoan.getString("ownerName") || "",
             responsibleName: freshLoan.getString("responsibleName") || "",
           },

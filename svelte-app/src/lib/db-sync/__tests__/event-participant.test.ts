@@ -1,5 +1,5 @@
 /**
- * Prédicat participant P1 — lib pure autonome
+ * Prédicat participant d'un événement — lib pure autonome
  * `pocketbase/pb_hooks/lib/event-participant.js` : créateur, `guestUsers`,
  * membres des équipes liées (`teamsMembers` aplatis).
  */
@@ -25,7 +25,7 @@ const mod = participantModule as unknown as ParticipantModule;
 
 const EMPTY_FACT = { createdBy: "", guestUsers: [], teamsMembers: [] };
 
-describe("isEventParticipant — prédicat P1", () => {
+describe("isEventParticipant — prédicat participant", () => {
   it("créateur de l'événement", () => {
     expect(
       mod.isEventParticipant(

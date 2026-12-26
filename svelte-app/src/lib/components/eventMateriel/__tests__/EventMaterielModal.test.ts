@@ -15,13 +15,13 @@
  *  - suppression → ConfirmModal puis deleteItemAndRemoveFromLoan, avec la
  *    cascade header → allocations
  *  - réattachement d'une allocation à un autre besoin (select natif
- *    pilotable en happy-dom, contrairement au driver click-through) ; à
- *    quantité différente, l'ancien besoin survit — le nettoyage de
- *    l'orphelin (quantité égale) n'est PAS épinglé : la re-vérification
- *    du store lit le bridge liveQuery juste après l'await du link, la
- *    branche est sensible au timing (voir rapport de run, Findings)
- *  - liaison d'un item venu d'un emprunt à un besoin existant → statut
- *    to_check (une allocation ne reste jamais « à trouver »)
+ *    pilotable en happy-dom, contrairement au driver click-through) : un
+ *    header manuel vide n'est jamais supprimé implicitement ; un header
+ *    auto-créé (`loanId`) devenu vide est supprimé même si sa quantité a
+ *    été éditée
+ *  - liaison du header auto-créé d'un emprunt à un besoin existant → ses
+ *    allocations sont rattachées à la cible et le header vidé est supprimé ;
+ *    le statut d'une allocation de prêt n'est jamais écrit par le client
  *  - garde de fermeture : Échap sur formulaire sale passe par le
  *    sous-dialogue (canal window de ModalContainer)
  */
@@ -391,8 +391,8 @@ describe("EventMaterielModal — réattachement et liaison", () => {
       100,
       flushSync,
     );
-    // L'ancien besoin survit : quantité (5) différente de l'allocation
-    // déplacée (2), le nettoyage automatique ne s'applique pas
+    // L'ancien besoin survit : header manuel (sans marqueur `loanId`), le
+    // nettoyage borné au marqueur d'auto-création ne s'applique pas
     expect(
       eventMaterielStore.items.find((i) => i.id === TEST_EM_HEADER_ID),
     ).toBeDefined();
@@ -405,7 +405,7 @@ describe("EventMaterielModal — réattachement et liaison", () => {
     expect(toastStub.info).not.toHaveBeenCalled();
   });
 
-  it("lier un item venu d'un emprunt à un besoin existant passe son statut à « à vérifier »", async () => {
+  it("lier le header auto-créé d'un emprunt à un besoin existant rattache son allocation et supprime le header vidé, statut inchangé", async () => {
     await seedAndInit([
       makeEventMaterielRecord({ name: "Tables pliantes", quantity: 4 }),
       makeEventMaterielRecord({
@@ -413,6 +413,17 @@ describe("EventMaterielModal — réattachement et liaison", () => {
         name: "Gastro 1/1 (10cm)",
         quantity: 3,
         loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+        fromTeamName: "Team One",
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: "Gastro 1/1 (10cm)",
+        quantity: 3,
+        status: "confirmed",
+        groupId: TEST_EM_LOANITEM_ID,
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
         fromTeamName: "Team One",
       }),
     ]);
@@ -425,19 +436,168 @@ describe("EventMaterielModal — réattachement et liaison", () => {
     linkButton.click();
 
     await waitForCondition(
-      () => toastStub.track.mock.calls.length > 0,
-      "la liaison est partie (track)",
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_ALLOC_ID)
+          ?.groupId === TEST_EM_HEADER_ID,
+      "l'allocation de l'emprunt est rattachée à la cible",
+      100,
+      flushSync,
+    );
+    const allocation = eventMaterielStore.items.find(
+      (i) => i.id === TEST_EM_ALLOC_ID,
+    )!;
+    expect(allocation.status).toBe("confirmed");
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_LOANITEM_ID) ===
+        undefined,
+      "le header auto-créé vidé est supprimé",
+      100,
+      flushSync,
+    );
+    expect(
+      eventMaterielStore.items.find((i) => i.id === TEST_EM_HEADER_ID),
+    ).toBeDefined();
+  });
+
+  it("rattacher une allocation de prêt à un autre besoin n'écrit pas son statut", async () => {
+    await seedAndInit([
+      makeEventMaterielRecord({ name: "Gastro 1/1 (10cm)", quantity: 2 }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: "Gastro 1/1 (10cm)",
+        status: "to_find",
+        groupId: TEST_EM_HEADER_ID,
+        quantity: 2,
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER2_ID,
+        name: "Tables pliantes",
+        quantity: 4,
+      }),
+    ]);
+    const { target } = mountModal({ itemId: TEST_EM_ALLOC_ID });
+
+    const select = [...target.querySelectorAll("select")].find((s) =>
+      s.textContent?.includes("Choisir un besoin"),
+    )!;
+    setSelectValue(select, TEST_EM_HEADER2_ID);
+    reattachButton(target).click();
+
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_ALLOC_ID)
+          ?.groupId === TEST_EM_HEADER2_ID,
+      "l'allocation de prêt est rattachée au second besoin",
+      100,
+      flushSync,
+    );
+    expect(
+      eventMaterielStore.items.find((i) => i.id === TEST_EM_ALLOC_ID)!.status,
+    ).toBe("to_find");
+    // Ancien header manuel (sans `loanId`) : jamais supprimé implicitement
+    expect(
+      eventMaterielStore.items.find((i) => i.id === TEST_EM_HEADER_ID),
+    ).toBeDefined();
+    expect(toastStub.info).not.toHaveBeenCalled();
+  });
+
+  it("supprime l'ancien header auto-créé devenu vide même si sa quantité a été éditée", async () => {
+    await seedAndInit([
+      // Quantité du header éditée (5) ≠ quantité de l'allocation (2) :
+      // le marqueur `loanId` décide, pas l'égalité de quantité.
+      makeEventMaterielRecord({
+        name: "Gastro 1/1 (10cm)",
+        quantity: 5,
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: "Gastro 1/1 (10cm)",
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        quantity: 2,
+        loanId: TEST_LOAN_ID,
+        sourceMaterielId: TEST_MATERIEL_ID,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER2_ID,
+        name: "Tables pliantes",
+        quantity: 4,
+      }),
+    ]);
+    const { target } = mountModal({ itemId: TEST_EM_ALLOC_ID });
+
+    const select = [...target.querySelectorAll("select")].find((s) =>
+      s.textContent?.includes("Choisir un besoin"),
+    )!;
+    setSelectValue(select, TEST_EM_HEADER2_ID);
+    reattachButton(target).click();
+
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_ALLOC_ID)
+          ?.groupId === TEST_EM_HEADER2_ID,
+      "l'allocation est rattachée au second besoin",
       100,
       flushSync,
     );
     await waitForCondition(
-      () => itemByName("Gastro 1/1 (10cm)")!.groupId === TEST_EM_HEADER_ID,
-      "l'item est lié au besoin",
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_HEADER_ID) ===
+        undefined,
+      "le header auto-créé vidé est supprimé",
       100,
       flushSync,
     );
-    const linked = itemByName("Gastro 1/1 (10cm)")!;
-    expect(linked.status).toBe("to_check");
+    await waitForCondition(
+      () => toastStub.info.mock.calls.length > 0,
+      "le toast signale la suppression du header orphelin",
+      100,
+      flushSync,
+    );
+  });
+
+  it("conserve l'ancien header manuel vide même à quantité égale", async () => {
+    await seedAndInit([
+      makeEventMaterielRecord({ name: "Gastro 1/1 (10cm)", quantity: 2 }),
+      makeEventMaterielRecord({
+        id: TEST_EM_ALLOC_ID,
+        name: "Gastro 1/1 (10cm)",
+        status: "confirmed",
+        groupId: TEST_EM_HEADER_ID,
+        who: "Jean",
+        quantity: 2,
+      }),
+      makeEventMaterielRecord({
+        id: TEST_EM_HEADER2_ID,
+        name: "Tables pliantes",
+        quantity: 4,
+      }),
+    ]);
+    const { target } = mountModal({ itemId: TEST_EM_ALLOC_ID });
+
+    const select = [...target.querySelectorAll("select")].find((s) =>
+      s.textContent?.includes("Choisir un besoin"),
+    )!;
+    setSelectValue(select, TEST_EM_HEADER2_ID);
+    reattachButton(target).click();
+
+    await waitForCondition(
+      () =>
+        eventMaterielStore.items.find((i) => i.id === TEST_EM_ALLOC_ID)
+          ?.groupId === TEST_EM_HEADER2_ID,
+      "l'allocation est rattachée au second besoin",
+      100,
+      flushSync,
+    );
+    expect(
+      eventMaterielStore.items.find((i) => i.id === TEST_EM_HEADER_ID),
+    ).toBeDefined();
+    expect(toastStub.info).not.toHaveBeenCalled();
   });
 
   it("un itemId inconnu affiche « Item introuvable »", async () => {

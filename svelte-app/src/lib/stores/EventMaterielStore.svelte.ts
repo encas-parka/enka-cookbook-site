@@ -849,15 +849,45 @@ export class EventMaterielStore {
     return Array.from(values).sort();
   }
 
+  /**
+   * Rattache une ligne à un header (besoin). Pour le header auto-créé d'un
+   * prêt (`loanId` non vide, `groupId` vide), le geste porte sur ses
+   * allocations : chacune est rattachée à la cible (`groupId` seul), puis le
+   * header vidé est supprimé (marqueur `loanId`). Une ligne de prêt sans
+   * allocation enfant (cas historique) reste un simple rattachement de
+   * `groupId`. Le statut n'est jamais écrit sur une ligne de prêt (le statut
+   * d'une allocation est dérivé du prêt par le serveur) ; pour une ligne hors
+   * prêt, l'invariant « une allocation ne reste pas "to_find" » s'applique.
+   */
   async linkToHeader(itemId: string, headerId: string | null): Promise<void> {
+    const item = this.#items?.get(itemId);
+
+    // Header auto-créé d'un prêt : déplacer ses allocations puis supprimer le
+    // header vidé. Les erreurs des écritures unitaires remontent : pas de
+    // succès silencieux.
+    if (headerId && item && item.loanId && !item.groupId) {
+      const allocations = this.getAllocationsForHeader(itemId);
+      if (allocations.length > 0) {
+        for (const allocation of allocations) {
+          await this.updateItem(allocation.id, { groupId: headerId });
+        }
+        await this.deleteItem(itemId);
+        return;
+      }
+    }
+
     const updateData: UpdateEventMaterielData = { groupId: headerId };
 
     // Invariant : quand on attache à un header, le statut ne peut pas être "to_find"
-    if (headerId) {
-      const item = this.#items?.get(itemId);
-      if (item && this.resolveStatus(item) === "to_find") {
-        updateData.status = "to_check";
-      }
+    // — lignes hors prêt seulement : le statut d'une allocation de prêt est
+    // dérivé du prêt par le serveur.
+    if (
+      headerId &&
+      item &&
+      !item.loanId &&
+      this.resolveStatus(item) === "to_find"
+    ) {
+      updateData.status = "to_check";
     }
 
     await this.updateItem(itemId, updateData);
@@ -865,8 +895,9 @@ export class EventMaterielStore {
 
   /**
    * Rattache une allocation à un nouveau header et nettoie l'ancien header
-   * s'il se retrouve vide (0 allocations) et que sa quantité correspond
-   * à celle de l'allocation déplacée (→ header probablement auto-créé).
+   * s'il se retrouve vide (0 allocations) et qu'il porte le marqueur
+   * d'auto-création (`loanId` non vide). Un header manuel vide n'est jamais
+   * supprimé implicitement par ce geste.
    */
   async reattachAndCleanup(
     itemId: string,
@@ -883,24 +914,20 @@ export class EventMaterielStore {
     }
 
     const oldHeaderId = item.groupId;
-    const allocationQty = item.quantity ?? 0;
     const oldHeader = this.#items?.get(oldHeaderId);
 
     // Effectuer le rattachement
     await this.linkToHeader(itemId, newHeaderId);
 
-    // Re-vérifier après le link : un événement realtime a pu ajouter une allocation
-    // au vieux header entre le moment où on a capturé l'état et maintenant
+    // Re-vérifier après le link : une allocation ajoutée entre-temps (realtime)
+    // peut encore occuper l'ancien header ; l'allocation déplacée est exclue
+    // du décompte (le pont liveQuery n'a pas forcément rejoué sa nouvelle ligne).
     const remainingAllocations = this.#itemsList.filter(
-      (i) => i.groupId === oldHeaderId,
+      (i) => i.groupId === oldHeaderId && i.id !== itemId,
     ).length;
 
-    // Nettoyage : header vide + quantités identiques → suppression automatique
-    if (
-      remainingAllocations === 0 &&
-      oldHeader &&
-      (oldHeader.quantity ?? 0) === allocationQty
-    ) {
+    // Nettoyage borné au marqueur d'auto-création (`loanId`)
+    if (remainingAllocations === 0 && oldHeader && oldHeader.loanId) {
       await this.deleteItem(oldHeaderId);
       return { orphanDeleted: true, orphanName: oldHeader.name || "Sans nom" };
     }

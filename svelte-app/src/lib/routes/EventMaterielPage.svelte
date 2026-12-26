@@ -62,7 +62,6 @@
     SortDirection,
     SortOption,
   } from "$lib/components/ui/SortMenu.svelte";
-  import type { EventMateriel } from "$lib/types/pb";
   import type {
     CreateEventMaterielData,
     EventMaterielFilters as EventMaterielFilterOptions,
@@ -109,7 +108,6 @@
   let needsPresetTeamId = $state("");
   let needsPresetSegment = $state<MaterielNeedsSegment>("");
   let needsPresetSearch = $state("");
-  let deleteTarget = $state<EventMateriel | null>(null);
   let editLoanId = $state<string | null>(null);
   let importLoanModalOpen = $state(false);
   let importTeamId = $state<string | null>(null);
@@ -501,22 +499,6 @@
   function closeMaterielModal() {
     materielModalOpen = false;
     materielModalId = null;
-  }
-
-  function confirmDelete(item: EventMateriel) {
-    deleteTarget = item;
-  }
-
-  async function handleDelete() {
-    if (!allowWrite()) return;
-    if (!deleteTarget) return;
-    try {
-      await eventMaterielStore.deleteItem(deleteTarget.id);
-      toastService.success("Item supprimé");
-    } catch (err) {
-      reportActionError(err, { context: "EventMaterielPage.delete" });
-    }
-    deleteTarget = null;
   }
 
   async function handleAllocation(allocationData: {
@@ -1034,17 +1016,6 @@
     </div>
   {/each}
 </div>
-
-<!-- Modal de confirmation suppression -->
-<ConfirmModal
-  isOpen={!!deleteTarget}
-  title="Supprimer cet item ?"
-  message={deleteTarget
-    ? `Supprimer « ${deleteTarget.name} » de la liste de matériel ?`
-    : ""}
-  onConfirm={handleDelete}
-  onCancel={() => (deleteTarget = null)}
-/>
 
 <!-- Modal unifiée ajout/édition de matériel -->
 <EventMaterielModal

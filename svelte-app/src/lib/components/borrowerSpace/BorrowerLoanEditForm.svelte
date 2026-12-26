@@ -17,6 +17,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     updateBorrowerLoan,
+    NOTES_MAX_LENGTH,
     type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
@@ -47,7 +48,6 @@
     dirty = $bindable(false),
   }: Props = $props();
 
-  const NOTES_MAX_LENGTH = 500;
   const initial = untrack(() => ({
     start: toInputDate(loan.startDate),
     end: toInputDate(loan.endDate),

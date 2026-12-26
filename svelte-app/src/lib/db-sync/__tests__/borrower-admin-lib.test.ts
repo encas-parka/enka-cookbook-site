@@ -257,6 +257,7 @@ describe("borrower-admin — révocation", () => {
       entryId: "newentry0000001",
       mergeModifications: trace.mergeModifications,
       decideLoanClosure: trace.decideLoanClosure,
+      closureFields: trace.closureFields,
     });
 
     expect(plan.fields.status).toBe("canceled");
@@ -274,6 +275,19 @@ describe("borrower-admin — révocation", () => {
         action: "amended",
       },
     ]);
+  });
+
+  it("planAskedLoanCancel exige closureFields injecté", () => {
+    expect(() =>
+      admin.planAskedLoanCancel({
+        loan: { status: "asked", modifications: [] },
+        actor: ACTOR,
+        nowIso: "2026-12-25T10:00:00.000Z",
+        entryId: "newentry0000001",
+        mergeModifications: trace.mergeModifications,
+        decideLoanClosure: trace.decideLoanClosure,
+      }),
+    ).toThrow(/closureFields/);
   });
 
   it("generateEntryId régénère tant que l'entryId est déjà journalisé", () => {

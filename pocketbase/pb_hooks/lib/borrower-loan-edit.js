@@ -19,27 +19,35 @@
  *   - `canCancelLoan` : annulation active (`asked` ou `accepted` jusqu'au jour
  *     de début inclus) et révoquée (`accepted` seulement, même fenêtre) ;
  *   - `decideBorrowerLoanUpdate` : idempotence par `entryId` conditionnée à
- *     l'état et à la fenêtre, validation identique à la création (dates
+ *     l'état et à la fenêtre, validation alignée sur la création : dates
  *     calendaires analysées par `parseValidDay` injecté depuis
- *     `lib/borrower-calendar.js`, avec `startDate < endDate`, items uniques du
- *     catalogue frais, quantité entière bornée au stock exploitable, nom
- *     d'item écrasé par le catalogue courant, note ≤ 500 points de code,
- *     plafond de 5 demandes `asked` du couple en excluant le prêt courant),
- *     entrée `amended` fusionnée par la lib de traçabilité avec l'acteur de
- *     session ;
+ *     `lib/borrower-calendar.js`, avec `startDate < endDate`, items validés
+ *     par `validateLoanItems` injecté depuis `lib/borrower-loan-validation.js`
+ *     (contrat unique avec la création : uniques du catalogue frais, quantité
+ *     entière bornée au stock exploitable, nom d'item écrasé par le catalogue
+ *     courant), note chaîne (non-chaîne refusée `invalidNotes`) ≤ 500 points
+ *     de code, plafond de 5 demandes `asked` du couple en excluant le prêt
+ *     courant ; entrée `amended` fusionnée par la lib de traçabilité avec
+ *     l'acteur de session ;
  *   - `decideBorrowerLoanCancel` : idempotence `entryId` + statut `canceled`,
  *     prêt terminal sans `entryId` refusé « Prêt déjà clos. », passage
- *     `canceled` avec tampon de clôture (`decideLoanClosure`), entrée
- *     `amended` fusionnée ; aucune projection d'événement ;
+ *     `canceled` avec tampon de clôture (`decideLoanClosure` et `closureFields`
+ *     injectés de `lib/materiel-loan-trace.js`), entrée `amended` fusionnée ;
+ *     aucune projection d'événement ;
  *   - `validateReturnPayload` / `decideBorrowerLoanReturn` : déclaration de
  *     retour (`lostQuantity`/`brokenQuantity` par item du prêt, note ≤ 500),
  *     réglage `allowBorrowerReturn` requis, prêt `accepted` seulement,
  *     idempotence `entryId` + statut `completed`, plan de stock relatif
  *     (refus perte > stock frais, `quantity -= lost`, `repairQuantity +=
- *     broken`) et clôture `completed` tamponnée avec journal `amended`.
+ *     broken`) et clôture `completed` tamponnée (`closureFields` injecté) avec
+ *     journal `amended`.
  *
- * Fonctions pures : faits frais, `parseValidDay` (`lib/borrower-calendar.js`)
- * et helpers de la lib de traçabilité injectés par le handler (ou les tests).
+ * `readEntries` filtre les éléments non-objets comme
+ * `materiel-loan-trace.js::parseModifications` (parité testée).
+ *
+ * Fonctions pures : faits frais, `parseValidDay` (`lib/borrower-calendar.js`),
+ * `validateLoanItems` (`lib/borrower-loan-validation.js`) et helpers de la lib
+ * de traçabilité injectés par le handler (ou les tests).
  * Style local `var`/function conservé par cohérence (goja accepte l'ES2020
  * courant).
  */
@@ -83,14 +91,6 @@ var MESSAGES = {
   entryAlreadyUsed: "Ce geste a déjà été enregistré dans un autre état.",
   invalidDate: "Date de début ou de fin invalide.",
   invalidDateOrder: "La date de fin doit être postérieure à la date de début.",
-  emptyItems: "Aucun matériel dans la demande d'emprunt.",
-  invalidItem: "Matériel invalide dans la demande d'emprunt.",
-  duplicateItem: "Matériel en double dans la demande d'emprunt.",
-  unknownItem: "Matériel inconnu dans le catalogue de l'équipe.",
-  invalidQuantity: "Quantité invalide pour {{name}}.",
-  outOfStock: "Stock indisponible pour {{name}}.",
-  quantityExceedsStock:
-    "Quantité demandée supérieure au stock disponible pour {{name}}.",
   notesTooLong: "Note trop longue (500 caractères maximum).",
   invalidNotes: "Note invalide.",
   askedCapReached:
@@ -148,14 +148,6 @@ function isInteger(value) {
   );
 }
 
-function exploitableStock(materiel) {
-  var quantity = Number(materiel && materiel.quantity);
-  var repair = Number(materiel && materiel.repairQuantity);
-  if (!isFinite(quantity)) quantity = 0;
-  if (!isFinite(repair)) repair = 0;
-  return quantity - repair;
-}
-
 function isValidEntryId(entryId) {
   return (
     typeof entryId === "string" &&
@@ -174,7 +166,13 @@ function readEntries(raw) {
       return [];
     }
   }
-  return Array.isArray(value) ? value : [];
+  if (!Array.isArray(value)) return [];
+  var out = [];
+  for (var i = 0; i < value.length; i++) {
+    var item = value[i];
+    if (item && typeof item === "object") out.push(item);
+  }
+  return out;
 }
 
 function hasEntryId(loan, entryId) {
@@ -418,65 +416,6 @@ function canReturnLoan(loan, borrowerStatus, allowBorrowerReturn) {
   return allowBorrowerReturn === true;
 }
 
-function validateItems(submittedItems, catalogueRaw) {
-  if (!Array.isArray(submittedItems) || submittedItems.length === 0) {
-    return { ok: false, message: MESSAGES.emptyItems };
-  }
-  var catalogue = Array.isArray(catalogueRaw) ? catalogueRaw : [];
-  var byId = {};
-  for (var c = 0; c < catalogue.length; c++) {
-    var entry = catalogue[c];
-    if (!entry || typeof entry.id !== "string" || !entry.id) continue;
-    byId[entry.id] = {
-      name: typeof entry.name === "string" ? entry.name : "",
-      stock: exploitableStock(entry),
-    };
-  }
-  var items = [];
-  var seen = {};
-  for (var i = 0; i < submittedItems.length; i++) {
-    var item = submittedItems[i];
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      return { ok: false, message: MESSAGES.invalidItem };
-    }
-    var materielId = typeof item.materielId === "string" ? item.materielId : "";
-    if (!materielId) return { ok: false, message: MESSAGES.invalidItem };
-    if (seen[materielId]) {
-      return { ok: false, message: MESSAGES.duplicateItem };
-    }
-    seen[materielId] = true;
-    if (!hasOwn(byId, materielId)) {
-      return { ok: false, message: MESSAGES.unknownItem };
-    }
-    var known = byId[materielId];
-    var quantity = item.quantity;
-    if (!isInteger(quantity) || quantity < 1) {
-      return {
-        ok: false,
-        message: messageFor(MESSAGES.invalidQuantity, known.name),
-      };
-    }
-    if (known.stock <= 0) {
-      return {
-        ok: false,
-        message: messageFor(MESSAGES.outOfStock, known.name),
-      };
-    }
-    if (quantity > known.stock) {
-      return {
-        ok: false,
-        message: messageFor(MESSAGES.quantityExceedsStock, known.name),
-      };
-    }
-    items.push({
-      materielId: materielId,
-      materielName: known.name,
-      quantity: quantity,
-    });
-  }
-  return { ok: true, items: items };
-}
-
 function appendAmendedEntry(facts, entryId) {
   var loan = facts.loan || {};
   var stored = readEntries(loan.modifications);
@@ -508,6 +447,8 @@ function appendAmendedEntry(facts, entryId) {
  * @param {object} facts faits frais collectés par le handler
  * @param {Function} facts.parseValidDay analyse de jour obligatoire
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
+ * @param {Function} facts.validateLoanItems validation des items obligatoire
+ *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
  * @returns {{action: "noop"}
  *   | {action: "update", fields: Object}
  *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
@@ -518,6 +459,12 @@ function decideBorrowerLoanUpdate(facts) {
   if (typeof parseValidDay !== "function") {
     throw new Error(
       "decideBorrowerLoanUpdate: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
+  var validateLoanItems = input.validateLoanItems;
+  if (typeof validateLoanItems !== "function") {
+    throw new Error(
+      "decideBorrowerLoanUpdate: validateLoanItems requis (lib/borrower-loan-validation.js)",
     );
   }
   var actor = input.actor || {};
@@ -615,7 +562,7 @@ function decideBorrowerLoanUpdate(facts) {
   if (hasOwn(submitted, "startDate")) outFields.startDate = resultStart;
   if (hasOwn(submitted, "endDate")) outFields.endDate = resultEnd;
   if (hasOwn(submitted, "materiels")) {
-    var itemsResult = validateItems(submitted.materiels, input.catalogue);
+    var itemsResult = validateLoanItems(submitted.materiels, input.catalogue);
     if (!itemsResult.ok) {
       return refuse("bad_request", itemsResult.message);
     }
@@ -652,6 +599,8 @@ function decideBorrowerLoanUpdate(facts) {
  * @param {object} facts
  * @param {Function} facts.parseValidDay analyse de jour obligatoire
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
+ * @param {Function} facts.closureFields mapping du tampon de clôture
+ *   obligatoire (`closureFields` de `lib/materiel-loan-trace.js`)
  * @returns {{action: "noop"}
  *   | {action: "cancel", fields: Object}
  *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
@@ -662,6 +611,12 @@ function decideBorrowerLoanCancel(facts) {
   if (typeof parseValidDay !== "function") {
     throw new Error(
       "decideBorrowerLoanCancel: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
+  var closureFields = input.closureFields;
+  if (typeof closureFields !== "function") {
+    throw new Error(
+      "decideBorrowerLoanCancel: closureFields requis (lib/materiel-loan-trace.js)",
     );
   }
   var actor = input.actor || {};
@@ -700,26 +655,18 @@ function decideBorrowerLoanCancel(facts) {
         })
       : "stamp";
 
+  var stamp = closureFields(closure, {
+    loan: loan,
+    actor: actor,
+    nowIso: input.nowIso,
+  });
   var fields = {
     status: "canceled",
     modifications: JSON.stringify(appendAmendedEntry(input, entryId)),
+    completedAt: stamp.completedAt,
+    completedById: stamp.completedById,
+    completedByName: stamp.completedByName,
   };
-  if (closure === "stamp") {
-    fields.completedAt = input.nowIso || "";
-    fields.completedById = typeof actor.id === "string" ? actor.id : "";
-    fields.completedByName = typeof actor.name === "string" ? actor.name : "";
-  } else if (closure === "keep") {
-    fields.completedAt =
-      typeof loan.completedAt === "string" ? loan.completedAt : "";
-    fields.completedById =
-      typeof loan.completedById === "string" ? loan.completedById : "";
-    fields.completedByName =
-      typeof loan.completedByName === "string" ? loan.completedByName : "";
-  } else {
-    fields.completedAt = "";
-    fields.completedById = "";
-    fields.completedByName = "";
-  }
   return { action: "cancel", fields: fields };
 }
 
@@ -749,6 +696,8 @@ function isNonNegativeInteger(value) {
  * @param {string} facts.nowIso horodatage serveur
  * @param {Function} [facts.mergeModifications] fusion du journal
  * @param {Function} [facts.decideLoanClosure] tampon de clôture
+ * @param {Function} facts.closureFields mapping du tampon de clôture
+ *   obligatoire (`closureFields` de `lib/materiel-loan-trace.js`)
  * @returns {{action: "noop"}
  *   | {action: "return", fields: Object,
  *      stockUpdates: Array<{id: string, quantity: number,
@@ -757,6 +706,12 @@ function isNonNegativeInteger(value) {
  */
 function decideBorrowerLoanReturn(facts) {
   var input = facts || {};
+  var closureFields = input.closureFields;
+  if (typeof closureFields !== "function") {
+    throw new Error(
+      "decideBorrowerLoanReturn: closureFields requis (lib/materiel-loan-trace.js)",
+    );
+  }
   var actor = input.actor || {};
   var loan = input.loan || {};
 
@@ -933,29 +888,21 @@ function decideBorrowerLoanReturn(facts) {
         })
       : "stamp";
 
+  var stamp = closureFields(closure, {
+    loan: loan,
+    actor: actor,
+    nowIso: input.nowIso,
+  });
   var fields = {
     status: "completed",
     returnedAt: input.nowIso || "",
     returnNotes: returnNotes,
     materiels: JSON.stringify(outItems),
     modifications: JSON.stringify(appendAmendedEntry(input, entryId)),
+    completedAt: stamp.completedAt,
+    completedById: stamp.completedById,
+    completedByName: stamp.completedByName,
   };
-  if (closure === "stamp") {
-    fields.completedAt = input.nowIso || "";
-    fields.completedById = typeof actor.id === "string" ? actor.id : "";
-    fields.completedByName = typeof actor.name === "string" ? actor.name : "";
-  } else if (closure === "keep") {
-    fields.completedAt =
-      typeof loan.completedAt === "string" ? loan.completedAt : "";
-    fields.completedById =
-      typeof loan.completedById === "string" ? loan.completedById : "";
-    fields.completedByName =
-      typeof loan.completedByName === "string" ? loan.completedByName : "";
-  } else {
-    fields.completedAt = "";
-    fields.completedById = "";
-    fields.completedByName = "";
-  }
   return { action: "return", fields: fields, stockUpdates: stockUpdates };
 }
 
@@ -969,8 +916,9 @@ module.exports = {
   ENTRY_ID_MAX_LENGTH: ENTRY_ID_MAX_LENGTH,
   MESSAGES: MESSAGES,
   codePointLength: codePointLength,
-  exploitableStock: exploitableStock,
+  isTerminalStatus: isTerminalStatus,
   isValidEntryId: isValidEntryId,
+  readEntries: readEntries,
   getBorrowerLoanEditPolicy: getBorrowerLoanEditPolicy,
   canCancelLoan: canCancelLoan,
   validateUpdatePayload: validateUpdatePayload,

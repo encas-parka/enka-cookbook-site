@@ -18,6 +18,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     createBorrowerLoanRequest,
+    NOTES_MAX_LENGTH,
     type BorrowerSpaceCatalogueItem,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
@@ -44,8 +45,6 @@
     onPeriodChange,
     onCreated,
   }: Props = $props();
-
-  const NOTES_MAX_LENGTH = 500;
 
   let startDate = $state("");
   let endDate = $state("");

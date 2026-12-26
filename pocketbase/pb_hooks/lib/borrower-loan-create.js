@@ -19,9 +19,11 @@
  *     depuis `lib/borrower-calendar.js`) ; `materiels` non vide, items
  *     `{materielId, quantity}` uniques, au catalogue frais de l'équipe,
  *     quantité entière >= 1 et <= stock exploitable (`quantity -
- *     repairQuantity`, stock <= 0 refusé) ; `notes` <= 500 points de code ;
- *     plafond de 5 demandes `asked` simultanées du couple (équipe,
- *     emprunteur) ;
+ *     repairQuantity`, stock <= 0 refusé) — validés par `validateLoanItems`,
+ *     injecté depuis `lib/borrower-loan-validation.js` (contrat unique avec
+ *     l'édition) ; `notes` chaîne (non-chaîne refusée `invalidNotes`, comme à
+ *     l'édition) <= 500 points de code ; plafond de 5 demandes `asked`
+ *     simultanées du couple (équipe, emprunteur) ;
  *   - succès → `create` avec les champs FORCÉS côté serveur : `status =
  *     asked`, `borrowerUser`/`createdBy`/`responsibleId` = appelant,
  *     `responsibleName` = nom du compte (jamais d'email), `ownerName` = nom
@@ -50,15 +52,8 @@ var MESSAGES = {
   eventNotAllowed: "Aucun événement n'est accepté pour une demande d'emprunt.",
   invalidDate: "Date de début ou de fin invalide.",
   invalidDateOrder: "La date de fin doit être postérieure à la date de début.",
-  emptyItems: "Aucun matériel dans la demande d'emprunt.",
-  invalidItem: "Matériel invalide dans la demande d'emprunt.",
-  duplicateItem: "Matériel en double dans la demande d'emprunt.",
-  unknownItem: "Matériel inconnu dans le catalogue de l'équipe.",
-  invalidQuantity: "Quantité invalide pour {{name}}.",
-  outOfStock: "Stock indisponible pour {{name}}.",
-  quantityExceedsStock:
-    "Quantité demandée supérieure au stock disponible pour {{name}}.",
   notesTooLong: "Note trop longue (500 caractères maximum).",
+  invalidNotes: "Note invalide.",
   askedCapReached:
     "Limite de 5 demandes d'emprunt en attente atteinte pour cette équipe.",
 };
@@ -89,36 +84,8 @@ function codePointLength(value) {
   return count;
 }
 
-/**
- * @param {*} value
- * @returns {boolean} nombre entier fini
- */
-function isInteger(value) {
-  return (
-    typeof value === "number" && isFinite(value) && Math.floor(value) === value
-  );
-}
-
-/**
- * Stock exploitable d'un matériel (borné à 0 côté négatif par l'appelant).
- *
- * @param {{quantity?: *, repairQuantity?: *}} materiel
- * @returns {number}
- */
-function exploitableStock(materiel) {
-  var quantity = Number(materiel && materiel.quantity);
-  var repair = Number(materiel && materiel.repairQuantity);
-  if (!isFinite(quantity)) quantity = 0;
-  if (!isFinite(repair)) repair = 0;
-  return quantity - repair;
-}
-
 function refuse(code, message) {
   return { action: "refuse", code: code, message: message };
-}
-
-function messageFor(template, name) {
-  return template.replace("{{name}}", name || "");
 }
 
 /**
@@ -141,6 +108,8 @@ function messageFor(template, name) {
  *   notes?: *}} [input.loan] payload soumis (champs utiles à la décision)
  * @param {Function} input.parseValidDay analyse de jour obligatoire
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
+ * @param {Function} input.validateLoanItems validation des items obligatoire
+ *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
  * @returns {{action: "pass"}
  *   | {action: "create", fields: Object, items: Array<{materielId: string,
  *       materielName: string, quantity: number}>}
@@ -152,6 +121,12 @@ function decideBorrowerLoanCreate(input) {
   if (typeof parseValidDay !== "function") {
     throw new Error(
       "decideBorrowerLoanCreate: parseValidDay requis (lib/borrower-calendar.js)",
+    );
+  }
+  var validateLoanItems = facts.validateLoanItems;
+  if (typeof validateLoanItems !== "function") {
+    throw new Error(
+      "decideBorrowerLoanCreate: validateLoanItems requis (lib/borrower-loan-validation.js)",
     );
   }
   if (facts.isSuperuser) return { action: "pass" };
@@ -187,68 +162,19 @@ function decideBorrowerLoanCreate(input) {
     return refuse("bad_request", MESSAGES.invalidDateOrder);
   }
 
-  var submittedItems = loan.materiels;
-  if (!Array.isArray(submittedItems) || submittedItems.length === 0) {
-    return refuse("bad_request", MESSAGES.emptyItems);
+  var itemsResult = validateLoanItems(loan.materiels, facts.catalogue);
+  if (!itemsResult.ok) {
+    return refuse("bad_request", itemsResult.message);
   }
+  var canonicalItems = itemsResult.items;
 
-  var catalogue = Array.isArray(facts.catalogue) ? facts.catalogue : [];
-  var catalogueById = {};
-  for (var c = 0; c < catalogue.length; c++) {
-    var entry = catalogue[c];
-    if (!entry || typeof entry.id !== "string" || !entry.id) continue;
-    catalogueById[entry.id] = {
-      name: typeof entry.name === "string" ? entry.name : "",
-      stock: exploitableStock(entry),
-    };
+  var notes = "";
+  if (loan.notes !== undefined) {
+    if (typeof loan.notes !== "string") {
+      return refuse("bad_request", MESSAGES.invalidNotes);
+    }
+    notes = loan.notes;
   }
-
-  var canonicalItems = [];
-  var seen = {};
-  for (var i = 0; i < submittedItems.length; i++) {
-    var item = submittedItems[i];
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      return refuse("bad_request", MESSAGES.invalidItem);
-    }
-    var materielId = typeof item.materielId === "string" ? item.materielId : "";
-    if (!materielId) {
-      return refuse("bad_request", MESSAGES.invalidItem);
-    }
-    if (seen[materielId]) {
-      return refuse("bad_request", MESSAGES.duplicateItem);
-    }
-    seen[materielId] = true;
-    if (!Object.prototype.hasOwnProperty.call(catalogueById, materielId)) {
-      return refuse("bad_request", MESSAGES.unknownItem);
-    }
-    var catalogueEntry = catalogueById[materielId];
-    var quantity = item.quantity;
-    if (!isInteger(quantity) || quantity < 1) {
-      return refuse(
-        "bad_request",
-        messageFor(MESSAGES.invalidQuantity, catalogueEntry.name),
-      );
-    }
-    if (catalogueEntry.stock <= 0) {
-      return refuse(
-        "bad_request",
-        messageFor(MESSAGES.outOfStock, catalogueEntry.name),
-      );
-    }
-    if (quantity > catalogueEntry.stock) {
-      return refuse(
-        "bad_request",
-        messageFor(MESSAGES.quantityExceedsStock, catalogueEntry.name),
-      );
-    }
-    canonicalItems.push({
-      materielId: materielId,
-      materielName: catalogueEntry.name,
-      quantity: quantity,
-    });
-  }
-
-  var notes = typeof loan.notes === "string" ? loan.notes : "";
   if (codePointLength(notes) > NOTES_MAX_LENGTH) {
     return refuse("bad_request", MESSAGES.notesTooLong);
   }
@@ -295,6 +221,5 @@ module.exports = {
   NOTES_MAX_LENGTH: NOTES_MAX_LENGTH,
   MESSAGES: MESSAGES,
   codePointLength: codePointLength,
-  exploitableStock: exploitableStock,
   decideBorrowerLoanCreate: decideBorrowerLoanCreate,
 };

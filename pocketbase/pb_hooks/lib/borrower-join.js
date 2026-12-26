@@ -158,6 +158,7 @@ function isUniqueViolation(err) {
 
 // CommonJS export
 module.exports = {
+  isTeamMember: isTeamMember,
   decideBorrowerJoin: decideBorrowerJoin,
   buildJoinResponse: buildJoinResponse,
   isUniqueViolation: isUniqueViolation,

@@ -16,7 +16,8 @@
  *
  * Tout se déroule dans une transaction (`runInTransaction`) : prêt, ligne
  * emprunteur, catalogue et compteur de demandes `asked` relus frais, décision
- * pure (`lib/borrower-loan-edit.js`), puis écriture par `$app.save` (bump
+ * pure (`lib/borrower-loan-edit.js`, validation d'items par
+ * `lib/borrower-loan-validation.js`), puis écriture par `$app.save` (bump
  * `updated` + SSE) sans toucher aux projections d'événement. Le journal
  * `modifications` est fusionné par `lib/materiel-loan-trace.js` (`amended`,
  * acteur et horodatage de session). Une entrée `entryId` déjà journalisée est
@@ -32,6 +33,7 @@ routerAdd(
   function (e) {
     var edit = require(__hooks + "/lib/borrower-loan-edit.js");
     var calendar = require(__hooks + "/lib/borrower-calendar.js");
+    var itemValidation = require(__hooks + "/lib/borrower-loan-validation.js");
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
     var space = require(__hooks + "/lib/borrower-space.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
@@ -156,6 +158,7 @@ routerAdd(
         catalogue: catalogue,
         askedCount: askedCount,
         parseValidDay: calendar.parseValidDay,
+        validateLoanItems: itemValidation.validateLoanItems,
         mergeModifications: trace.mergeModifications,
       });
 

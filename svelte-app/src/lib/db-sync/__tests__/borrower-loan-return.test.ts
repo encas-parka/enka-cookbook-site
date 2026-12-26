@@ -65,6 +65,14 @@ interface TraceModule {
     storedStatus?: string;
     requestedStatus?: string;
   }) => "stamp" | "keep" | "clear";
+  closureFields: (
+    closure: unknown,
+    input: {
+      loan?: Record<string, unknown>;
+      actor?: { id?: string; name?: string };
+      nowIso?: string;
+    },
+  ) => Record<string, string>;
 }
 
 const edit = editModule as unknown as EditModule;
@@ -118,6 +126,7 @@ function returnFacts(overrides: Record<string, unknown> = {}) {
     stocks: STOCKS,
     mergeModifications: trace.mergeModifications,
     decideLoanClosure: trace.decideLoanClosure,
+    closureFields: trace.closureFields,
     ...overrides,
   };
 }
@@ -676,5 +685,11 @@ describe("decideBorrowerLoanReturn — plan de stock et clôture", () => {
       edit.decideBorrowerLoanReturn(returnFacts({ borrowerStatus: "revoked" })),
     );
     expect(result.fields.status).toBe("completed");
+  });
+
+  it("closureFields injecté obligatoire", () => {
+    const facts: Record<string, unknown> = returnFacts();
+    delete facts.closureFields;
+    expect(() => edit.decideBorrowerLoanReturn(facts)).toThrow(/closureFields/);
   });
 });

@@ -168,6 +168,7 @@ routerAdd(
           entryId: entryId,
           mergeModifications: trace.mergeModifications,
           decideLoanClosure: trace.decideLoanClosure,
+          closureFields: trace.closureFields,
         });
         for (var key in cancel.fields) {
           if (Object.prototype.hasOwnProperty.call(cancel.fields, key)) {

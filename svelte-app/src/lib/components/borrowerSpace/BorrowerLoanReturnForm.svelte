@@ -18,6 +18,7 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import {
     returnBorrowerLoan,
+    NOTES_MAX_LENGTH,
     type BorrowerLoanReturnItemInput,
     type BorrowerSpaceLoan,
   } from "$lib/services/pb-borrowers-space";
@@ -40,8 +41,6 @@
   }
 
   let { loan, onSaved, onClose, dirty = $bindable(false) }: Props = $props();
-
-  const RETURN_NOTES_MAX_LENGTH = 500;
 
   let declarations = $state<Record<string, Declaration>>(
     untrack(() =>
@@ -150,7 +149,7 @@
 
     let items: BorrowerLoanReturnItemInput[];
     try {
-      if (Array.from(returnNotes).length > RETURN_NOTES_MAX_LENGTH) {
+      if (Array.from(returnNotes).length > NOTES_MAX_LENGTH) {
         throw new Error("Note de retour trop longue (500 caractères maximum).");
       }
       items = buildItems();
@@ -258,7 +257,7 @@
       rows="2"
       aria-label="Note de retour"
       data-role="borrower-return-notes"
-      maxlength={RETURN_NOTES_MAX_LENGTH}
+      maxlength={NOTES_MAX_LENGTH}
       value={returnNotes}
       disabled={submitting}
       oninput={(event) => {

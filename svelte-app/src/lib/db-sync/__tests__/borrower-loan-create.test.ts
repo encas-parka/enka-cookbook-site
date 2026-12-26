@@ -10,6 +10,7 @@ import { describe, it, expect } from "vitest";
 
 import * as createModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-create.js";
 import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
+import * as validationModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-validation.js";
 
 interface RefuseDecision {
   action: "refuse";
@@ -31,10 +32,6 @@ interface CreateModule {
   NOTES_MAX_LENGTH: number;
   MESSAGES: Record<string, string>;
   codePointLength: (value: unknown) => number;
-  exploitableStock: (materiel: {
-    quantity?: unknown;
-    repairQuantity?: unknown;
-  }) => number;
   decideBorrowerLoanCreate: (input: Record<string, unknown>) => Decision;
 }
 
@@ -42,8 +39,21 @@ interface CalendarModule {
   parseValidDay: (value: unknown) => string;
 }
 
+interface ValidationModule {
+  MESSAGES: Record<string, string>;
+  exploitableStock: (materiel: {
+    quantity?: unknown;
+    repairQuantity?: unknown;
+  }) => number;
+  validateLoanItems: (
+    submittedItems: unknown,
+    catalogueRaw: unknown,
+  ) => { ok: boolean; message?: string };
+}
+
 const mod = createModule as unknown as CreateModule;
 const calendar = calendarModule as unknown as CalendarModule;
+const validation = validationModule as unknown as ValidationModule;
 
 const BORROWER = { id: "borrower000001", name: "Compte Emprunteur" };
 const TEAM = { id: "team000000001", name: "Les Copains", members: ["owner01"] };
@@ -61,6 +71,7 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     askedCount: 0,
     catalogue: CATALOGUE,
     parseValidDay: calendar.parseValidDay,
+    validateLoanItems: validation.validateLoanItems,
     loan: {
       eventId: "",
       startDate: "2026-12-30",
@@ -85,6 +96,7 @@ describe("decideBorrowerLoanCreate — pass-throughs inchangés", () => {
         team: null,
         borrowerStatus: "",
         parseValidDay: calendar.parseValidDay,
+        validateLoanItems: validation.validateLoanItems,
       }),
     ).toEqual({ action: "pass" });
   });
@@ -290,7 +302,7 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
     ).toMatchObject({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.emptyItems,
+      message: validation.MESSAGES.emptyItems,
     });
     expect(
       decide({ loan: { ...baseInput().loan, materiels: undefined } }),
@@ -307,7 +319,7 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
     expect(decision).toMatchObject({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.unknownItem,
+      message: validation.MESSAGES.unknownItem,
     });
   });
 
@@ -324,7 +336,7 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
     expect(decision).toMatchObject({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.duplicateItem,
+      message: validation.MESSAGES.duplicateItem,
     });
   });
 
@@ -361,7 +373,7 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
     expect(beyond).toMatchObject({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.quantityExceedsStock.replace(
+      message: validation.MESSAGES.quantityExceedsStock.replace(
         "{{name}}",
         "Tente courante",
       ),
@@ -378,7 +390,10 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
     expect(decision).toMatchObject({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.outOfStock.replace("{{name}}", "Toboggan casse"),
+      message: validation.MESSAGES.outOfStock.replace(
+        "{{name}}",
+        "Toboggan casse",
+      ),
     });
   });
 
@@ -437,6 +452,19 @@ describe("decideBorrowerLoanCreate — eventId, notes et plafond", () => {
     ).toBe("refuse");
   });
 
+  it("notes non-chaîne : refusée invalidNotes (aligné sur l'édition)", () => {
+    for (const notes of [null, 42, [], { text: "x" }]) {
+      expect(decide({ loan: { ...baseInput().loan, notes } })).toEqual({
+        action: "refuse",
+        code: "bad_request",
+        message: mod.MESSAGES.invalidNotes,
+      });
+    }
+    expect(
+      decide({ loan: { ...baseInput().loan, notes: undefined } }).action,
+    ).toBe("create");
+  });
+
   it("plafond : 4 demandes asked existantes passent, 5 refusent", () => {
     expect(decide({ askedCount: 4 }).action).toBe("create");
     expect(decide({ askedCount: 5 })).toEqual({
@@ -449,13 +477,23 @@ describe("decideBorrowerLoanCreate — eventId, notes et plafond", () => {
 
 describe("borrower-loan-create — helpers purs", () => {
   it("exploitableStock", () => {
-    expect(mod.exploitableStock({ quantity: 4, repairQuantity: 1 })).toBe(3);
-    expect(mod.exploitableStock({})).toBe(0);
+    expect(
+      validation.exploitableStock({ quantity: 4, repairQuantity: 1 }),
+    ).toBe(3);
+    expect(validation.exploitableStock({})).toBe(0);
   });
 
   it("parseValidDay injecté obligatoire", () => {
     const input: Record<string, unknown> = baseInput();
     delete input.parseValidDay;
     expect(() => mod.decideBorrowerLoanCreate(input)).toThrow(/parseValidDay/);
+  });
+
+  it("validateLoanItems injecté obligatoire", () => {
+    const input: Record<string, unknown> = baseInput();
+    delete input.validateLoanItems;
+    expect(() => mod.decideBorrowerLoanCreate(input)).toThrow(
+      /validateLoanItems/,
+    );
   });
 });

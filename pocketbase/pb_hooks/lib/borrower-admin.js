@@ -15,9 +15,9 @@
  *     écriture) ; sinon `status: "revoked"`, `revokedAt`, `revokedBy` ;
  *   - `planAskedLoanCancel` : champs d'un prêt `asked` du couple annulé par la
  *     révocation — `status: "canceled"`, tampon de clôture (`decideLoanClosure`
- *     injecté) et journal `amended` fusionné (`mergeModifications` injecté,
- *     acteur = owner, `entryId` généré serveur) ; les `accepted` ne passent
- *     jamais ici ;
+ *     et `closureFields` injectés de `lib/materiel-loan-trace.js`) et journal
+ *     `amended` fusionné (`mergeModifications` injecté, acteur = owner,
+ *     `entryId` généré serveur) ; les `accepted` ne passent jamais ici ;
  *   - `generateEntryId` : `entryId` frais (hasard natif injecté par le
  *     handler, format 15 caractères `[a-z0-9]`), régénéré sur collision avec
  *     le journal stocké ;
@@ -291,11 +291,19 @@ function planLineRevoke(facts) {
  * @param {string} facts.nowIso horodatage serveur
  * @param {string} facts.entryId identifiant de geste unique pour ce prêt
  * @param {Function} [facts.mergeModifications] fusion du journal
- * @param {Function} [facts.decideLoanClosure] tampon de clôture
+ * @param {Function} [facts.decideLoanClosure] décision de clôture
+ * @param {Function} facts.closureFields mapping du tampon de clôture
+ *   obligatoire (`closureFields` de `lib/materiel-loan-trace.js`)
  * @returns {{fields: Object}}
  */
 function planAskedLoanCancel(facts) {
   var input = facts || {};
+  var closureFields = input.closureFields;
+  if (typeof closureFields !== "function") {
+    throw new Error(
+      "planAskedLoanCancel: closureFields requis (lib/materiel-loan-trace.js)",
+    );
+  }
   var loan = input.loan && typeof input.loan === "object" ? input.loan : {};
   var actor = input.actor && typeof input.actor === "object" ? input.actor : {};
   var nowIso = text(input.nowIso);
@@ -320,23 +328,18 @@ function planAskedLoanCancel(facts) {
         )
       : [];
 
+  var stamp = closureFields(closure, {
+    loan: loan,
+    actor: actor,
+    nowIso: nowIso,
+  });
   var fields = {
     status: "canceled",
     modifications: JSON.stringify(merged),
+    completedAt: stamp.completedAt,
+    completedById: stamp.completedById,
+    completedByName: stamp.completedByName,
   };
-  if (closure === "stamp") {
-    fields.completedAt = nowIso;
-    fields.completedById = text(actor.id);
-    fields.completedByName = text(actor.name);
-  } else if (closure === "keep") {
-    fields.completedAt = text(loan.completedAt);
-    fields.completedById = text(loan.completedById);
-    fields.completedByName = text(loan.completedByName);
-  } else {
-    fields.completedAt = "";
-    fields.completedById = "";
-    fields.completedByName = "";
-  }
   return { fields: fields };
 }
 

@@ -32,6 +32,13 @@
  *     le tampon stocké tel quel (y compris vide sur l'historique) ; sortie de
  *     terminal ou prêt ouvert → effacer (aucun tampon périmé ou fabriqué ne
  *     survit à un update).
+ *   - `closureFields` : mapping unique de la décision `stamp`/`keep`/`clear`
+ *     vers les champs `completedAt`/`completedById`/`completedByName` —
+ *     `stamp` pose l'horodatage et l'acteur de session, `keep` réarme le
+ *     tampon stocké (chaîne vide s'il manque), `clear` vide les trois champs.
+ *     Injecté comme fait obligatoire dans `borrower-admin.js::planAskedLoanCancel`,
+ *     `borrower-loan-edit.js::decideBorrowerLoanCancel` et
+ *     `decideBorrowerLoanReturn` (aucune copie locale de ce mapping).
  *   - `referenceIdentity` : l'identité de référence du prêt
  *     (`responsibleId`, sinon `borrowerUser`, sinon `createdBy`). Le client
  *     ne journalise que les modifications d'un acteur différent ; le serveur
@@ -326,6 +333,42 @@ function decideLoanClosure(input) {
   return "clear";
 }
 
+/**
+ * Champs de tampon de clôture `{completedAt, completedById, completedByName}`
+ * pour une décision `decideLoanClosure` :
+ *   - `stamp` : horodatage serveur et acteur de session ;
+ *   - `keep` : tampon stocké réarmé tel quel (chaîne vide si absent) ;
+ *   - `clear` (ou toute autre valeur) : les trois champs vidés.
+ *
+ * @param {"stamp"|"keep"|"clear"} closure
+ * @param {{loan?: object, actor?: {id?: string, name?: string},
+ *   nowIso?: string}} input
+ * @returns {{completedAt: string, completedById: string,
+ *   completedByName: string}}
+ */
+function closureFields(closure, input) {
+  var facts = input || {};
+  var loan = facts.loan && typeof facts.loan === "object" ? facts.loan : {};
+  var actor = facts.actor && typeof facts.actor === "object" ? facts.actor : {};
+  if (closure === "stamp") {
+    return {
+      completedAt: typeof facts.nowIso === "string" ? facts.nowIso : "",
+      completedById: typeof actor.id === "string" ? actor.id : "",
+      completedByName: typeof actor.name === "string" ? actor.name : "",
+    };
+  }
+  if (closure === "keep") {
+    return {
+      completedAt: typeof loan.completedAt === "string" ? loan.completedAt : "",
+      completedById:
+        typeof loan.completedById === "string" ? loan.completedById : "",
+      completedByName:
+        typeof loan.completedByName === "string" ? loan.completedByName : "",
+    };
+  }
+  return { completedAt: "", completedById: "", completedByName: "" };
+}
+
 // CommonJS export
 module.exports = {
   TERMINAL_STATUSES: TERMINAL_STATUSES,
@@ -339,4 +382,5 @@ module.exports = {
   isValidEntryId: isValidEntryId,
   mergeModifications: mergeModifications,
   decideLoanClosure: decideLoanClosure,
+  closureFields: closureFields,
 };

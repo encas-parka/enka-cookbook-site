@@ -161,6 +161,7 @@ routerAdd(
         stocks: stockFacts,
         mergeModifications: trace.mergeModifications,
         decideLoanClosure: trace.decideLoanClosure,
+        closureFields: trace.closureFields,
       });
 
       if (decision.action === "refuse") {

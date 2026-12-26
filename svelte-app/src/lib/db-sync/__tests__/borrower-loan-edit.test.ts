@@ -13,6 +13,7 @@ import { describe, it, expect } from "vitest";
 import * as editModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-edit.js";
 import * as traceModule from "../../../../../pocketbase/pb_hooks/lib/materiel-loan-trace.js";
 import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
+import * as validationModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-validation.js";
 import {
   getLoanEditPolicy,
   type LoanLifecycleInput,
@@ -55,8 +56,9 @@ interface EditModule {
   ENTRY_ID_MAX_LENGTH: number;
   MESSAGES: Record<string, string>;
   codePointLength: (value: unknown) => number;
-  exploitableStock: (materiel: Record<string, unknown>) => number;
+  isTerminalStatus: (status: unknown) => boolean;
   isValidEntryId: (value: unknown) => boolean;
+  readEntries: (raw: unknown) => Array<Record<string, unknown>>;
   getBorrowerLoanEditPolicy: (
     loan: Record<string, unknown>,
     today: string,
@@ -98,6 +100,14 @@ interface TraceModule {
     storedStatus?: string;
     requestedStatus?: string;
   }) => "stamp" | "keep" | "clear";
+  closureFields: (
+    closure: unknown,
+    input: {
+      loan?: Record<string, unknown>;
+      actor?: { id?: string; name?: string };
+      nowIso?: string;
+    },
+  ) => Record<string, string>;
 }
 
 interface CalendarModule {
@@ -105,9 +115,19 @@ interface CalendarModule {
   resolveClientToday: (clientToday: unknown, serverToday: string) => string;
 }
 
+interface ValidationModule {
+  MESSAGES: Record<string, string>;
+  exploitableStock: (materiel: Record<string, unknown>) => number;
+  validateLoanItems: (
+    submittedItems: unknown,
+    catalogueRaw: unknown,
+  ) => { ok: boolean; message?: string };
+}
+
 const edit = editModule as unknown as EditModule;
 const trace = traceModule as unknown as TraceModule;
 const calendar = calendarModule as unknown as CalendarModule;
+const validation = validationModule as unknown as ValidationModule;
 
 const TODAY = "2026-11-12";
 const NOW_ISO = "2026-11-12T10:00:00.000Z";
@@ -159,6 +179,7 @@ function updateFacts(overrides: Record<string, unknown> = {}) {
     catalogue: CATALOGUE,
     askedCount: 0,
     parseValidDay: calendar.parseValidDay,
+    validateLoanItems: validation.validateLoanItems,
     mergeModifications: trace.mergeModifications,
     ...overrides,
   };
@@ -175,6 +196,7 @@ function cancelFacts(overrides: Record<string, unknown> = {}) {
     parseValidDay: calendar.parseValidDay,
     mergeModifications: trace.mergeModifications,
     decideLoanClosure: trace.decideLoanClosure,
+    closureFields: trace.closureFields,
     ...overrides,
   };
 }
@@ -698,18 +720,21 @@ describe("decideBorrowerLoanUpdate — validation et journal", () => {
       edit.decideBorrowerLoanUpdate(updateFacts({ fields: { materiels } }));
     expect(check([])).toMatchObject({
       action: "refuse",
-      message: edit.MESSAGES.emptyItems,
+      message: validation.MESSAGES.emptyItems,
     });
     expect(check([{ materielId: "inconnu", quantity: 1 }])).toMatchObject({
       action: "refuse",
-      message: edit.MESSAGES.unknownItem,
+      message: validation.MESSAGES.unknownItem,
     });
     expect(
       check([
         { materielId: "mat_ballon", quantity: 1 },
         { materielId: "mat_ballon", quantity: 2 },
       ]),
-    ).toMatchObject({ action: "refuse", message: edit.MESSAGES.duplicateItem });
+    ).toMatchObject({
+      action: "refuse",
+      message: validation.MESSAGES.duplicateItem,
+    });
     expect(check([{ materielId: "mat_ballon", quantity: 0 }])).toMatchObject({
       action: "refuse",
     });
@@ -718,7 +743,10 @@ describe("decideBorrowerLoanUpdate — validation et journal", () => {
     });
     expect(check([{ materielId: "mat_casse", quantity: 1 }])).toMatchObject({
       action: "refuse",
-      message: edit.MESSAGES.outOfStock.replace("{{name}}", "Toboggan casse"),
+      message: validation.MESSAGES.outOfStock.replace(
+        "{{name}}",
+        "Toboggan casse",
+      ),
     });
     // mat_tente : quantity 4, repairQuantity 1 → stock exploitable 3.
     expect(
@@ -729,7 +757,7 @@ describe("decideBorrowerLoanUpdate — validation et journal", () => {
       ),
     ).toMatchObject({
       action: "refuse",
-      message: edit.MESSAGES.quantityExceedsStock.replace(
+      message: validation.MESSAGES.quantityExceedsStock.replace(
         "{{name}}",
         "Tente courante",
       ),
@@ -1054,8 +1082,10 @@ describe("decideBorrowerLoanCancel — autorisation, fenêtre et écritures", ()
 describe("helpers purs", () => {
   it("codePointLength / exploitableStock / isValidEntryId", () => {
     expect(edit.codePointLength("😀".repeat(3))).toBe(3);
-    expect(edit.exploitableStock({ quantity: 4, repairQuantity: 1 })).toBe(3);
-    expect(edit.exploitableStock({})).toBe(0);
+    expect(
+      validation.exploitableStock({ quantity: 4, repairQuantity: 1 }),
+    ).toBe(3);
+    expect(validation.exploitableStock({})).toBe(0);
     expect(edit.isValidEntryId("a".repeat(64))).toBe(true);
     expect(edit.isValidEntryId("a".repeat(65))).toBe(false);
     expect(edit.isValidEntryId("")).toBe(false);
@@ -1076,5 +1106,21 @@ describe("helpers purs", () => {
     expect(() =>
       edit.getBorrowerLoanEditPolicy(makeLoan(), TODAY, undefined as never),
     ).toThrow(/parseValidDay/);
+  });
+
+  it("validateLoanItems injecté obligatoire (update)", () => {
+    const update: Record<string, unknown> = updateFacts();
+    delete update.validateLoanItems;
+    expect(() => edit.decideBorrowerLoanUpdate(update)).toThrow(
+      /validateLoanItems/,
+    );
+  });
+
+  it("closureFields injecté obligatoire (cancel)", () => {
+    const cancel: Record<string, unknown> = cancelFacts();
+    delete cancel.closureFields;
+    expect(() => edit.decideBorrowerLoanCancel(cancel)).toThrow(
+      /closureFields/,
+    );
   });
 });

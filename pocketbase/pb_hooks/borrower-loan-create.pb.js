@@ -13,14 +13,16 @@
  *     l'appelant exigée (sinon 403 « Accès emprunteur requis. » — révoqué ou
  *     sans ligne compris), plafond de 5 demandes `asked` du couple relu frais,
  *     catalogue `materiel` de l'équipe relu frais, validation du payload
- *     (`eventId` refusé, dates, items/quantités/stock exploitable, notes) ;
+ *     (`eventId` refusé, dates, items/quantités/stock exploitable par
+ *     `lib/borrower-loan-validation.js`, notes) ;
  *   - succès : champs d'identité et de forme FORCÉS côté serveur par la lib
  *     (`lib/borrower-loan-create.js`), puis `e.next()` dans la transaction —
  *     un refus ou un échec de sauvegarde après écriture n'annule rien de
  *     partiel (transaction atomique).
  *
- * La décision est pure (`decideBorrowerLoanCreate`) : faits frais et
- * `parseValidDay` (`lib/borrower-calendar.js`) injectés, testée sous Vitest. Pour une création emprunteur acceptée, les responsables
+ * La décision est pure (`decideBorrowerLoanCreate`) : faits frais,
+ * `parseValidDay` (`lib/borrower-calendar.js`) et `validateLoanItems`
+ * (`lib/borrower-loan-validation.js`) injectés, testée sous Vitest. Pour une création emprunteur acceptée, les responsables
  * (owners) sont notifiés par email APRÈS le commit de la transaction (un
  * rollback n'envoie rien ; destinataires figés dans la transaction, échec
  * avalé — lib `lib/borrower-notifications.js`).
@@ -35,6 +37,7 @@
 onRecordCreateRequest(function (e) {
   var create = require(__hooks + "/lib/borrower-loan-create.js");
   var calendar = require(__hooks + "/lib/borrower-calendar.js");
+  var validation = require(__hooks + "/lib/borrower-loan-validation.js");
   var jsonField = require(__hooks + "/lib/json-field.js");
   var borrowerNotifications = require(
     __hooks + "/lib/borrower-notifications.js",
@@ -140,6 +143,7 @@ onRecordCreateRequest(function (e) {
       askedCount: askedCount,
       catalogue: catalogueFact,
       parseValidDay: calendar.parseValidDay,
+      validateLoanItems: validation.validateLoanItems,
       loan: {
         eventId: record.getString("eventId") || "",
         startDate: record.getString("startDate") || "",

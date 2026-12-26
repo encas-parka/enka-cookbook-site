@@ -32,6 +32,9 @@ export const BORROWER_LOAN_CANCEL_ROUTE = "/api/enka/borrower-loan-cancel";
 export const BORROWER_LOAN_RETURN_ROUTE = "/api/enka/borrower-loan-return";
 export const BORROWER_LOAN_COLLECTION = "materiel_loan";
 
+/** Borne de note des formulaires emprunteur (points de code, comme le serveur). */
+export const NOTES_MAX_LENGTH = 500;
+
 export type BorrowerJoinResult =
   | "invalid_token"
   | "link_disabled"

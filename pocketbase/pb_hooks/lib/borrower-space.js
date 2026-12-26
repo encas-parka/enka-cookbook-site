@@ -269,6 +269,7 @@ function buildSpaceResponse(facts) {
 // CommonJS export
 module.exports = {
   MESSAGES: MESSAGES,
+  isTeamMember: isTeamMember,
   validatePayload: validatePayload,
   resolveStatus: resolveStatus,
   projectLoan: projectLoan,

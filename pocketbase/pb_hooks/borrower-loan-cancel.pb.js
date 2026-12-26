@@ -14,8 +14,8 @@
  * Tout se déroule dans une transaction : prêt et ligne relus frais, décision
  * pure (`lib/borrower-loan-edit.js`), écriture par `$app.save` (bump `updated`
  * + SSE) sans toucher aux projections d'événement. Le statut passe `canceled`,
- * le tampon de clôture est posé par `decideLoanClosure`
- * (`completedAt`/`completedById`/`completedByName`) et le journal
+ * le tampon de clôture est décidé par `decideLoanClosure` et mappé par
+ * `closureFields` (`completedAt`/`completedById`/`completedByName`) et le journal
  * `modifications` est fusionné par `lib/materiel-loan-trace.js` (`amended`,
  * acteur et horodatage de session). Idempotence : `entryId` déjà journalisé
  * avec un prêt `canceled` → 200 no-op projeté ; `entryId` présent dans un
@@ -115,6 +115,7 @@ routerAdd(
         parseValidDay: calendar.parseValidDay,
         mergeModifications: trace.mergeModifications,
         decideLoanClosure: trace.decideLoanClosure,
+        closureFields: trace.closureFields,
       });
 
       if (decision.action === "refuse") {

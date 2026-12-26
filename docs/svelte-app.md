@@ -422,7 +422,8 @@ tombstone ni SSE :
 
 - **Service Espace emprunteur** `services/pb-borrowers-space.ts` :
   `joinBorrowerByLink(token)`,
-  `getBorrowerSpace(teamId, {clientToday, startDate, endDate})`,
+  `getBorrowerSpace(teamId, {clientToday, startDate, endDate, excludeLoanId?})`
+  (`excludeLoanId` retire un prêt du comptage de disponibilité),
   `createBorrowerLoanRequest` (endpoint collection
   `materiel_loan`, **jamais** `MaterielStore.createLoan`),
   `updateBorrowerLoan`, `cancelBorrowerLoan`, `returnBorrowerLoan` ; types et
@@ -475,9 +476,26 @@ tombstone ni SSE :
   absent de `space.events` (événement passé, annulé, archivé ou hors prédicat
   participant) garde une option au libellé snapshot pour ne jamais le perdre,
   seule l'option « Aucun événement » détache ; seuls les champs modifiés
-  (dont `eventId`) partent. La projection `event_materiel` des prêts liés n'est
-  plus écrite par le client : le serveur la tient dans la transaction du prêt
-  et elle arrive par sync/SSE (ADR 0033) ; primitives issues du nettoyage SPA
+  (dont `eventId`) partent. La disponibilité sur période n'est qu'une garde
+  d'interface indicative (jamais un contrôle serveur, ni à la création ni à
+  l'édition) : `BorrowerLoanEditForm` reçoit `teamId` (plus de prop
+  `catalogue`, le catalogue de page sert la Demande d'emprunt), charge la
+  disponibilité sur la **période effective** du prêt (`getBorrowerSpace` avec
+  `excludeLoanId = loan.id`, à l'ouverture et à chaque changement de date,
+  séquence anti-course), borne tous les items (existants et ajoutés) à la
+  disponibilité (`max = available`, ligne « Disponible : N »), revalide à la
+  soumission quand `materiels` ou les dates partent et refuse localement un
+  dépassement (message de `BorrowerLoanRequestForm`, item absent du catalogue
+  = disponibilité 0 → retrait obligatoire, prêt déjà surréservé corrigible en
+  réduisant/retirant) ; un changement de `notes`/`eventId` seul ne dépend
+  jamais de la disponibilité ; une lecture du catalogue en échec bloque
+  seulement la sauvegarde des items/dates. La projection `event_materiel` des prêts liés est
+  écrite par le serveur au titre du prêt (création, quantités/statut
+  d'allocation, retrait) dans la transaction du prêt et arrive par sync/SSE ;
+  les gestes participants bornés (regroupement `groupId`, quantité de besoin,
+  `who`/`where`/`notes`) restent côté client — règle opérante
+  `docs/pocketbase_collections.md` § Projection serveur `event_materiel`
+  (ADR 0033) ; primitives issues du nettoyage SPA
   réemployées : `isValidInputDay`, `BorrowerLinkButton`,
   `borrower-presentation`. **Politique miroir** `utils/borrower-loan-policy.ts`
   (`getBorrowerLoanEditPolicy`, `canCancelBorrowerLoan`, `canReturnBorrowerLoan`,

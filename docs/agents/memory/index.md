@@ -24,8 +24,9 @@ adjacents ci-dessous (créer `architecture.md`, `pitfalls.md` ou
   (emprunteurs d'équipe hors sync ; amendé le 26-12-2026 : lien emprunteur →
   événement sous prédicat participant), 0030 (duplication emprunteur : primitives
   extraites, parité ciblée, double-runtime réaffirmé), 0032 (primitive de
-  cache mémoire par clé et identité), 0033 (projection `event_materiel` écrite
-  exclusivement côté serveur).
+  cache mémoire par clé et identité), 0033 (projection `event_materiel` :
+  champs dérivés du prêt écrits par le serveur, gestes participants bornés et
+  tolérance API — amendé le 26-12-2026).
 - `docs/pocketbase_collections.md` — schéma des collections, règles API, hooks
   et routes serveur ; source opérante du backend.
 - `docs/pocketbase-flux-metier.md` — flux métier (stock, emprunts, parts,

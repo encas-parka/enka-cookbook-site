@@ -164,6 +164,53 @@ demandait aussi une transition sur acceptation, geste de l'équipe prêteuse.
   politique d'annulation/détachement des prêts liés ou du nettoyage des
   projections des événements passés rouvre cette décision.
 
+## Amendement 26-12-2026 — frontière des gestes participants et tolérance API
+
+Le point 1 de la décision se lit ainsi : le serveur est l'écrivain unique de
+ce qu'il possède réellement — le cycle de vie des lignes de prêt (création,
+retrait, ids dérivés, headers auto-créés), les champs dérivés du prêt
+(`quantity`/`status` d'une allocation) et l'identité de la ligne (`name`,
+`type`, `loanId`, `sourceMaterielId`, `fromTeamName`). Les gestes de
+planification événementielle — à quel besoin sert un apport (`groupId`
+d'allocation) et combien l'événement en a besoin (`quantity` d'un header,
+auto-créé compris) — sont des gestes participants admis sur la projection ;
+le planificateur les préserve (`planUpsert` ne réécrit sur une allocation
+appariée que `quantity`/`status` et ne réécrit jamais la `quantity` d'un
+header existant ; la valeur initiale d'un header auto-créé est la quantité de
+l'item du prêt).
+
+Gestes participants admis : `who`/`where`/`notes` ; `groupId` d'une
+allocation de prêt (regroupement) ; `quantity` d'un header (besoin) ; la
+suppression directe d'un header auto-créé devenu vide par le regroupement
+(`reattachAndCleanup`), bornée au marqueur `loanId` — convergente avec le
+balayage `sweepEmptyAutoHeaders`, un header manuel vide n'étant jamais
+supprimé implicitement. Le rattachement d'un emprunt à un besoin existant
+(« Lier à un besoin existant ») porte sur les **allocations** du header
+auto-créé : elles sont rattachées à la cible, puis le header vidé est
+supprimé. Aucune écriture client de `status` ni de `quantity` d'allocation :
+`linkToHeader` ne fixe pas `to_check` sur une ligne de prêt (le statut
+d'allocation est dérivé du prêt à chaque planification).
+
+Tolérance API directe, par champ : la planification suivante du prêt rétablit
+`quantity`/`status` d'une allocation appariée et recrée une allocation
+supprimée (id dérivé) ; elle ne répare ni `name`/`type`/`loanId`/
+`sourceMaterielId` d'une allocation existante ni la suppression directe d'un
+header auto-créé (l'allocation restante garde un `groupId` pendard, invisible
+du regroupement) ; `groupId`, `quantity` de header, `who`/`where`/`notes`
+sont participants — ni gardés ni rétablis par conception.
+
+Alternative rejetée : faire du serveur le propriétaire strict de `groupId` et
+de la quantité de header (route serveur dédiée, verrou UI sur `isLoanLinked`,
+recréation/rattachement du header par `planUpsert`, réécriture du test
+contrat de rattachement) — coût élevé pour aucun gain de garantie serveur,
+les règles API restant grossières (§ Alternatives rejetées).
+
+Le déclencheur « modifier la frontière des gestes participant (rattachement,
+quantité de header) » de § Conditions de réouverture est consommé par cet
+amendement ; les autres conditions restent ouvertes. Détail opérant :
+[`pocketbase_collections.md`](../pocketbase_collections.md) § Projection
+serveur `event_materiel`.
+
 ## Références
 
 - Règle opérante : [`pocketbase_collections.md`](../pocketbase_collections.md)

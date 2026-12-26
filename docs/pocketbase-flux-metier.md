@@ -94,17 +94,20 @@ opérante :
   (marqueur d'auto-création) ; header manuel (`loanId` vide) jamais supprimé
   par le planificateur.
 - Le client lit la projection (Dexie/SSE/delta), écrit les besoins manuels
-  (`loanId` vide) et édite `who`/`where`/`notes` ; il ne crée/supprime plus de
-  ligne de prêt ni ne fixe `quantity`/`status` (gestes client restants :
-  rattachement d'allocation, quantité de header dans la modale des besoins,
-  tolérance API — voir la règle opérante).
+  (`loanId` vide) ; sur les lignes de prêt, il ne crée/supprime plus de ligne
+  et ne fixe ni `quantity` ni `status` d'allocation — gestes participants
+  admis bornés : `who`/`where`/`notes`, `groupId` d'allocation (regroupement),
+  `quantity` d'un header (besoin), suppression du header auto-créé devenu vide
+  par le regroupement ; tolérance API par champ : voir la règle opérante
+  `pocketbase_collections.md` § Projection serveur `event_materiel`.
 - Suppression d'événement : `asked` (toute date) et `accepted` à venir →
   `canceled` avec tampon de clôture sans entrée `modifications` ; `accepted`
   commencé et terminaux conservés avec `eventId` vidé et snapshot `eventName`
   gardé ; `canceled`/`refused` inchangés. Suppression d'équipe : projections
   des prêts supprimés nettoyées pour les événements non passés seulement
   (`dateEnd` vide ou ≥ jour serveur UTC), les événements passés gardant la
-  trace.
+  trace ; sans signal côté événement (ni notice ni notification) — la
+  projection suit le prêt.
 
 ## Traçabilité des acteurs d'un prêt
 
@@ -275,7 +278,13 @@ ligne (glossaire).
   (`reservationEditable`) et lien validé sous prédicat participant (un
   `eventId` inchangé n'est jamais revalidé) ; `eventName` forcé serveur ;
   projection retirée pour l'ancien événement puis écrite pour le nouveau par
-  le planificateur dans la transaction.
+  le planificateur dans la transaction. La disponibilité sur période reste une
+  garde d'interface indicative, jamais un contrôle serveur (ni à la création
+  ni à l'édition) : l'édition borne et revalide les items sur la période
+  effective du prêt (prêt édité exclu via `excludeLoanId` de `borrower-space`),
+  refuse localement un dépassement quand `materiels` ou les dates partent, ne
+  bloque jamais `notes`/`eventId` seuls — règle opérante :
+  `pocketbase_collections.md` § Routes emprunteur et gestion des emprunteurs.
 - **Annulation** (`borrower-loan-cancel`) : actif → `asked` ou `accepted`
   **jusqu'au jour de début inclus** ; révoqué → `accepted` seul, même fenêtre ;
   statut `canceled`, tampon de clôture et entrée `amended` (acteur de
@@ -809,15 +818,18 @@ jamais supprimé par le planificateur. Retirer un prêt, un refus ou une
 annulation retire ses projections par `loanId` ; un changement d'événement
 A→B retire les lignes de l'ancien et projette le nouveau.
 
-Côté client, la projection n'est plus écrite pour les lignes de prêt : la
-suppression d'une allocation depuis l'événement met à jour le prêt
-(`stageLoanUpdate` pour un prêt local chargé ; route `event-loan-reduce` à 0
-pour un prêt étranger/non chargé, sans succès silencieux : un refus serveur
-rejette le geste et le lot manuel n'est pas envoyé). Restent des gestes
-client sur ces lignes : le rattachement d'allocation à un autre besoin
-(`groupId`) et l'édition de quantité d'un header depuis la modale des besoins.
-L'index `idx_event_materiel_loanId` sert les relectures par prêt (cascade
-d'équipe).
+Côté client, la projection n'est plus écrite pour ce que le serveur possède
+(cycle de vie des lignes de prêt, `quantity`/`status` d'allocation, identité
+de la ligne) : la suppression d'une allocation depuis l'événement met à jour
+le prêt (`stageLoanUpdate` pour un prêt local chargé ; route
+`event-loan-reduce` à 0 pour un prêt étranger/non chargé, sans succès
+silencieux : un refus serveur rejette le geste et le lot manuel n'est pas
+envoyé). Gestes participants admis sur ces lignes : `who`/`where`/`notes`,
+rattachement d'allocation à un autre besoin (`groupId`), édition de `quantity`
+d'un header (besoin), suppression du header auto-créé devenu vide par le
+regroupement — règle opérante et tolérance API par champ :
+`pocketbase_collections.md` § Projection serveur `event_materiel`. L'index
+`idx_event_materiel_loanId` sert les relectures par prêt (cascade d'équipe).
 
 ### Suppression d'un matériel
 

@@ -408,8 +408,9 @@ est l'autorité :
   stock exploitable ≤ 0 refusé), nom d'item écrasé par le nom courant du
   catalogue ; `notes` ≤ 500 points de code ; plafond de **5 Demandes
   d'emprunt `asked` simultanées** par couple (équipe, emprunteur) ; la
-  disponibilité sur période n'est pas un contrôle serveur de création
-  (indicative, comme pour un membre) ;
+  disponibilité sur période n'est pas un contrôle serveur, ni de création ni
+  d'édition (garde d'interface indicative, comme pour un membre — voir §
+  Routes emprunteur et gestion des emprunteurs) ;
 - un refus après écriture annule toute la transaction (aucun orphelin) ; la
   notification email aux responsables part après le commit seulement
   (`lib/borrower-notifications.js`).
@@ -1009,7 +1010,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `team-borrowers-invariant.pb.js`           | `team_borrowers` create/update, `teams` update   | Invariant membre ≠ emprunteur à ligne : refuse une ligne de membre ; supprime les lignes des membres nouvellement ajoutés à `teams.members` (comparaison `original()`) — § Collections `team_borrowers` et `team_borrower_settings` |
 | `borrower-settings.pb.js`                  | POST `/api/enka/borrower-settings`              | Owner-only : `ensure` / `update` / `rotate` des réglages (`team_borrower_settings`, jeton 48 alphanumérique unique, unicité rattrapée en transaction) — § Routes emprunteur et gestion des emprunteurs |
 | `borrower-join.pb.js`                      | POST `/api/enka/borrower-join`                  | Adhésion par Lien emprunteur (jeton fait foi) : `invalid_token` / `link_disabled` / `already_member` / `revoked` / `already_borrower` / `joined` ; email « nouvel emprunteur » aux owners après commit — § Routes emprunteur et gestion des emprunteurs |
-| `borrower-space.pb.js`                     | POST `/api/enka/borrower-space`                 | État et projection de l'Espace emprunteur : statut (`member`/`active`/`revoked`/`none`), réglage, prêts filtrés serveur (`eventId`/`eventName` projetés), `events` pour `active` seulement (événements où l'appelant est participant, non `canceled`/`archive`, non passés), catalogue disponible sur période (`active`), `contactUrl` (`revoked`) — § Routes emprunteur et gestion des emprunteurs |
+| `borrower-space.pb.js`                     | POST `/api/enka/borrower-space`                 | État et projection de l'Espace emprunteur : statut (`member`/`active`/`revoked`/`none`), réglage, prêts filtrés serveur (`eventId`/`eventName` projetés), `events` pour `active` seulement (événements où l'appelant est participant, non `canceled`/`archive`, non passés), catalogue disponible sur période (`active`, `excludeLoanId` honoré pour un prêt de l'équipe de l'appelant), `contactUrl` (`revoked`) — § Routes emprunteur et gestion des emprunteurs |
 | `borrower-loan-update.pb.js`               | POST `/api/enka/borrower-loan-update`           | Édition d'un prêt par un emprunteur actif (fenêtres de la politique miroir, `eventId` accepté sous prédicat participant et `eventName` forcé serveur, validation, idempotence par état + `entryId`, journal `amended`, ligne résolue par `(loan.ownerId, auth)`) ; projection retirée/réécrite par le planificateur dans la transaction — § Routes emprunteur et gestion des emprunteurs |
 | `borrower-loan-cancel.pb.js`               | POST `/api/enka/borrower-loan-cancel`           | Annulation par l'emprunteur (actif : `asked`/`accepted` jusqu'au jour de début inclus ; révoqué : `accepted` seul), clôture tamponnée, journal `amended`, idempotence par état ; projection retirée par le planificateur dans la transaction — § Routes emprunteur et gestion des emprunteurs |
 | `borrower-loan-return.pb.js`               | POST `/api/enka/borrower-loan-return`           | Déclaration de retour par l'emprunteur (actif ou révoqué) si `allowBorrowerReturn` actif : validation des déclarations, stock relatif transactionnel (`quantity −= lost`, `repairQuantity += broken`), refus perte > stock frais, clôture `completed`, journal `amended` ; projection conservée `confirmed` par le planificateur (quantités d'allocation à jour, déclarations `lost`/`broken` portées par le prêt) — § Routes emprunteur et gestion des emprunteurs |
@@ -1043,11 +1044,21 @@ du prêt.
   et son `loanId` reste le marqueur d'auto-création (jamais effacé). Un header
   manuel (`loanId` vide) n'est jamais supprimé par le planificateur ; chaque
   plan balaie en plus les headers auto-créés vides de l'événement planifié.
+  La `quantity` d'un header (auto-créé compris) est éditable par les
+  participants ; la suppression cliente du header auto-créé devenu vide par
+  regroupement (`reattachAndCleanup`) est admise, bornée au marqueur `loanId`,
+  convergente avec le balayage ; un header manuel vide n'est jamais supprimé
+  implicitement.
 - **Champs possédés** : la planification crée l'allocation avec `eventId`,
   `name`, `quantity`, `type` (`materiel.type || "other"`), `status`, `groupId`,
   `who`, `where`, `fromTeamName`, `sourceMaterielId`, `loanId`, `createdBy` ;
-  sur une allocation existante elle met à jour `quantity` et `status` et
-  préserve `who`/`where`/`notes` (éditables par les participants).
+  sur une allocation existante elle met à jour `quantity` et `status` (dérivés
+  du prêt) et préserve `groupId` et `who`/`where`/`notes` (gestes participants).
+  La `quantity` d'un header (besoin) est un geste participant, jamais réécrite
+  après création (valeur initiale d'un header auto-créé = quantité de l'item du
+  prêt) ; `name`, `type`, `loanId`, `sourceMaterielId`, `fromTeamName` restent
+  tenus par le serveur. Aucune écriture client de `quantity` ni de `status`
+  d'allocation (le statut est dérivé du prêt à chaque planification).
 - **Couche d'application** : portée par les handlers (`txApp` frais dans la
   transaction). `materiel-loan-projection.pb.js` capte les écritures API des
   **membres** (`ownerId.members ~ auth`, posts `/api/batch` compris) sur
@@ -1071,25 +1082,28 @@ du prêt.
   prêt dans l'ancien événement sont retirées par `loanId` (tous événements) puis
   le nouveau est projeté ; un détachement (`eventId` vide) retire par `loanId` ;
   un refus ou une annulation retire ; un retour conserve `confirmed`.
-- **Côté client** : lecture seule de la projection (Dexie/SSE/delta), écriture
-  des besoins manuels (`loanId` vide) et édition `who`/`where`/`notes` ; plus
-  aucune création/suppression de ligne de prêt ni écriture de leur
-  `quantity`/`status`. La suppression d'une allocation liée à un prêt met à
-  jour le prêt local (`stageLoanUpdate`), ou pour un prêt étranger/non chargé
-  appelle la route `event-loan-reduce` à 0 (aucun succès silencieux sans
-  écriture). Un échec de route remonte son message serveur
-  (`responseMessageOf`) et le lot manuel n'est pas envoyé. Restent des
-  écritures client sur une ligne de prêt : le
-  rattachement d'une allocation à un autre besoin (`groupId`,
-  `linkToHeader`/`reattachAndCleanup`, qui peut supprimer un header auto-créé
-  devenu vide) et l'édition de quantité d'un header depuis la modale des
-  besoins.
+- **Côté client** : lecture de la projection (Dexie/SSE/delta) et écriture des
+  besoins manuels (`loanId` vide) ; pour les lignes de prêt, le client ne
+  crée/supprime plus de ligne et ne fixe ni `quantity` ni `status`
+  d'allocation (statut dérivé du prêt). Gestes participants admis sur ces
+  lignes : `who`/`where`/`notes`, `groupId` d'une allocation (regroupement),
+  `quantity` d'un header (besoin), suppression du header auto-créé devenu vide
+  par le regroupement (bornée `loanId`). « Lier à un besoin existant » porte
+  sur les allocations du header auto-créé : elles sont rattachées à la cible,
+  puis le header vidé est supprimé. La suppression d'une allocation liée à un
+  prêt met à jour le prêt local (`stageLoanUpdate`), ou pour un prêt
+  étranger/non chargé appelle la route `event-loan-reduce` à 0 (aucun succès
+  silencieux sans écriture) ; un échec de route remonte son message serveur
+  (`responseMessageOf`) et le lot manuel n'est pas envoyé.
 - **Tolérance API** : un PATCH/DELETE API direct d'une allocation de prêt par
   un participant n'est pas gardé côté serveur (les verrous sont d'interface) ;
-  la planification suivante du prêt rétablit `quantity`/`status` et recrée
-  une allocation supprimée avec son id dérivé. Elle ne répare ni `groupId`,
-  `name`, `type`, `loanId`, `sourceMaterielId` d'une allocation existante ni la
-  suppression directe d'un header auto-créé.
+  la planification suivante du prêt rétablit `quantity`/`status` d'une
+  allocation appariée et recrée une allocation supprimée avec son id dérivé.
+  Elle ne répare ni `name`, `type`, `loanId`, `sourceMaterielId` d'une
+  allocation existante ni la suppression directe d'un header auto-créé
+  (l'allocation restante garde un `groupId` pendard, invisible du
+  regroupement). `groupId`, `quantity` de header, `who`/`where`/`notes` sont
+  des gestes participants : ni gardés ni rétablis par conception.
 - **Cascades** : suppression d'un événement → `asked` (toute date) et
   `accepted` à venir (`startDate` absente ou > jour serveur UTC) passent
   `canceled` avec tampon de clôture sans entrée `modifications` ; `accepted`
@@ -1098,7 +1112,11 @@ du prêt.
   inchangés ; les `event_materiel` enfants restent supprimés. Suppression
   d'équipe → nettoyage des projections des prêts supprimés pour les événements
   non passés seulement (`dateEnd` vide ou ≥ jour serveur UTC, lignes relues par
-  l'index `idx_event_materiel_loanId`).
+  l'index `idx_event_materiel_loanId`). Aucun signal ni notification n'est émis
+  côté événement (arbitrage 26-12-2026) : la projection reflète l'état courant
+  des prêts, la disparition d'une ligne suit celle du prêt comme pour toute
+  annulation, suppression ou baisse à 0 ; les événements passés gardent leurs
+  lignes comme trace (`loanId` mort toléré).
 
 ### Route `event-loan-reduce` — baisse seule inter-teams
 
@@ -1301,8 +1319,8 @@ d'annulation et la fenêtre de disponibilité.
 | --- | --- | --- |
 | `POST /api/enka/borrower-settings` | `{teamId, action: "ensure"\|"update"\|"rotate", linkEnabled?, allowBorrowerReturn?}` → `{teamId, token, linkEnabled, allowBorrowerReturn, rotatedAt}` | owner ; ordre 401 → 400 payload (`teamId` requis, `action` valide, `update` exige ≥ 1 booléen) → 404 équipe → 403 ; toute action assure la ligne (création : jeton 48 alphanumérique unique, `linkEnabled: true`, `allowBorrowerReturn: false`) ; `ensure` s'arrête là (aucune écriture si la ligne existe) ; `update` bascule les booléens ; `rotate` remplace le jeton et pose `rotatedAt` (ancien jeton écarté ; ligne absente : création avec jeton frais et `rotatedAt`) ; unicité `team`/`token` rattrapée par relecture/régénération |
 | `POST /api/enka/borrower-join` | `{token}` → `{result, teamId?, teamName?}` | jeton fait foi : `invalid_token` (**sans** `teamId`/`teamName`), `link_disabled`, `already_member`, `revoked`, `already_borrower`, `joined` (création `active`/`source: "link"`) ; `teamId`/`teamName` présents dès que le jeton résout une équipe ; aucune écriture hors `joined` ; un révoqué n'est jamais réactivé par le lien ; email « nouvel emprunteur » aux owners après commit |
-| `POST /api/enka/borrower-space` | `{teamId, clientToday, startDate?, endDate?}` → `{status, team?, settings?, loans?, events?, catalogue?, contactUrl}` | `status` = `member`/`active`/`revoked`/`none` ; `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et `loans` pour `active`/`revoked` seulement ; `events` pour `active` seulement (toujours présent, tableau éventuellement `[]`, absent sinon) : `[{id, name, dateStart, dateEnd}]` des événements où l'appelant est participant (créateur, `guestUsers`, membre d'une équipe liée), non `canceled`/`archive`, `dateEnd` absent ou ≥ jour client résolu ; `active` → tous les prêts de l'équipe à `borrowerUser = auth` (tous statuts, y compris historiques d'un ancien membre) ; `revoked` → uniquement les `accepted` ; projection minimale `{id, status, startDate, endDate, expectedReturnDate, eventId, eventName, materiels: [{materielId, materielName, quantity, lostQuantity, brokenQuantity}], notes, returnNotes, returnedAt, completedAt, completedByName, modifications: [{at, actorName, action}]}` (`eventId`/`eventName` en chaînes vides si absent, sans `actorId`/`entryId`) ; `catalogue` pour `active` et dates valides seulement : `{id, name, available}` des matériels de l'équipe à `available > 0` (jamais `quantity`, `repairQuantity`, `type`) ; `contactUrl` = `/cantines/{slug}` si `revoked` et `team_pages` `published && contactFormEnabled`, sinon vide |
-| `POST /api/enka/borrower-loan-update` | `{loanId, clientToday, entryId, startDate?, endDate?, materiels?, notes?, eventId?}` → prêt projeté | ligne emprunteur résolue par `(loan.ownerId, auth)` (multi-équipes), emprunteur **actif** et `borrowerUser = auth` ; `entryId` requis ; champs `ownerId`/`status`/`borrowerUser`/`responsibleId` refusés en 400 ; `eventId` accepté (chaîne vide/`null` = détachement) : un `eventId` changé exige `policy.canEditEvent` et un événement existant, non `canceled`/`archive`, non passé au jour client résolu, où l'appelant est participant (`lib/event-participant.js`) — un `eventId` inchangé n'est jamais revalidé ni refusé ; `eventName` est toujours forcé serveur depuis l'événement (`""` au détachement) ; fenêtres alignées sur la politique membre et restreintes à `asked` + `accepted` avant/au jour de début (`asked` : dates/items/note ; `accepted` avant début : idem ; `accepted` le jour de début : `endDate` et `materiels` ; après début ou terminal : aucun champ) ; validation items/dates/quantités/notes comme la création (catalogue et stock exploitable relus frais, nom d'item écrasé, plafond 5 `asked` en excluant le prêt courant) ; journal `amended` fusionné (acteur de session) ; planificateur d'événement dans la même transaction (retrait des lignes de l'ancien événement par `loanId`, projection du nouveau) ; idempotence `entryId` + fenêtre ouverte → no-op projeté ; hors fenêtre → 400 |
+| `POST /api/enka/borrower-space` | `{teamId, clientToday, startDate?, endDate?, excludeLoanId?}` → `{status, team?, settings?, loans?, events?, catalogue?, contactUrl}` | `status` = `member`/`active`/`revoked`/`none` ; `team: {id, name}` pour `member`/`active`/`revoked`, absent pour `none` ; `settings: {allowBorrowerReturn}` (défaut faux sans ligne) et `loans` pour `active`/`revoked` seulement ; `events` pour `active` seulement (toujours présent, tableau éventuellement `[]`, absent sinon) : `[{id, name, dateStart, dateEnd}]` des événements où l'appelant est participant (créateur, `guestUsers`, membre d'une équipe liée), non `canceled`/`archive`, `dateEnd` absent ou ≥ jour client résolu ; `active` → tous les prêts de l'équipe à `borrowerUser = auth` (tous statuts, y compris historiques d'un ancien membre) ; `revoked` → uniquement les `accepted` ; projection minimale `{id, status, startDate, endDate, expectedReturnDate, eventId, eventName, materiels: [{materielId, materielName, quantity, lostQuantity, brokenQuantity}], notes, returnNotes, returnedAt, completedAt, completedByName, modifications: [{at, actorName, action}]}` (`eventId`/`eventName` en chaînes vides si absent, sans `actorId`/`entryId`) ; `catalogue` pour `active` et dates valides seulement : `{id, name, available}` des matériels de l'équipe à `available > 0` (jamais `quantity`, `repairQuantity`, `type`) ; `excludeLoanId` optionnel : honoré seulement s'il désigne un prêt `materiel_loan` relu frais avec `ownerId = teamId` et `borrowerUser = auth`, sinon ignoré (aucun oracle inter-emprunteurs) — le prêt exclu ne compte pas dans la disponibilité ; `contactUrl` = `/cantines/{slug}` si `revoked` et `team_pages` `published && contactFormEnabled`, sinon vide |
+| `POST /api/enka/borrower-loan-update` | `{loanId, clientToday, entryId, startDate?, endDate?, materiels?, notes?, eventId?}` → prêt projeté | ligne emprunteur résolue par `(loan.ownerId, auth)` (multi-équipes), emprunteur **actif** et `borrowerUser = auth` ; `entryId` requis ; champs `ownerId`/`status`/`borrowerUser`/`responsibleId` refusés en 400 ; `eventId` accepté (chaîne vide/`null` = détachement) : un `eventId` changé exige `policy.canEditEvent` et un événement existant, non `canceled`/`archive`, non passé au jour client résolu, où l'appelant est participant (`lib/event-participant.js`) — un `eventId` inchangé n'est jamais revalidé ni refusé ; `eventName` est toujours forcé serveur depuis l'événement (`""` au détachement) ; fenêtres alignées sur la politique membre et restreintes à `asked` + `accepted` avant/au jour de début (`asked` : dates/items/note ; `accepted` avant début : idem ; `accepted` le jour de début : `endDate` et `materiels` ; après début ou terminal : aucun champ) ; validation items/dates/quantités/notes comme la création (catalogue et stock exploitable relus frais, nom d'item écrasé, plafond 5 `asked` en excluant le prêt courant) ; pas de contrôle de disponibilité sur période (garde d'interface indicative — voir § Disponibilité du catalogue emprunteur) ; journal `amended` fusionné (acteur de session) ; planificateur d'événement dans la même transaction (retrait des lignes de l'ancien événement par `loanId`, projection du nouveau) ; idempotence `entryId` + fenêtre ouverte → no-op projeté ; hors fenêtre → 400 |
 | `POST /api/enka/borrower-loan-cancel` | `{loanId, clientToday, entryId}` → prêt projeté | actif : `asked` ou `accepted` jusqu'au jour de début inclus ; révoqué : `accepted` seul, même fenêtre ; `status: canceled`, tampon de clôture, journal `amended` ; projection retirée par le planificateur dans la transaction ; idempotence `entryId` + `canceled` → no-op ; `entryId` journalisé dans un autre état → 400 ; terminal sans `entryId` → 400 « Prêt déjà clos. » |
 | `POST /api/enka/borrower-loan-return` | `{loanId, clientToday, entryId, return: [{materielId, lostQuantity?, brokenQuantity?}], returnNotes?}` → prêt projeté | actif ou révoqué, `borrowerUser = auth`, prêt `accepted`, réglage `allowBorrowerReturn = true` requis (403 sinon) ; `returnNotes` ≤ 500 ; chaque item du prêt présent une fois exactement, `lost`/`broken` omis = 0, entiers ≥ 0, somme ≤ quantité prêtée ; transaction : stock frais relu, `lost > stock frais` → 400 « Déclaration supérieure au stock pour <nom>. » ; sinon `quantity −= lost`, `repairQuantity += broken` ; prêt `completed` (`returnedAt`, tampon, `returnNotes`, `materiels` avec déclarations, journal `amended`) ; projection conservée `confirmed` par le planificateur (quantités d'allocation à jour, déclarations `lost`/`broken` portées par le prêt) ; idempotence `entryId` + `completed` → no-op sans écriture de stock |
 | `POST /api/enka/borrower-invite` | `{teamId, emails: [...]}` → `{results: [{email, result}]}` | owner ; `emails` non vide, ≤ 20 après normalisation/dédoublonnage ; comptes résolus côté serveur par email (la `listRule` `users` est self-only) ; `result` : `not_found` (aucune écriture), `already_member`, `already_borrower`, `reactivated` (ligne révoquée → active, `revokedAt`/`revokedBy` vidés, `source: "invitation"`, `invitedBy: owner`), `invited` (création active/invitation) ; email au compte pour `invited`/`reactivated` après commit |
@@ -1317,7 +1335,17 @@ expectedReturnDate)`) ; `accepted` échu (fin effective < jour résolu) ou sans
 fin = `unbounded` (bloque toute période après son début) ; `asked` sans fin
 calculable = aucun blocage ; `returnedAt` libère le jour du retour (dernier
 jour bloqué la veille) ; `canceled`/`refused` = aucun blocage ; seuls les
-matériels `available > 0` sont renvoyés.
+matériels `available > 0` sont renvoyés. `excludeLoanId` retire un prêt du
+comptage (édition d'un prêt : le prêt édité ne se compte pas lui-même) ; le
+handler `borrower-space` ne l'honore que pour un prêt
+`(ownerId = teamId, borrowerUser = auth)` relu frais. Règle de garde :
+l'édition d'un prêt emprunteur (et la création) n'a **aucun** contrôle serveur
+de disponibilité sur période (`borrower-loan-update` valide le stock
+exploitable seul) — la disponibilité sur période est une garde d'interface
+indicative : le formulaire d'édition charge la disponibilité sur la période
+effective du prêt (prêt exclu), borne tous les items, refuse localement un
+dépassement quand `materiels` ou les dates sont soumis, et ne bloque jamais un
+changement de `notes`/`eventId` seul.
 
 Notifications (lib `lib/borrower-notifications.js`) : quatre emails
 (`buildNewBorrowerEmail`, `buildBorrowerLoanRequestEmail`,

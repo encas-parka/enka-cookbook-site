@@ -1338,7 +1338,8 @@ jour bloqué la veille) ; `canceled`/`refused` = aucun blocage ; seuls les
 matériels `available > 0` sont renvoyés. `excludeLoanId` retire un prêt du
 comptage (édition d'un prêt : le prêt édité ne se compte pas lui-même) ; le
 handler `borrower-space` ne l'honore que pour un prêt
-`(ownerId = teamId, borrowerUser = auth)` relu frais. Règle de garde :
+`(ownerId = teamId, borrowerUser = auth)` relu frais (sans borne de statut ni
+de période — garde indicative). Règle de garde :
 l'édition d'un prêt emprunteur (et la création) n'a **aucun** contrôle serveur
 de disponibilité sur période (`borrower-loan-update` valide le stock
 exploitable seul) — la disponibilité sur période est une garde d'interface

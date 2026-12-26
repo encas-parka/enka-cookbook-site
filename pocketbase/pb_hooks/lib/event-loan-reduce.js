@@ -7,11 +7,6 @@
  *   - `validateReduction` : payload borné contre les items actuels du prêt —
  *     quantité cible entière ≥ 0, materiel présent dans le prêt, jamais de
  *     hausse (égalité = no-op accepté, rejeu idempotent) ;
- *   - `isEventParticipant` : réplique exacte du prédicat d'écriture de
- *     `event_materiel` — membre d'une team liée à l'événement
- *     (`event.teams.members ?~` any-element, règle vivante depuis la
- *     migration `1796897051` ; le `~` du snapshot était un match-all sur
- *     la traversée multi), `guestUsers`, ou créateur de l'événement ;
  *   - `resolveClientToday` : le jour LOCAL du client (`clientToday`
  *     `YYYY-MM-DD` du payload) n'est accepté que dans la fenêtre ±1 jour
  *     du jour UTC serveur (borne de confiance : un mensonge ne gagne qu'un
@@ -24,20 +19,14 @@
  *     début selon la phase, jamais un terminal ;
  *   - `applyReduction` : items mis à jour, retirés à 0, liste possiblement
  *     vide CONSERVÉE (statut inchangé — un prêt vidé reste modifiable) ;
- *   - `planProjectionUpdates` : plan des lignes `event_materiel` du prêt —
- *     allocation supprimée à 0 / quantité cible sinon, header auto-créé
- *     (loanId du prêt) supprimé seulement s'il ne reste plus AUCUNE
- *     allocation le référençant, conservé tel quel (loanId inchangé) sinon,
- *     header manuel intouché (sémantique partielle de
- *     `stageLoanProjection` côté client — pas le détachement de
- *     `stageLoanRemoval`, qui vise le retrait complet du prêt) ;
- *   - (chargement des lignes : le handler lit toutes les lignes de
- *     l'événement via le natif `findAllRecords` filtré `eventId` —
- *     compromis assumé, échelle du domaine très en dessous de tout
- *     volume problématique ; aucune pagination manuelle ici) ;
  *   - `generateEntryId` : entryId de journal frais, hasard injecté par le
  *     wrapper (natif `$security` en JSVM, faux sous Vitest), régénéré en
  *     cas de collision avec un entryId déjà stocké.
+ *
+ * Le prédicat participant P1 vit dans `lib/event-participant.js` (source
+ * unique serveur) et le plan de projection dans
+ * `lib/event-materiel-projection.js` (mode `reduce`, sémantique header D5) :
+ * le handler les charge et les appelle dans sa transaction.
  *
  * Chargé par `require(__hooks + "/lib/event-loan-reduce.js")` DANS le
  * handler : les handlers JSVM sont sérialisés puis rejoués isolément.
@@ -223,40 +212,6 @@ function applyReduction(loanItems, targets) {
 }
 
 /**
- * Prédicat participant — réplique exacte de la règle d'écriture
- * `event_materiel` VIVANTE : `eventId.teams.members ?~ auth ||
- * eventId.guestUsers ~ auth || eventId.createdBy = auth`. Sur la traversée
- * multi `eventId.teams.members`, `?~` (any-element, migration
- * `1796897051`) dit « membre d'AU MOINS une team liée » — le `~` du
- * snapshot y était un match-all qui masquait l'événement aux membres
- * d'une seule équipe. Le `~` direct sur `guestUsers` reste un LIKE,
- * inchangé par cette migration.
- *
- * @param {{userId: string, createdBy: string, guestUsers: string[],
- *   teamsMembers: string[][]}} facts `teamsMembers` = un tableau de membres
- *   par team liée à l'événement (résolu par le handler).
- * @returns {boolean}
- */
-function isEventParticipant(facts) {
-  if (!facts || !facts.userId) return false;
-  if (facts.createdBy && facts.createdBy === facts.userId) return true;
-  var guests = facts.guestUsers || [];
-  var i;
-  var j;
-  for (i = 0; i < guests.length; i++) {
-    if (guests[i] === facts.userId) return true;
-  }
-  var teamsMembers = facts.teamsMembers || [];
-  for (i = 0; i < teamsMembers.length; i++) {
-    var members = teamsMembers[i] || [];
-    for (j = 0; j < members.length; j++) {
-      if (members[j] === facts.userId) return true;
-    }
-  }
-  return false;
-}
-
-/**
  * Jour `YYYY-MM-DD` d'une valeur PB (date ou datetime) — comparaison
  * lexicale, comme les `toInputDate` côté client.
  *
@@ -364,76 +319,6 @@ function isLoanEditableForReduction(loan, today) {
 }
 
 /**
- * Plan des écritures `event_materiel` pour une réduction validée.
- *
- * @param {Array<{id: string, loanId: string, groupId: string,
- *   sourceMaterielId: string, quantity: number}>} rows toutes les lignes de
- *   l'événement (le handler scope par `eventId`)
- * @param {string} loanId prêt réduit
- * @param {Array<{materielId: string, quantity: number}>} targets
- * @returns {{deleteIds: string[], updates: Array<{id: string,
- *   quantity: number}>}}
- *   - allocation du prêt sur un materiel cible : supprimée à 0, quantité
- *     cible sinon ;
- *   - header auto-créé (`loanId` du prêt) d'une allocation supprimée :
- *     supprimé seulement s'il ne reste plus AUCUNE allocation le
- *     référençant ; s'il en reste, le header est CONSERVÉ TEL QUEL,
- *     `loanId` inchangé — sémantique partielle de `stageLoanProjection`
- *     côté client (le détachement serait celle du retrait complet de
- *     `stageLoanRemoval`) ; header manuel (`loanId` vide) jamais touché.
- */
-function planProjectionUpdates(rows, loanId, targets) {
-  var targetById = {};
-  var i;
-  for (i = 0; i < targets.length; i++) {
-    targetById[targets[i].materielId] = targets[i].quantity;
-  }
-
-  var deleteIds = [];
-  var updates = [];
-  var deleted = {};
-  var affectedHeaderIds = {};
-  for (i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    if (!row.groupId || row.loanId !== loanId) continue;
-    if (
-      !Object.prototype.hasOwnProperty.call(targetById, row.sourceMaterielId)
-    ) {
-      continue;
-    }
-    var target = targetById[row.sourceMaterielId];
-    if (target === 0) {
-      // Seules les suppressions d'allocations peuvent laisser un header
-      // auto-créé vide ; une baisse partielle n'y touche pas.
-      if (row.groupId) affectedHeaderIds[row.groupId] = true;
-      deleteIds.push(row.id);
-      deleted[row.id] = true;
-    } else if (row.quantity !== target) {
-      updates.push({ id: row.id, quantity: target });
-    }
-  }
-
-  for (i = 0; i < rows.length; i++) {
-    var header = rows[i];
-    if (header.groupId || header.loanId !== loanId) continue;
-    if (!affectedHeaderIds[header.id]) continue;
-    var referenced = false;
-    for (var j = 0; j < rows.length; j++) {
-      var other = rows[j];
-      if (other.groupId === header.id && !deleted[other.id]) {
-        referenced = true;
-        break;
-      }
-    }
-    // Encore référencé : conservé tel quel (loanId inchangé, aucun
-    // détachement) — seul un header sans aucun apport restant est supprimé.
-    if (!referenced) deleteIds.push(header.id);
-  }
-
-  return { deleteIds: deleteIds, updates: updates };
-}
-
-/**
  * entryId de journal au format PB (15 caractères `[a-z0-9]`), comme les ids
  * posés par le client (`newPbId`). Le hasard est INJECTÉ : en JSVM le
  * wrapper passe `$security.pseudorandomStringWithAlphabet` natif (borné à
@@ -461,10 +346,8 @@ module.exports = {
   isTargetQuantity: isTargetQuantity,
   validateReduction: validateReduction,
   applyReduction: applyReduction,
-  isEventParticipant: isEventParticipant,
   isValidDay: isValidDay,
   resolveClientToday: resolveClientToday,
   isLoanEditableForReduction: isLoanEditableForReduction,
-  planProjectionUpdates: planProjectionUpdates,
   generateEntryId: generateEntryId,
 };

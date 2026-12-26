@@ -4,19 +4,20 @@
  * `event-loan-reduce.pb.js`. Le test importe le module réel : pas de copie.
  *
  * Couvre la validation décroissante (hausse, inconnu, non-entier, doublon
- * stocké), le prédicat participant (réplique de la règle `event_materiel`
- * vivante `?~`), le jour client borné ±1, la phase éditable minimale
- * (miroir de `canEditItems`, statut vide inclus), la transformation des
- * items (retrait à 0, liste vidée conservée), le plan de projections
- * (header partiel conservé) et l'entryId de journal à hasard injecté
- * (retry pur sur collision). Le chargement des lignes de l'événement
- * (findAllRecords natif côté handler) ne se simule pas en unitaire :
- * il est prouvé par la sonde réelle de la route.
+ * stocké), la phase éditable minimale (miroir de `canEditItems`, statut vide
+ * inclus), le jour client borné ±1, la transformation des items (retrait à
+ * 0, liste vidée conservée) et l'entryId de journal à hasard injecté
+ * (retry pur sur collision). Le prédicat participant vit dans
+ * `lib/event-participant.js` (source unique serveur) et le plan de
+ * projection dans `lib/event-materiel-projection.js` : le chargement des
+ * lignes et l'application par le handler sont prouvés par la sonde réelle
+ * de la route.
  */
 
 import { describe, it, expect } from "vitest";
 
 import * as reduce from "../../../../../pocketbase/pb_hooks/lib/event-loan-reduce.js";
+import * as participantModule from "../../../../../pocketbase/pb_hooks/lib/event-participant.js";
 
 interface Target {
   materielId: string;
@@ -41,12 +42,6 @@ interface ReduceModule {
     loanItems: Array<Record<string, unknown>>,
     targets: Target[],
   ) => Array<Record<string, unknown>>;
-  isEventParticipant: (facts: {
-    userId: string;
-    createdBy: string;
-    guestUsers: string[];
-    teamsMembers: string[][];
-  }) => boolean;
   isLoanEditableForReduction: (
     loan: {
       status: string;
@@ -56,14 +51,6 @@ interface ReduceModule {
     },
     today: string,
   ) => boolean;
-  planProjectionUpdates: (
-    rows: Array<Record<string, unknown>>,
-    loanId: string,
-    targets: Target[],
-  ) => {
-    deleteIds: string[];
-    updates: Array<{ id: string; quantity: number }>;
-  };
   isValidDay: (value: unknown) => boolean;
   resolveClientToday: (clientToday: unknown, serverToday: string) => string;
   ENTRY_ID_LENGTH: number;
@@ -74,7 +61,19 @@ interface ReduceModule {
   ) => string;
 }
 
+interface ParticipantModule {
+  isEventParticipant: (
+    eventFact: {
+      createdBy?: string;
+      guestUsers?: string[];
+      teamsMembers?: string[];
+    },
+    userId: string,
+  ) => boolean;
+}
+
 const mod = reduce as unknown as ReduceModule;
+const participant = participantModule as unknown as ParticipantModule;
 
 const LOAN_ITEMS = [
   { materielId: "mat-a", materielName: "Gastro", quantity: 5 },
@@ -205,39 +204,41 @@ describe("applyReduction — transformation, prêt vidé conservé", () => {
   });
 });
 
-describe("isEventParticipant — prédicat event_materiel vivant (?~ any-element)", () => {
+describe("isEventParticipant — prédicat P1 (lib/event-participant.js)", () => {
   const base = {
-    userId: "user-1",
     createdBy: "creator",
     guestUsers: ["guest-1"],
-    teamsMembers: [["member-1"], ["member-2", "user-1"]],
+    teamsMembers: ["member-1", "member-2", "user-1"],
   };
 
   it("membre d'une team liée : oui", () => {
-    expect(mod.isEventParticipant(base)).toBe(true);
+    expect(participant.isEventParticipant(base, "user-1")).toBe(true);
   });
 
   it("guestUser : oui", () => {
     expect(
-      mod.isEventParticipant({ ...base, userId: "guest-1", teamsMembers: [] }),
+      participant.isEventParticipant({ ...base, teamsMembers: [] }, "guest-1"),
     ).toBe(true);
   });
 
   it("créateur de l'event : oui", () => {
     expect(
-      mod.isEventParticipant({ ...base, userId: "creator", teamsMembers: [] }),
+      participant.isEventParticipant({ ...base, teamsMembers: [] }, "creator"),
     ).toBe(true);
   });
 
   it("étranger à toutes les branches : non", () => {
     expect(
-      mod.isEventParticipant({
-        userId: "outsider",
-        createdBy: "creator",
-        guestUsers: ["guest-1"],
-        teamsMembers: [["member-1"]],
-      }),
+      participant.isEventParticipant(
+        {
+          createdBy: "creator",
+          guestUsers: ["guest-1"],
+          teamsMembers: ["member-1"],
+        },
+        "outsider",
+      ),
     ).toBe(false);
+    expect(participant.isEventParticipant(base, "")).toBe(false);
   });
 });
 
@@ -398,117 +399,6 @@ describe("resolveClientToday — jour local client borné à ±1 jour du jour UT
     const resolved = mod.resolveClientToday("2026-12-12", SERVER);
     expect(mod.isLoanEditableForReduction(loan, resolved)).toBe(false);
     expect(mod.isLoanEditableForReduction(loan, SERVER)).toBe(true);
-  });
-});
-
-describe("planProjectionUpdates — allocations et headers", () => {
-  const rows = [
-    // Header auto-créé par le prêt (loanId porté), allocation mat-a.
-    {
-      id: "header-auto",
-      loanId: "loan-1",
-      groupId: "",
-      sourceMaterielId: "",
-      quantity: 5,
-    },
-    {
-      id: "alloc-a",
-      loanId: "loan-1",
-      groupId: "header-auto",
-      sourceMaterielId: "mat-a",
-      quantity: 5,
-    },
-    // Header manuel partagé : allocation mat-b du prêt + apport manuel.
-    {
-      id: "header-manuel",
-      loanId: "",
-      groupId: "",
-      sourceMaterielId: "",
-      quantity: 4,
-    },
-    {
-      id: "alloc-b",
-      loanId: "loan-1",
-      groupId: "header-manuel",
-      sourceMaterielId: "mat-b",
-      quantity: 3,
-    },
-    {
-      id: "alloc-manuel",
-      loanId: "",
-      groupId: "header-manuel",
-      sourceMaterielId: "",
-      quantity: 1,
-    },
-    // Allocation d'un autre prêt sur le même materiel : intouchée.
-    {
-      id: "alloc-autre",
-      loanId: "loan-2",
-      groupId: "header-manuel",
-      sourceMaterielId: "mat-a",
-      quantity: 2,
-    },
-  ];
-
-  it("cible 0 : allocation supprimée ; header auto devenu vide supprimé", () => {
-    const plan = mod.planProjectionUpdates(rows, "loan-1", [
-      { materielId: "mat-a", quantity: 0 },
-    ]);
-    expect(plan.deleteIds).toEqual(
-      expect.arrayContaining(["alloc-a", "header-auto"]),
-    );
-    expect(plan.updates).toEqual([]);
-  });
-
-  it("cible partielle : allocation mise à jour, header auto conservé tel quel", () => {
-    const plan = mod.planProjectionUpdates(rows, "loan-1", [
-      { materielId: "mat-a", quantity: 2 },
-    ]);
-    expect(plan.updates).toEqual([{ id: "alloc-a", quantity: 2 }]);
-    expect(plan.deleteIds).toEqual([]);
-  });
-
-  it("header manuel : l'allocation part, le header reste intact", () => {
-    const plan = mod.planProjectionUpdates(rows, "loan-1", [
-      { materielId: "mat-b", quantity: 0 },
-    ]);
-    expect(plan).toEqual({ deleteIds: ["alloc-b"], updates: [] });
-  });
-
-  it("header auto encore référencé par un apport manuel : CONSERVÉ tel quel — loanId inchangé, ni supprimé ni détaché", () => {
-    const withManual = [
-      ...rows,
-      {
-        id: "alloc-manuel-auto",
-        loanId: "",
-        groupId: "header-auto",
-        sourceMaterielId: "",
-        quantity: 1,
-      },
-    ];
-    const plan = mod.planProjectionUpdates(withManual, "loan-1", [
-      { materielId: "mat-a", quantity: 0 },
-    ]);
-    // Le plan ne contient aucune écriture sur header-auto : le handler ne
-    // le supprime pas et ne vide pas son loanId — il survit tel quel.
-    expect(plan).toEqual({ deleteIds: ["alloc-a"], updates: [] });
-  });
-
-  it("header auto encore référencé par une AUTRE allocation du même prêt : conservé tel quel", () => {
-    const withSibling = [
-      ...rows,
-      {
-        id: "alloc-bis",
-        loanId: "loan-1",
-        groupId: "header-auto",
-        sourceMaterielId: "mat-b",
-        quantity: 4,
-      },
-    ];
-    const plan = mod.planProjectionUpdates(withSibling, "loan-1", [
-      { materielId: "mat-a", quantity: 0 },
-    ]);
-    expect(plan).toEqual({ deleteIds: ["alloc-a"], updates: [] });
   });
 });
 

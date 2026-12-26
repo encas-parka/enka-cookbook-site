@@ -19,19 +19,20 @@
  * stables en français.
  *
  * Décision pure : `lib/event-loan-reduce.js` (validation décroissante,
- * prédicat participant = règle `event_materiel` vivante `?~` any-element,
- * phase éditable minimale sur le jour résolu, plan de projections,
- * retry d'unicité d'entryId ; le chargement des lignes se fait par le
- * handler via `findAllRecords` filtré eventId). Tout — résolution
- * événement/participant, relecture du prêt, écritures — dans UNE
- * transaction (`runInTransaction`) : items mis à jour (retirés à 0,
- * **statut inchangé même si la liste est vidée** — prêt vidé conservé et
- * modifiable), entrée `modifications` `event_reduced` appendée via la
- * fusion du hook de traçabilité (acteur reconstruit depuis la session ;
- * seul ce chemin interne pose `event_reduced`), projections alignées
- * (`lib` plan : header auto-créé conservé tel quel s'il reste un apport,
- * supprimé seulement vide). Un rejeu du même payload est un no-op
- * accepté : aucune écriture, aucune entrée en double.
+ * phase éditable minimale sur le jour résolu, retry d'unicité d'entryId),
+ * prédicat participant P1 dans `lib/event-participant.js` (source unique
+ * serveur, faits `events.teams` → `teams.members`), plan de projection dans
+ * `lib/event-materiel-projection.js` (mode `reduce`, sémantique header D5).
+ * Le chargement des lignes se fait par le handler via `findAllRecords`
+ * filtré eventId. Tout — résolution événement/participant, relecture du
+ * prêt, écritures — dans UNE transaction (`runInTransaction`) : items mis à
+ * jour (retirés à 0, **statut inchangé même si la liste est vidée** — prêt
+ * vidé conservé et modifiable), entrée `modifications` `event_reduced`
+ * appendée via la fusion du hook de traçabilité (acteur reconstruit depuis
+ * la session ; seul ce chemin interne pose `event_reduced`), projection
+ * appliquée par le planificateur (`creates`/`updates`/`deleteIds`). Un
+ * rejeu du même payload est un no-op accepté : aucune écriture, aucune
+ * entrée en double.
  *
  * Le save interne ne déclenche pas le hook de requête de traçabilité
  * (`materiel-loan-trace.pb.js` est en `onRecordUpdateRequest`) ; même s'il
@@ -60,6 +61,8 @@ routerAdd(
     var reduce = require(__hooks + "/lib/event-loan-reduce.js");
     var trace = require(__hooks + "/lib/materiel-loan-trace.js");
     var jsonField = require(__hooks + "/lib/json-field.js");
+    var participantLib = require(__hooks + "/lib/event-participant.js");
+    var projection = require(__hooks + "/lib/event-materiel-projection.js");
 
     if (!e.auth || !e.auth.id) {
       throw new UnauthorizedError("Authentification requise");
@@ -108,19 +111,24 @@ routerAdd(
       for (var t = 0; t < teamIds.length; t++) {
         try {
           var team = txApp.findRecordById("teams", teamIds[t]);
-          teamsMembers.push(team.getStringSlice("members") || []);
+          var teamMembers = team.getStringSlice("members") || [];
+          for (var tm = 0; tm < teamMembers.length; tm++) {
+            teamsMembers.push(teamMembers[tm]);
+          }
         } catch (err) {
-          teamsMembers.push([]);
+          // Équipe liée absente : ignorée, le participant peut venir d'ailleurs.
         }
       }
 
-      var participant = reduce.isEventParticipant({
-        userId: userId,
-        createdBy: event.getString("createdBy"),
-        guestUsers: event.getStringSlice("guestUsers") || [],
-        teamsMembers: teamsMembers,
-      });
-      if (!participant) {
+      var isParticipant = participantLib.isEventParticipant(
+        {
+          createdBy: event.getString("createdBy"),
+          guestUsers: event.getStringSlice("guestUsers") || [],
+          teamsMembers: teamsMembers,
+        },
+        userId,
+      );
+      if (!isParticipant) {
         console.log(
           "Event loan reduce refused",
           "reason=not-a-participant",
@@ -182,17 +190,28 @@ routerAdd(
       for (var r = 0; r < eventRows.length; r++) {
         rowInputs.push({
           id: eventRows[r].id,
-          loanId: eventRows[r].getString("loanId"),
+          eventId: eventRows[r].getString("eventId"),
+          name: eventRows[r].getString("name"),
+          quantity: eventRows[r].getFloat("quantity"),
+          status: eventRows[r].getString("status"),
           groupId: eventRows[r].getString("groupId"),
+          loanId: eventRows[r].getString("loanId"),
           sourceMaterielId: eventRows[r].getString("sourceMaterielId"),
-          quantity: eventRows[r].getInt("quantity"),
         });
       }
-      var plan = reduce.planProjectionUpdates(
-        rowInputs,
-        loanId,
-        validation.targets,
-      );
+      var plan = projection.planProjection({
+        mode: "reduce",
+        loan: {
+          id: loanId,
+          status: freshLoan.getString("status") || "",
+          eventId: eventId,
+          eventName: freshLoan.getString("eventName") || "",
+          ownerName: freshLoan.getString("ownerName") || "",
+          responsibleName: freshLoan.getString("responsibleName") || "",
+        },
+        targets: validation.targets,
+        rows: rowInputs,
+      });
 
       var newItems = reduce.applyReduction(loanItems, validation.targets);
 
@@ -235,16 +254,30 @@ routerAdd(
       freshLoan.set("modifications", JSON.stringify(merged));
       txApp.save(freshLoan);
 
+      var collection = txApp.findCollectionByNameOrId("event_materiel");
       var u;
-      var record;
+      var rowRecord;
+      var key;
+      for (u = 0; u < plan.creates.length; u++) {
+        var create = plan.creates[u];
+        rowRecord = new Record(collection);
+        for (key in create) {
+          var value = create[key];
+          if (value === null || value === undefined) continue;
+          rowRecord.set(key, value);
+        }
+        txApp.save(rowRecord);
+      }
       for (u = 0; u < plan.updates.length; u++) {
-        record = txApp.findRecordById("event_materiel", plan.updates[u].id);
-        record.set("quantity", plan.updates[u].quantity);
-        txApp.save(record);
+        rowRecord = txApp.findRecordById("event_materiel", plan.updates[u].id);
+        for (key in plan.updates[u].fields) {
+          rowRecord.set(key, plan.updates[u].fields[key]);
+        }
+        txApp.save(rowRecord);
       }
       for (u = 0; u < plan.deleteIds.length; u++) {
-        record = txApp.findRecordById("event_materiel", plan.deleteIds[u]);
-        txApp.delete(record);
+        rowRecord = txApp.findRecordById("event_materiel", plan.deleteIds[u]);
+        txApp.delete(rowRecord);
       }
 
       outcome = { items: newItems };

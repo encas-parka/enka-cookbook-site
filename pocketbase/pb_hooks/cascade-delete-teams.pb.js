@@ -16,7 +16,10 @@
  *   - teamdocs (teamId reference directe)
  *   - share_links de type "team" (link_type + target_id texte)
  *   - materiel_loan dont ownerId (= cette team) — un emprunt sans
- *     equipe propriétaire n'a pas de sens (delete, pas de detach)
+ *     equipe propriétaire n'a pas de sens (delete, pas de detach) ; leurs
+ *     projections event_materiel sont retirees pour les evenements non
+ *     passes seulement (dateEnd vide ou >= jour serveur UTC, `loanId` mort
+ *     tolere sur les evenements passes)
  *   - team_pages (teamId reference directe, hors sync)
  *   - team_contact_requests (team reference directe, hors sync)
  *   - team_borrowers (team reference directe, hors sync)
@@ -130,7 +133,9 @@ onRecordDelete(function (e) {
     { teamId: teamId },
   );
   var loansCount = loansRecords.length;
+  var loanIds = [];
   for (var m = 0; m < loansCount; m++) {
+    loanIds.push(loansRecords[m].id);
     $app.delete(loansRecords[m]);
   }
   totalDeleted += loansCount;
@@ -145,6 +150,104 @@ onRecordDelete(function (e) {
       "count",
       String(loansCount),
     );
+
+  // --- 4 bis. Nettoyer les projections event_materiel des prets supprimes,
+  //     pour les evenements NON passes seulement (dateEnd vide ou >= jour
+  //     serveur UTC, analyse par borrower-calendar.parseValidDay). Les
+  //     evenements passes gardent leurs lignes (loanId mort tolere). ---
+  if (loanIds.length > 0) {
+    var calendar = require(__hooks + "/lib/borrower-calendar.js");
+    var projection = require(__hooks + "/lib/event-materiel-projection.js");
+    var today = new Date().toISOString().slice(0, 10);
+    var loanRows = [];
+    for (var lr = 0; lr < loanIds.length; lr++) {
+      var matchedRows = $app.findRecordsByFilter(
+        "event_materiel",
+        "loanId = {:loanId}",
+        "",
+        999,
+        0,
+        { loanId: loanIds[lr] },
+      );
+      for (var mr = 0; mr < matchedRows.length; mr++) {
+        loanRows.push(matchedRows[mr]);
+      }
+    }
+    var candidateEventIds = [];
+    for (var ei = 0; ei < loanRows.length; ei++) {
+      var rowEventId = loanRows[ei].getString("eventId") || "";
+      if (rowEventId && candidateEventIds.indexOf(rowEventId) === -1) {
+        candidateEventIds.push(rowEventId);
+      }
+    }
+    var keptEventIds = [];
+    for (var ce = 0; ce < candidateEventIds.length; ce++) {
+      var linkedEvent;
+      try {
+        linkedEvent = $app.findRecordById("events", candidateEventIds[ce]);
+      } catch (err) {
+        continue;
+      }
+      var endDay = calendar.parseValidDay(
+        linkedEvent.getString("dateEnd") || "",
+      );
+      if (endDay && endDay < today) continue;
+      keptEventIds.push(candidateEventIds[ce]);
+    }
+    var eventRows = [];
+    for (var ke = 0; ke < keptEventIds.length; ke++) {
+      var rowsForEvent = $app.findRecordsByFilter(
+        "event_materiel",
+        "eventId = {:eventId}",
+        "",
+        999,
+        0,
+        { eventId: keptEventIds[ke] },
+      );
+      for (var er = 0; er < rowsForEvent.length; er++) {
+        var rowRecord = rowsForEvent[er];
+        eventRows.push({
+          id: rowRecord.id,
+          eventId: rowRecord.getString("eventId") || "",
+          name: rowRecord.getString("name") || "",
+          quantity: rowRecord.getFloat("quantity"),
+          status: rowRecord.getString("status") || "",
+          groupId: rowRecord.getString("groupId") || "",
+          loanId: rowRecord.getString("loanId") || "",
+          sourceMaterielId: rowRecord.getString("sourceMaterielId") || "",
+        });
+      }
+    }
+    var removedProjections = 0;
+    if (eventRows.length > 0) {
+      var plan = projection.planProjection({
+        mode: "remove",
+        rows: eventRows,
+        loanIds: loanIds,
+      });
+      for (var pd = 0; pd < plan.deleteIds.length; pd++) {
+        var rowToDelete = $app.findRecordById(
+          "event_materiel",
+          plan.deleteIds[pd],
+        );
+        $app.delete(rowToDelete);
+        removedProjections++;
+      }
+    }
+    $app
+      .logger()
+      .info(
+        "Cascade delete team: projections event_materiel retirees",
+        "teamId",
+        teamId,
+        "teamName",
+        teamName,
+        "events",
+        String(keptEventIds.length),
+        "deleted",
+        String(removedProjections),
+      );
+  }
 
   // --- 5. Supprimer la page publique de la team ---
   var teamPagesRecords = $app.findRecordsByFilter(

@@ -6,11 +6,14 @@
  * frais dans leur transaction, résolvent la ligne `team_borrowers` du couple
  * `(loan.ownerId, appelant)` et délèguent ici :
  *   - `validateUpdatePayload` / `validateCancelPayload` : `loanId` et `entryId`
- *     requis, champs d'identité ou d'état refusés à l'édition ;
+ *     requis, champs d'identité ou d'état refusés à l'édition ; `eventId`
+ *     accepté (chaîne, vide/`null` = détachement) ;
  *   - `getBorrowerLoanEditPolicy` : fenêtre d'édition de l'emprunteur, alignée
  *     sur la politique membre avant/au jour de début et restreinte à
- *     `asked` + `accepted` :
- *       • `asked` → dates, items et note éditables, annulation possible ;
+ *     `asked` + `accepted` (`canEditEvent` = `reservationEditable` de
+ *     `getLoanEditPolicy` côté SPA) :
+ *       • `asked` → dates, items, note et événement éditables, annulation
+ *         possible ;
  *       • `accepted` avant le jour de début → idem ;
  *       • `accepted` le jour de début → `endDate` et `materiels` seuls,
  *         annulation encore possible ;
@@ -26,8 +29,13 @@
  *     (contrat unique avec la création : uniques du catalogue frais, quantité
  *     entière bornée au stock exploitable, nom d'item écrasé par le catalogue
  *     courant), note chaîne (non-chaîne refusée `invalidNotes`) ≤ 500 points
- *     de code, plafond de 5 demandes `asked` du couple en excluant le prêt
- *     courant ; entrée `amended` fusionnée par la lib de traçabilité avec
+ *     de code, lien d'événement : un `eventId` inchangé n'est jamais revalidé
+ *     ni refusé ; un `eventId` changé exige `policy.canEditEvent`, et s'il est
+ *     non vide un événement existant, non `canceled`/`archive`, non passé au
+ *     jour résolu `today`, appelant participant P1 (`isEventParticipant`
+ *     injecté) ; `eventName` toujours forcé depuis l'événement serveur (vide
+ *     au détachement) ; plafond de 5 demandes `asked` du couple en excluant le
+ *     prêt courant ; entrée `amended` fusionnée par la lib de traçabilité avec
  *     l'acteur de session ;
  *   - `decideBorrowerLoanCancel` : idempotence `entryId` + statut `canceled`,
  *     prêt terminal sans `entryId` refusé « Prêt déjà clos. », passage
@@ -62,16 +70,9 @@ var TERMINAL_STATUSES = [
   "archived",
 ];
 
-var FORBIDDEN_FIELDS = [
-  "eventId",
-  "eventName",
-  "ownerId",
-  "status",
-  "borrowerUser",
-  "responsibleId",
-];
+var FORBIDDEN_FIELDS = ["ownerId", "status", "borrowerUser", "responsibleId"];
 
-var EDIT_FIELDS = ["startDate", "endDate", "materiels", "notes"];
+var EDIT_FIELDS = ["startDate", "endDate", "materiels", "notes", "eventId"];
 
 var MAX_ASKED_PER_BORROWER = 5;
 var NOTES_MAX_LENGTH = 500;
@@ -83,6 +84,11 @@ var MESSAGES = {
   entryIdRequired: "Identifiant de geste requis.",
   forbiddenField: "Champ non modifiable par l'emprunteur : {{field}}.",
   loanNotFound: "Prêt introuvable.",
+  eventNotFound: "Événement introuvable.",
+  eventNotAvailable: "Événement non réservable.",
+  eventPast: "Événement passé.",
+  eventNotParticipant: "Vous ne participez pas à cet événement.",
+  invalidEvent: "Événement invalide.",
   alreadyClosed: "Prêt déjà clos.",
   notEditable: "Ce prêt n'est plus modifiable.",
   notCancelable: "Ce prêt ne peut plus être annulé.",
@@ -206,6 +212,7 @@ function emptyPolicy() {
     canEditEndDate: false,
     canEditItems: false,
     canEditNotes: false,
+    canEditEvent: false,
     canCancel: false,
     canEditAny: false,
   };
@@ -217,9 +224,65 @@ function fullPolicy() {
     canEditEndDate: true,
     canEditItems: true,
     canEditNotes: true,
+    canEditEvent: true,
     canCancel: true,
     canEditAny: true,
   };
+}
+
+/**
+ * Valide un lien vers un événement sous prédicat P1 : événement existant,
+ * non `canceled`/`archive`, non passé au jour résolu `today` (`dateEnd`
+ * absente ou ≥ `today`), appelant participant P1. Retourne le nom serveur de
+ * l'événement pour forcer `eventName`.
+ *
+ * @param {*} event faits frais collectés par le handler (ou null)
+ * @param {string} today jour résolu `YYYY-MM-DD`
+ * @param {string} userId appelant
+ * @param {Function} parseValidDay analyse de jour obligatoire
+ * @param {Function} isEventParticipant prédicat P1 injecté
+ * @returns {{ok: true, name: string} | {ok: false, code: string,
+ *   message: string}}
+ */
+function validateEventLink(
+  event,
+  today,
+  userId,
+  parseValidDay,
+  isEventParticipant,
+) {
+  if (!event) {
+    return {
+      ok: false,
+      code: "bad_request",
+      message: MESSAGES.eventNotFound,
+    };
+  }
+  var status = typeof event.status === "string" ? event.status : "";
+  if (status === "canceled" || status === "archive") {
+    return {
+      ok: false,
+      code: "bad_request",
+      message: MESSAGES.eventNotAvailable,
+    };
+  }
+  var endDay = parseValidDay(event.dateEnd);
+  if (endDay && endDay < today) {
+    return { ok: false, code: "bad_request", message: MESSAGES.eventPast };
+  }
+  var fact = {
+    createdBy: typeof event.createdBy === "string" ? event.createdBy : "",
+    guestUsers: Array.isArray(event.guestUsers) ? event.guestUsers : [],
+    teamsMembers: Array.isArray(event.teamsMembers) ? event.teamsMembers : [],
+  };
+  if (!isEventParticipant(fact, userId)) {
+    return {
+      ok: false,
+      code: "forbidden",
+      message: MESSAGES.eventNotParticipant,
+    };
+  }
+  return { ok: true, name: typeof event.name === "string" ? event.name : "" };
 }
 
 /**
@@ -232,8 +295,8 @@ function fullPolicy() {
  * @param {Function} parseValidDay analyse de jour obligatoire
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @returns {{canEditStartDate: boolean, canEditEndDate: boolean,
- *   canEditItems: boolean, canEditNotes: boolean, canCancel: boolean,
- *   canEditAny: boolean}}
+ *   canEditItems: boolean, canEditNotes: boolean, canEditEvent: boolean,
+ *   canCancel: boolean, canEditAny: boolean}}
  */
 function getBorrowerLoanEditPolicy(loan, today, parseValidDay) {
   if (typeof parseValidDay !== "function") {
@@ -265,6 +328,7 @@ function getBorrowerLoanEditPolicy(loan, today, parseValidDay) {
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: true,
       canEditAny: true,
     };
@@ -295,8 +359,9 @@ function canCancelLoan(loan, today, borrowerStatus, parseValidDay) {
 
 /**
  * Valide l'enveloppe de `borrower-loan-update` : `loanId` et `entryId`
- * requis, aucun champ `eventId`/`eventName`/`ownerId`/`status`/`borrowerUser`/
- * `responsibleId` soumis.
+ * requis, aucun champ `ownerId`/`status`/`borrowerUser`/`responsibleId`
+ * soumis ; `eventId` accepté (chaîne, vide/`null` = détachement) et normalisé
+ * en chaîne vide pour un détachement ; `eventName` ignoré (forcé serveur).
  *
  * @param {*} body
  * @returns {{ok: true, loanId: string, entryId: string,
@@ -327,7 +392,14 @@ function validateUpdatePayload(body) {
   for (var i = 0; i < EDIT_FIELDS.length; i++) {
     var field = EDIT_FIELDS[i];
     if (hasOwn(input, field) && input[field] !== undefined) {
-      fields[field] = input[field];
+      if (field === "eventId") {
+        if (input[field] !== null && typeof input[field] !== "string") {
+          return { ok: false, message: MESSAGES.invalidEvent };
+        }
+        fields[field] = input[field] === null ? "" : input[field].trim();
+      } else {
+        fields[field] = input[field];
+      }
       count++;
     }
   }
@@ -449,6 +521,12 @@ function appendAmendedEntry(facts, entryId) {
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @param {Function} facts.validateLoanItems validation des items obligatoire
  *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
+ * @param {Function} facts.isEventParticipant prédicat P1 obligatoire
+ *   (`isEventParticipant` de `lib/event-participant.js`)
+ * @param {{name?: string, status?: string, dateEnd?: string,
+ *   createdBy?: string, guestUsers?: string[], teamsMembers?: string[]}|null}
+ *   [facts.event] faits frais de l'événement cible (`null` si introuvable),
+ *   collectés par le handler (`events` + `events.teams` → `teams.members`)
  * @returns {{action: "noop"}
  *   | {action: "update", fields: Object}
  *   | {action: "refuse", code: "forbidden"|"bad_request", message: string}}
@@ -465,6 +543,12 @@ function decideBorrowerLoanUpdate(facts) {
   if (typeof validateLoanItems !== "function") {
     throw new Error(
       "decideBorrowerLoanUpdate: validateLoanItems requis (lib/borrower-loan-validation.js)",
+    );
+  }
+  var isEventParticipant = input.isEventParticipant;
+  if (typeof isEventParticipant !== "function") {
+    throw new Error(
+      "decideBorrowerLoanUpdate: isEventParticipant requis (lib/event-participant.js)",
     );
   }
   var actor = input.actor || {};
@@ -539,6 +623,40 @@ function decideBorrowerLoanUpdate(facts) {
     );
   }
 
+  var hasEventField = hasOwn(submitted, "eventId");
+  var currentEventId =
+    typeof loan.eventId === "string" ? loan.eventId.trim() : "";
+  var nextEventId = currentEventId;
+  var eventChanged = false;
+  var eventName = "";
+  if (hasEventField) {
+    var rawEventId = submitted.eventId;
+    if (rawEventId !== null && typeof rawEventId !== "string") {
+      return refuse("bad_request", MESSAGES.invalidEvent);
+    }
+    nextEventId = rawEventId === null ? "" : rawEventId.trim();
+    eventChanged = nextEventId !== currentEventId;
+  }
+  if (eventChanged && !policy.canEditEvent) {
+    return refuse(
+      "bad_request",
+      messageFor(MESSAGES.fieldNotEditable, "eventId"),
+    );
+  }
+  if (eventChanged && nextEventId !== "") {
+    var todayDay = parseValidDay(input.today);
+    if (!todayDay) return refuse("bad_request", MESSAGES.invalidEvent);
+    var eventCheck = validateEventLink(
+      input.event,
+      todayDay,
+      actor.id,
+      parseValidDay,
+      isEventParticipant,
+    );
+    if (!eventCheck.ok) return refuse(eventCheck.code, eventCheck.message);
+    eventName = eventCheck.name;
+  }
+
   var resultStart = parseValidDay(loan.startDate);
   var resultEnd = parseValidDay(loan.endDate);
   if (hasOwn(submitted, "startDate") || hasOwn(submitted, "endDate")) {
@@ -559,6 +677,10 @@ function decideBorrowerLoanUpdate(facts) {
   }
 
   var outFields = {};
+  if (eventChanged) {
+    outFields.eventId = nextEventId;
+    outFields.eventName = nextEventId === "" ? "" : eventName;
+  }
   if (hasOwn(submitted, "startDate")) outFields.startDate = resultStart;
   if (hasOwn(submitted, "endDate")) outFields.endDate = resultEnd;
   if (hasOwn(submitted, "materiels")) {

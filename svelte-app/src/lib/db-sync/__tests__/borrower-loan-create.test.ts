@@ -11,6 +11,7 @@ import { describe, it, expect } from "vitest";
 import * as createModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-create.js";
 import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
 import * as validationModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-validation.js";
+import * as participantModule from "../../../../../pocketbase/pb_hooks/lib/event-participant.js";
 
 interface RefuseDecision {
   action: "refuse";
@@ -54,14 +55,34 @@ interface ValidationModule {
 const mod = createModule as unknown as CreateModule;
 const calendar = calendarModule as unknown as CalendarModule;
 const validation = validationModule as unknown as ValidationModule;
+const participant = participantModule as unknown as {
+  isEventParticipant: (
+    eventFact: {
+      createdBy?: string;
+      guestUsers?: string[];
+      teamsMembers?: string[];
+    },
+    userId: string,
+  ) => boolean;
+};
 
 const BORROWER = { id: "borrower000001", name: "Compte Emprunteur" };
 const TEAM = { id: "team000000001", name: "Les Copains", members: ["owner01"] };
+const TODAY = "2026-12-26";
 const CATALOGUE = [
   { id: "mat_ballon", name: "Ballon courant", quantity: 10, repairQuantity: 0 },
   { id: "mat_tente", name: "Tente courante", quantity: 4, repairQuantity: 1 },
   { id: "mat_casse", name: "Toboggan casse", quantity: 1, repairQuantity: 1 },
 ];
+const EVENT_P1 = {
+  id: "event000000001",
+  name: "Événement serveur",
+  status: "confirmed",
+  dateEnd: "2026-12-31",
+  createdBy: BORROWER.id,
+  guestUsers: [],
+  teamsMembers: [],
+};
 
 function baseInput(overrides: Record<string, unknown> = {}) {
   return {
@@ -70,8 +91,11 @@ function baseInput(overrides: Record<string, unknown> = {}) {
     borrowerStatus: "active",
     askedCount: 0,
     catalogue: CATALOGUE,
+    event: null,
+    today: TODAY,
     parseValidDay: calendar.parseValidDay,
     validateLoanItems: validation.validateLoanItems,
+    isEventParticipant: participant.isEventParticipant,
     loan: {
       eventId: "",
       startDate: "2026-12-30",
@@ -97,6 +121,7 @@ describe("decideBorrowerLoanCreate — pass-throughs inchangés", () => {
         borrowerStatus: "",
         parseValidDay: calendar.parseValidDay,
         validateLoanItems: validation.validateLoanItems,
+        isEventParticipant: participant.isEventParticipant,
       }),
     ).toEqual({ action: "pass" });
   });
@@ -409,24 +434,141 @@ describe("decideBorrowerLoanCreate — validation catalogue et quantités", () =
   });
 });
 
-describe("decideBorrowerLoanCreate — eventId, notes et plafond", () => {
-  it("refuse tout eventId non vide", () => {
+describe("decideBorrowerLoanCreate — eventId sous P1", () => {
+  it("eventId P1 (créateur) : accepté, eventName forcé depuis l'événement serveur", () => {
     const decision = decide({
-      loan: { ...baseInput().loan, eventId: "event000000001" },
+      event: EVENT_P1,
+      loan: {
+        ...baseInput().loan,
+        eventId: EVENT_P1.id,
+        eventName: "Nom client piège",
+      },
     });
-    expect(decision).toEqual({
+    expect(decision.action).toBe("create");
+    if (decision.action !== "create") throw new Error("attendu create");
+    expect(decision.fields.eventId).toBe(EVENT_P1.id);
+    expect(decision.fields.eventName).toBe(EVENT_P1.name);
+    expect(decision.fields.eventName).not.toBe("Nom client piège");
+  });
+
+  it.each([
+    [
+      "guestUsers",
+      { createdBy: "autre", guestUsers: [BORROWER.id], teamsMembers: [] },
+    ],
+    [
+      "teamsMembers",
+      { createdBy: "", guestUsers: [], teamsMembers: [BORROWER.id] },
+    ],
+  ])("participant P1 via %s : accepté", (_label, membership) => {
+    const decision = decide({
+      event: { ...EVENT_P1, ...membership },
+      loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+    });
+    expect(decision.action).toBe("create");
+  });
+
+  it("non participant : refus forbidden", () => {
+    expect(
+      decide({
+        event: {
+          ...EVENT_P1,
+          createdBy: "autre",
+          guestUsers: [],
+          teamsMembers: [],
+        },
+        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+      }),
+    ).toEqual({
+      action: "refuse",
+      code: "forbidden",
+      message: mod.MESSAGES.eventNotParticipant,
+    });
+  });
+
+  it.each(["canceled", "archive"])(
+    "événement au statut %s : refus bad_request",
+    (status) => {
+      expect(
+        decide({
+          event: { ...EVENT_P1, status },
+          loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+        }),
+      ).toEqual({
+        action: "refuse",
+        code: "bad_request",
+        message: mod.MESSAGES.eventNotAvailable,
+      });
+    },
+  );
+
+  it("événement passé (dateEnd < jour serveur UTC) : refus", () => {
+    expect(
+      decide({
+        today: TODAY,
+        event: { ...EVENT_P1, dateEnd: "2026-12-25" },
+        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+      }),
+    ).toEqual({
       action: "refuse",
       code: "bad_request",
-      message: mod.MESSAGES.eventNotAllowed,
+      message: mod.MESSAGES.eventPast,
     });
   });
 
-  it("refuse un eventId fait d'espaces", () => {
+  it("événement sans dateEnd : non passé, accepté", () => {
     expect(
-      decide({ loan: { ...baseInput().loan, eventId: "   " } }).action,
-    ).toBe("refuse");
+      decide({
+        event: { ...EVENT_P1, dateEnd: "" },
+        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+      }).action,
+    ).toBe("create");
   });
 
+  it("événement introuvable (faits null) : refus bad_request", () => {
+    expect(
+      decide({
+        event: null,
+        loan: { ...baseInput().loan, eventId: EVENT_P1.id },
+      }),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: mod.MESSAGES.eventNotFound,
+    });
+  });
+
+  it.each([undefined, null, "", "   "])(
+    "eventId vide/omis/nul (%p) : sans événement, eventName vide",
+    (eventId) => {
+      const decision = decide({
+        loan: { ...baseInput().loan, eventId, eventName: "Nom client piège" },
+      });
+      expect(decision.action).toBe("create");
+      if (decision.action !== "create") throw new Error("attendu create");
+      expect(decision.fields.eventId).toBe("");
+      expect(decision.fields.eventName).toBe("");
+    },
+  );
+
+  it("eventId non chaîne : refus invalidEvent", () => {
+    expect(decide({ loan: { ...baseInput().loan, eventId: 42 } })).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: mod.MESSAGES.invalidEvent,
+    });
+  });
+
+  it("isEventParticipant injecté obligatoire", () => {
+    const input: Record<string, unknown> = baseInput();
+    delete input.isEventParticipant;
+    expect(() => mod.decideBorrowerLoanCreate(input)).toThrow(
+      /isEventParticipant/,
+    );
+  });
+});
+
+describe("decideBorrowerLoanCreate — notes et plafond", () => {
   it("notes : 500 points de code acceptés, 501 refusés", () => {
     const accepted = decide({
       loan: { ...baseInput().loan, notes: "é".repeat(500) },

@@ -14,6 +14,7 @@ import * as editModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loa
 import * as traceModule from "../../../../../pocketbase/pb_hooks/lib/materiel-loan-trace.js";
 import * as calendarModule from "../../../../../pocketbase/pb_hooks/lib/borrower-calendar.js";
 import * as validationModule from "../../../../../pocketbase/pb_hooks/lib/borrower-loan-validation.js";
+import * as participantModule from "../../../../../pocketbase/pb_hooks/lib/event-participant.js";
 import {
   getLoanEditPolicy,
   type LoanLifecycleInput,
@@ -24,6 +25,7 @@ interface Policy {
   canEditEndDate: boolean;
   canEditItems: boolean;
   canEditNotes: boolean;
+  canEditEvent: boolean;
   canCancel: boolean;
   canEditAny: boolean;
 }
@@ -128,6 +130,16 @@ const edit = editModule as unknown as EditModule;
 const trace = traceModule as unknown as TraceModule;
 const calendar = calendarModule as unknown as CalendarModule;
 const validation = validationModule as unknown as ValidationModule;
+const participant = participantModule as unknown as {
+  isEventParticipant: (
+    eventFact: {
+      createdBy?: string;
+      guestUsers?: string[];
+      teamsMembers?: string[];
+    },
+    userId: string,
+  ) => boolean;
+};
 
 const TODAY = "2026-11-12";
 const NOW_ISO = "2026-11-12T10:00:00.000Z";
@@ -145,6 +157,8 @@ function makeLoan(overrides: Record<string, unknown> = {}) {
     status: "asked",
     ownerId: "team000000001",
     borrowerUser: ACTOR.id,
+    eventId: "",
+    eventName: "",
     startDate: "2026-11-14",
     endDate: "2026-11-16",
     expectedReturnDate: "",
@@ -178,8 +192,10 @@ function updateFacts(overrides: Record<string, unknown> = {}) {
     entryId: "entry0000000001",
     catalogue: CATALOGUE,
     askedCount: 0,
+    event: null,
     parseValidDay: calendar.parseValidDay,
     validateLoanItems: validation.validateLoanItems,
+    isEventParticipant: participant.isEventParticipant,
     mergeModifications: trace.mergeModifications,
     ...overrides,
   };
@@ -222,6 +238,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: true,
+      canEditEvent: true,
       canCancel: true,
       canEditAny: true,
     });
@@ -229,6 +246,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
     expect(borrowerPolicy.canEditEndDate).toBe(member.canEditEndDate);
     expect(borrowerPolicy.canEditItems).toBe(member.canEditItems);
     expect(borrowerPolicy.canEditNotes).toBe(member.canEditNotes);
+    expect(borrowerPolicy.canEditEvent).toBe(member.canEditEvent);
     expect(borrowerPolicy.canCancel).toBe(member.canCancel);
   });
 
@@ -245,6 +263,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: true,
+      canEditEvent: true,
       canCancel: true,
       canEditAny: true,
     });
@@ -252,6 +271,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
     expect(borrowerPolicy.canEditEndDate).toBe(member.canEditEndDate);
     expect(borrowerPolicy.canEditItems).toBe(member.canEditItems);
     expect(borrowerPolicy.canEditNotes).toBe(member.canEditNotes);
+    expect(borrowerPolicy.canEditEvent).toBe(member.canEditEvent);
     expect(borrowerPolicy.canCancel).toBe(member.canCancel);
   });
 
@@ -268,6 +288,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: true,
       canEditAny: true,
     });
@@ -275,6 +296,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
     expect(borrowerPolicy.canEditEndDate).toBe(member.canEditEndDate);
     expect(borrowerPolicy.canEditItems).toBe(member.canEditItems);
     expect(borrowerPolicy.canEditNotes).toBe(member.canEditNotes);
+    expect(borrowerPolicy.canEditEvent).toBe(member.canEditEvent);
     expect(borrowerPolicy.canCancel).toBe(member.canCancel);
   });
 
@@ -291,6 +313,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
       canEditEndDate: false,
       canEditItems: false,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: false,
       canEditAny: false,
     });
@@ -312,6 +335,7 @@ describe("getBorrowerLoanEditPolicy — fenêtres et parité membre", () => {
         canEditEndDate: false,
         canEditItems: false,
         canEditNotes: false,
+        canEditEvent: false,
         canCancel: false,
         canEditAny: false,
       });
@@ -457,6 +481,46 @@ describe("validateUpdatePayload / validateCancelPayload", () => {
     }
   });
 
+  it("FORBIDDEN_FIELDS : ownerId/status/borrowerUser/responsibleId seuls ; eventId accepté, eventName ignoré", () => {
+    expect(edit.FORBIDDEN_FIELDS).toEqual([
+      "ownerId",
+      "status",
+      "borrowerUser",
+      "responsibleId",
+    ]);
+    for (const field of [
+      "ownerId",
+      "status",
+      "borrowerUser",
+      "responsibleId",
+    ]) {
+      expect(
+        edit.validateUpdatePayload({
+          loanId: "loan1",
+          entryId: "entry1",
+          [field]: "valeur",
+        }),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: "event000000001",
+      }),
+    ).toMatchObject({
+      ok: true,
+      fields: { eventId: "event000000001" },
+    });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventName: "Faux",
+      }),
+    ).toMatchObject({ ok: true, fields: {}, hasFields: false });
+  });
+
   it("update : champs applicables collectés, inconnus ignorés", () => {
     const result = edit.validateUpdatePayload({
       loanId: " loan1 ",
@@ -465,6 +529,7 @@ describe("validateUpdatePayload / validateCancelPayload", () => {
       endDate: "2026-12-03",
       materiels: [{ materielId: "mat_ballon", quantity: 2 }],
       notes: "",
+      eventId: "event000000001",
       inconnu: "ignoré",
     });
     expect(result).toEqual({
@@ -476,9 +541,74 @@ describe("validateUpdatePayload / validateCancelPayload", () => {
         endDate: "2026-12-03",
         materiels: [{ materielId: "mat_ballon", quantity: 2 }],
         notes: "",
+        eventId: "event000000001",
       },
       hasFields: true,
     });
+  });
+
+  it("eventId : chaîne, vide et null acceptés (null normalisé en détachement) ; non-chaîne refusée", () => {
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: " event000000001 ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      fields: { eventId: "event000000001" },
+      hasFields: true,
+    });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: "",
+      }),
+    ).toMatchObject({ ok: true, fields: { eventId: "" }, hasFields: true });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: null,
+      }),
+    ).toMatchObject({ ok: true, fields: { eventId: "" }, hasFields: true });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: 42,
+      }),
+    ).toEqual({ ok: false, message: edit.MESSAGES.invalidEvent });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventId: ["e1"],
+      }),
+    ).toEqual({ ok: false, message: edit.MESSAGES.invalidEvent });
+  });
+
+  it("eventName : ni interdit ni collecté (forcé serveur)", () => {
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventName: "Nom client piège",
+        notes: "x",
+      }),
+    ).toMatchObject({
+      ok: true,
+      fields: { notes: "x" },
+      hasFields: true,
+    });
+    expect(
+      edit.validateUpdatePayload({
+        loanId: "loan1",
+        entryId: "entry1",
+        eventName: "Nom client piège",
+      }),
+    ).toMatchObject({ ok: true, fields: {}, hasFields: false });
   });
 
   it("cancel : loanId et entryId requis", () => {
@@ -822,6 +952,285 @@ describe("decideBorrowerLoanUpdate — validation et journal", () => {
   });
 });
 
+describe("decideBorrowerLoanUpdate — lien événement", () => {
+  const EVENT_A = {
+    id: "eventA000000001",
+    name: "Événement A",
+    status: "confirmed",
+    dateEnd: "2026-11-20",
+    createdBy: ACTOR.id,
+    guestUsers: [],
+    teamsMembers: [],
+  };
+  const EVENT_B = {
+    id: "eventB000000001",
+    name: "Événement B",
+    status: "proposition",
+    dateEnd: "2026-11-25",
+    createdBy: "autre-user0001",
+    guestUsers: [],
+    teamsMembers: [ACTOR.id],
+  };
+
+  it("eventId créé sous P1 : accepté, eventName forcé serveur (client ignoré)", () => {
+    const result = edit.decideBorrowerLoanUpdate(
+      updateFacts({
+        event: EVENT_A,
+        fields: { eventId: EVENT_A.id, eventName: "Nom client piège" },
+      }),
+    );
+    expect(result.action).toBe("update");
+    if (result.action !== "update") throw new Error("attendu update");
+    expect(result.fields.eventId).toBe(EVENT_A.id);
+    expect(result.fields.eventName).toBe(EVENT_A.name);
+    expect(result.fields.eventName).not.toBe("Nom client piège");
+  });
+
+  it("participant P1 via teamsMembers : accepté", () => {
+    const result = edit.decideBorrowerLoanUpdate(
+      updateFacts({
+        event: EVENT_B,
+        fields: { eventId: EVENT_B.id },
+      }),
+    );
+    expect(result.action).toBe("update");
+    if (result.action !== "update") throw new Error("attendu update");
+    expect(result.fields.eventId).toBe(EVENT_B.id);
+    expect(result.fields.eventName).toBe(EVENT_B.name);
+  });
+
+  it("eventId changé A→B : accepté sous P1, eventName du nouvel événement", () => {
+    const result = edit.decideBorrowerLoanUpdate(
+      updateFacts({
+        loan: makeLoan({ eventId: EVENT_A.id, eventName: EVENT_A.name }),
+        event: EVENT_B,
+        fields: { eventId: EVENT_B.id },
+      }),
+    );
+    expect(result.action).toBe("update");
+    if (result.action !== "update") throw new Error("attendu update");
+    expect(result.fields.eventId).toBe(EVENT_B.id);
+    expect(result.fields.eventName).toBe(EVENT_B.name);
+  });
+
+  it("détachement (eventId vide ou null) : eventId et eventName vidés", () => {
+    for (const eventId of ["", null]) {
+      const result = edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          loan: makeLoan({ eventId: EVENT_A.id, eventName: EVENT_A.name }),
+          event: null,
+          fields: { eventId },
+        }),
+      );
+      expect(result.action).toBe("update");
+      if (result.action !== "update") throw new Error("attendu update");
+      expect(result.fields.eventId).toBe("");
+      expect(result.fields.eventName).toBe("");
+    }
+  });
+
+  it("eventId inchangé : jamais revalidé ni refusé, même avec d'autres champs modifiés et des faits d'événement invalides", () => {
+    const archivedPast = {
+      ...EVENT_A,
+      status: "archive",
+      dateEnd: "2026-11-01",
+      createdBy: "autre-user0001",
+      guestUsers: [],
+      teamsMembers: [],
+    };
+    const result = edit.decideBorrowerLoanUpdate(
+      updateFacts({
+        loan: makeLoan({ eventId: EVENT_A.id, eventName: EVENT_A.name }),
+        event: archivedPast,
+        fields: { eventId: EVENT_A.id, notes: "Note modifiée" },
+      }),
+    );
+    expect(result.action).toBe("update");
+    if (result.action !== "update") throw new Error("attendu update");
+    expect(result.fields.notes).toBe("Note modifiée");
+    expect(result.fields).not.toHaveProperty("eventId");
+    expect(result.fields).not.toHaveProperty("eventName");
+  });
+
+  it("eventId inchangé hors fenêtre canEditEvent : accepté quand un autre champ est encore éditable (jour de début)", () => {
+    const loan = makeLoan({
+      status: "accepted",
+      startDate: TODAY,
+      endDate: "2026-11-14",
+      eventId: EVENT_A.id,
+      eventName: EVENT_A.name,
+    });
+    const result = edit.decideBorrowerLoanUpdate(
+      updateFacts({
+        loan,
+        event: null,
+        fields: {
+          eventId: EVENT_A.id,
+          materiels: [{ materielId: "mat_ballon", quantity: 2 }],
+        },
+      }),
+    );
+    expect(result.action).toBe("update");
+    if (result.action !== "update") throw new Error("attendu update");
+    expect(result.fields.materiels).toBeDefined();
+    expect(result.fields).not.toHaveProperty("eventId");
+  });
+
+  it("changement hors fenêtre canEditEvent : refusé (après début et jour de début)", () => {
+    const afterStart = makeLoan({
+      status: "accepted",
+      startDate: "2026-11-10",
+      endDate: "2026-11-15",
+      eventId: EVENT_A.id,
+    });
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          loan: afterStart,
+          event: EVENT_B,
+          fields: { eventId: EVENT_B.id },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.fieldNotEditable.replace("{{field}}", "eventId"),
+    });
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          loan: afterStart,
+          event: null,
+          fields: { eventId: "" },
+        }),
+      ).action,
+    ).toBe("refuse");
+
+    const onStart = makeLoan({
+      status: "accepted",
+      startDate: TODAY,
+      endDate: "2026-11-14",
+      eventId: EVENT_A.id,
+    });
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          loan: onStart,
+          event: EVENT_B,
+          fields: { eventId: EVENT_B.id },
+        }),
+      ),
+    ).toMatchObject({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.fieldNotEditable.replace("{{field}}", "eventId"),
+    });
+  });
+
+  it("non participant : refus forbidden", () => {
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          event: {
+            ...EVENT_A,
+            createdBy: "autre-user0001",
+            guestUsers: [],
+            teamsMembers: [],
+          },
+          fields: { eventId: EVENT_A.id },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "forbidden",
+      message: edit.MESSAGES.eventNotParticipant,
+    });
+  });
+
+  it.each(["canceled", "archive"])(
+    "événement au statut %s : refus bad_request",
+    (status) => {
+      expect(
+        edit.decideBorrowerLoanUpdate(
+          updateFacts({
+            event: { ...EVENT_A, status },
+            fields: { eventId: EVENT_A.id },
+          }),
+        ),
+      ).toEqual({
+        action: "refuse",
+        code: "bad_request",
+        message: edit.MESSAGES.eventNotAvailable,
+      });
+    },
+  );
+
+  it("événement passé au jour résolu, introuvable, ou type invalide : refus bad_request", () => {
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          event: { ...EVENT_A, dateEnd: "2026-11-11" },
+          fields: { eventId: EVENT_A.id },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.eventPast,
+    });
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          event: null,
+          fields: { eventId: EVENT_A.id },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.eventNotFound,
+    });
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          event: EVENT_A,
+          fields: { eventId: 42 },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.invalidEvent,
+    });
+  });
+
+  it("jour client résolu : pilote la validité dateEnd de l'événement", () => {
+    const eventEndsToday = { ...EVENT_A, dateEnd: TODAY };
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          today: TODAY,
+          event: eventEndsToday,
+          fields: { eventId: EVENT_A.id },
+        }),
+      ).action,
+    ).toBe("update");
+    expect(
+      edit.decideBorrowerLoanUpdate(
+        updateFacts({
+          today: "2026-11-13",
+          event: eventEndsToday,
+          fields: { eventId: EVENT_A.id },
+        }),
+      ),
+    ).toEqual({
+      action: "refuse",
+      code: "bad_request",
+      message: edit.MESSAGES.eventPast,
+    });
+  });
+});
+
 describe("decideBorrowerLoanUpdate — idempotence", () => {
   it("entryId déjà journalisé et prêt encore dans la fenêtre → no-op", () => {
     const loan = makeLoan({
@@ -1113,6 +1522,14 @@ describe("helpers purs", () => {
     delete update.validateLoanItems;
     expect(() => edit.decideBorrowerLoanUpdate(update)).toThrow(
       /validateLoanItems/,
+    );
+  });
+
+  it("isEventParticipant injecté obligatoire (update)", () => {
+    const update: Record<string, unknown> = updateFacts();
+    delete update.isEventParticipant;
+    expect(() => edit.decideBorrowerLoanUpdate(update)).toThrow(
+      /isEventParticipant/,
     );
   });
 

@@ -12,13 +12,18 @@
  *   - non-membre : équipe relue fraîche, ligne `team_borrowers` active de
  *     l'appelant exigée (sinon 403 « Accès emprunteur requis. » — révoqué ou
  *     sans ligne compris), plafond de 5 demandes `asked` du couple relu frais,
- *     catalogue `materiel` de l'équipe relu frais, validation du payload
- *     (`eventId` refusé, dates, items/quantités/stock exploitable par
- *     `lib/borrower-loan-validation.js`, notes) ;
+ *     catalogue `materiel` de l'équipe relu frais, événement cible relu frais
+ *     (record `events` + `events.teams` → `teams.members`, jour serveur UTC)
+ *     quand `eventId` est soumis, validation du payload (lien `eventId` sous
+ *     P1 `lib/event-participant.js`, dates, items/quantités/stock exploitable
+ *     par `lib/borrower-loan-validation.js`, notes) ;
  *   - succès : champs d'identité et de forme FORCÉS côté serveur par la lib
- *     (`lib/borrower-loan-create.js`), puis `e.next()` dans la transaction —
- *     un refus ou un échec de sauvegarde après écriture n'annule rien de
- *     partiel (transaction atomique).
+ *     (`lib/borrower-loan-create.js`), `e.next()` dans la transaction, puis
+ *     projection `event_materiel` planifiée par
+ *     `lib/event-materiel-projection.js` et appliquée via `txApp` si un
+ *     événement est lié (acteur = `e.auth.id`) — un refus ou un échec de
+ *     sauvegarde après écriture n'annule rien de partiel (transaction
+ *     atomique).
  *
  * La décision est pure (`decideBorrowerLoanCreate`) : faits frais,
  * `parseValidDay` (`lib/borrower-calendar.js`) et `validateLoanItems`
@@ -38,6 +43,8 @@ onRecordCreateRequest(function (e) {
   var create = require(__hooks + "/lib/borrower-loan-create.js");
   var calendar = require(__hooks + "/lib/borrower-calendar.js");
   var validation = require(__hooks + "/lib/borrower-loan-validation.js");
+  var participant = require(__hooks + "/lib/event-participant.js");
+  var projection = require(__hooks + "/lib/event-materiel-projection.js");
   var jsonField = require(__hooks + "/lib/json-field.js");
   var borrowerNotifications = require(
     __hooks + "/lib/borrower-notifications.js",
@@ -69,6 +76,122 @@ onRecordCreateRequest(function (e) {
   var record = e.record;
   var ownerId = record.getString("ownerId") || "";
   var notification = null;
+
+  var toRawRow = function (rowRecord) {
+    return {
+      id: rowRecord.id,
+      eventId: rowRecord.getString("eventId") || "",
+      name: rowRecord.getString("name") || "",
+      quantity: rowRecord.getFloat("quantity"),
+      status: rowRecord.getString("status") || "",
+      groupId: rowRecord.getString("groupId") || "",
+      loanId: rowRecord.getString("loanId") || "",
+      sourceMaterielId: rowRecord.getString("sourceMaterielId") || "",
+    };
+  };
+
+  var loadEventRows = function (txApp, eventId) {
+    return txApp.findAllRecords(
+      "event_materiel",
+      $dbx.hashExp({ eventId: eventId }),
+    );
+  };
+
+  var applyPlan = function (txApp, plan) {
+    var collection = txApp.findCollectionByNameOrId("event_materiel");
+    var creates = plan.creates.map(function (create) {
+      var copy = {};
+      for (var key in create) {
+        if (Object.prototype.hasOwnProperty.call(create, key)) {
+          copy[key] = create[key];
+        }
+      }
+      return copy;
+    });
+    // D5 : un header auto-créé partagé par un autre prêt reste dans son
+    // événement avec son id dérivé d'origine ; en cas de collision constatée
+    // dans l'événement cible, l'id du header (et le groupId de ses
+    // allocations dans le plan) est re-dérivé avec l'événement cible.
+    var takenIds = {};
+    for (var c = 0; c < creates.length; c++) {
+      var create = creates[c];
+      if (!create.id) continue;
+      var collision = Boolean(takenIds[create.id]);
+      if (!collision) {
+        try {
+          txApp.findRecordById("event_materiel", create.id);
+          collision = true;
+        } catch (err) {
+          collision = false;
+        }
+      }
+      if (!collision) {
+        takenIds[create.id] = true;
+        continue;
+      }
+      var oldId = create.id;
+      var baseKey = create.groupId
+        ? "loan-allocation:" +
+          String(create.loanId || "") +
+          ":" +
+          String(create.sourceMaterielId || "")
+        : "loan-header:" +
+          String(create.loanId || "") +
+          ":" +
+          String(create.name || "")
+            .toLowerCase()
+            .trim();
+      var eventId = String(create.eventId || "");
+      var candidate = "";
+      var attempt = 0;
+      var candidateTaken = true;
+      while (candidateTaken && attempt <= 50) {
+        candidate = projection.derivePbId(
+          baseKey + ":" + eventId + (attempt > 0 ? ":" + attempt : ""),
+        );
+        candidateTaken = Boolean(takenIds[candidate]);
+        if (!candidateTaken) {
+          try {
+            txApp.findRecordById("event_materiel", candidate);
+            candidateTaken = true;
+          } catch (err) {
+            candidateTaken = false;
+          }
+        }
+        attempt++;
+      }
+      create.id = candidate;
+      takenIds[candidate] = true;
+      for (var o = 0; o < creates.length; o++) {
+        if (creates[o].groupId === oldId) creates[o].groupId = candidate;
+      }
+    }
+    for (var ci = 0; ci < creates.length; ci++) {
+      var rowRecord = new Record(collection);
+      var createRow = creates[ci];
+      for (var key in createRow) {
+        if (!Object.prototype.hasOwnProperty.call(createRow, key)) continue;
+        var value = createRow[key];
+        if (value === null || value === undefined) continue;
+        rowRecord.set(key, value);
+      }
+      txApp.save(rowRecord);
+    }
+    for (var u = 0; u < plan.updates.length; u++) {
+      var updated = txApp.findRecordById("event_materiel", plan.updates[u].id);
+      var updateFields = plan.updates[u].fields;
+      for (var fieldKey in updateFields) {
+        if (Object.prototype.hasOwnProperty.call(updateFields, fieldKey)) {
+          updated.set(fieldKey, updateFields[fieldKey]);
+        }
+      }
+      txApp.save(updated);
+    }
+    for (var d = 0; d < plan.deleteIds.length; d++) {
+      var toDelete = txApp.findRecordById("event_materiel", plan.deleteIds[d]);
+      txApp.delete(toDelete);
+    }
+  };
 
   e.app.runInTransaction(function (txApp) {
     e.app = txApp;
@@ -129,9 +252,44 @@ onRecordCreateRequest(function (e) {
         catalogueFact.push({
           id: materials[m].id,
           name: materials[m].getString("name") || "",
+          type: materials[m].getString("type") || "",
+          location: materials[m].getString("location") || "",
           quantity: materials[m].getFloat("quantity"),
           repairQuantity: materials[m].getFloat("repairQuantity"),
         });
+      }
+    }
+
+    var serverToday = new Date().toISOString().slice(0, 10);
+    var submittedEventId = (record.getString("eventId") || "").trim();
+    var eventFact = null;
+    if (submittedEventId) {
+      try {
+        var eventRecord = txApp.findRecordById("events", submittedEventId);
+        var eventTeamIds = eventRecord.getStringSlice("teams") || [];
+        var eventTeamsMembers = [];
+        for (var et = 0; et < eventTeamIds.length; et++) {
+          try {
+            var eventTeam = txApp.findRecordById("teams", eventTeamIds[et]);
+            var eventTeamMembers = eventTeam.getStringSlice("members") || [];
+            for (var em = 0; em < eventTeamMembers.length; em++) {
+              eventTeamsMembers.push(eventTeamMembers[em]);
+            }
+          } catch (err) {
+            // Équipe liée absente : ignorée, le participant peut venir d'ailleurs.
+          }
+        }
+        eventFact = {
+          id: eventRecord.id,
+          name: eventRecord.getString("name") || "",
+          status: eventRecord.getString("status") || "",
+          dateEnd: eventRecord.getString("dateEnd") || "",
+          createdBy: eventRecord.getString("createdBy") || "",
+          guestUsers: eventRecord.getStringSlice("guestUsers") || [],
+          teamsMembers: eventTeamsMembers,
+        };
+      } catch (err) {
+        eventFact = null;
       }
     }
 
@@ -142,8 +300,11 @@ onRecordCreateRequest(function (e) {
       borrowerStatus: borrowerStatus,
       askedCount: askedCount,
       catalogue: catalogueFact,
+      event: eventFact,
+      today: serverToday,
       parseValidDay: calendar.parseValidDay,
       validateLoanItems: validation.validateLoanItems,
+      isEventParticipant: participant.isEventParticipant,
       loan: {
         eventId: record.getString("eventId") || "",
         startDate: record.getString("startDate") || "",
@@ -188,6 +349,39 @@ onRecordCreateRequest(function (e) {
     }
 
     e.next();
+
+    var createdEventId = decision.fields.eventId || "";
+    if (createdEventId) {
+      var freshLoan = null;
+      try {
+        freshLoan = txApp.findRecordById("materiel_loan", record.id);
+      } catch (err) {
+        freshLoan = null;
+      }
+      if (freshLoan) {
+        var eventRowRecords = loadEventRows(txApp, createdEventId);
+        var rawRows = [];
+        for (var r = 0; r < eventRowRecords.length; r++) {
+          rawRows.push(toRawRow(eventRowRecords[r]));
+        }
+        var plan = projection.planProjection({
+          mode: "upsert",
+          loan: {
+            id: freshLoan.id,
+            status: freshLoan.getString("status") || "",
+            eventId: createdEventId,
+            eventName: decision.fields.eventName || "",
+            ownerName: freshLoan.getString("ownerName") || "",
+            responsibleName: freshLoan.getString("responsibleName") || "",
+          },
+          actorId: authFact.id,
+          materiels: jsonField.readJsonArrayField(freshLoan, "materiels"),
+          catalogue: catalogueFact,
+          rows: rawRows,
+        });
+        applyPlan(txApp, plan);
+      }
+    }
 
     notification = {
       recipients: recipientSnapshot,

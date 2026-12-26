@@ -25,6 +25,7 @@ interface ServerEdit {
     canEditEndDate: boolean;
     canEditItems: boolean;
     canEditNotes: boolean;
+    canEditEvent: boolean;
     canCancel: boolean;
     canEditAny: boolean;
   };
@@ -118,6 +119,46 @@ describe("borrower-loan-policy — parité avec la lib serveur", () => {
       server.canCancelLoan(value, TODAY, "revoked", calendar.parseValidDay),
     );
   });
+
+  it("canEditEvent = reservationEditable : same windows as the member policy", () => {
+    expect(
+      getBorrowerLoanEditPolicy(loan({ status: "asked" }), NOW).canEditEvent,
+    ).toBe(true);
+    expect(
+      getBorrowerLoanEditPolicy(
+        loan({ status: "accepted", startDate: "2026-11-14" }),
+        NOW,
+      ).canEditEvent,
+    ).toBe(true);
+    expect(
+      getBorrowerLoanEditPolicy(
+        loan({ status: "accepted", startDate: "2026-11-12" }),
+        NOW,
+      ).canEditEvent,
+    ).toBe(false);
+    expect(
+      getBorrowerLoanEditPolicy(
+        loan({ status: "accepted", startDate: "2026-11-10" }),
+        NOW,
+      ).canEditEvent,
+    ).toBe(false);
+    expect(
+      getBorrowerLoanEditPolicy(loan({ status: "completed" }), NOW)
+        .canEditEvent,
+    ).toBe(false);
+    expect(
+      getBorrowerLoanEditPolicy(
+        loan({ status: "accepted", startDate: "", endDate: "2026-11-20" }),
+        NOW,
+      ).canEditEvent,
+    ).toBe(true);
+    expect(
+      getBorrowerLoanEditPolicy(
+        loan({ status: "accepted", startDate: "", endDate: "2026-11-05" }),
+        NOW,
+      ).canEditEvent,
+    ).toBe(false);
+  });
 });
 
 describe("borrower-loan-policy — politique UI par statut d'accès", () => {
@@ -131,6 +172,7 @@ describe("borrower-loan-policy — politique UI par statut d'accès", () => {
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: true,
       canEditAny: true,
     });
@@ -146,6 +188,7 @@ describe("borrower-loan-policy — politique UI par statut d'accès", () => {
       canEditEndDate: false,
       canEditItems: false,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: true,
       canEditAny: false,
     });

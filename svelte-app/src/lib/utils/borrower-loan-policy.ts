@@ -4,12 +4,15 @@
  *
  * Fenêtres au jour calendaire local (`todayInputDate`), alignées sur la
  * politique membre avant/au jour de début puis restreintes :
- *   - `asked` → dates, items et note éditables, annulation possible ;
+ *   - `asked` → dates, items, note et événement éditables, annulation
+ *     possible ;
  *   - `accepted` avant le jour de début → idem ;
  *   - `accepted` le jour de début → `endDate` et `materiels` seuls,
  *     annulation encore possible ;
  *   - `accepted` après le jour de début, terminal ou retourné → aucun champ
  *     éditable ;
+ *   - `canEditEvent` = `reservationEditable` de `getLoanEditPolicy`
+ *     (`lib/utils/loan-lifecycle.ts`) ;
  *   - annulation : actif → `asked` ou `accepted` jusqu'au jour de début
  *     inclus ; révoqué → `accepted` seulement, même fenêtre.
  *
@@ -31,6 +34,7 @@ export interface BorrowerLoanPolicy {
   canEditEndDate: boolean;
   canEditItems: boolean;
   canEditNotes: boolean;
+  canEditEvent: boolean;
   canCancel: boolean;
   canEditAny: boolean;
 }
@@ -43,6 +47,7 @@ function emptyPolicy(): BorrowerLoanPolicy {
     canEditEndDate: false,
     canEditItems: false,
     canEditNotes: false,
+    canEditEvent: false,
     canCancel: false,
     canEditAny: false,
   };
@@ -54,6 +59,7 @@ function fullPolicy(): BorrowerLoanPolicy {
     canEditEndDate: true,
     canEditItems: true,
     canEditNotes: true,
+    canEditEvent: true,
     canCancel: true,
     canEditAny: true,
   };
@@ -91,6 +97,7 @@ export function getBorrowerLoanEditPolicy(
       canEditEndDate: true,
       canEditItems: true,
       canEditNotes: false,
+      canEditEvent: false,
       canCancel: true,
       canEditAny: true,
     };

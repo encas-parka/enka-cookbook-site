@@ -24,6 +24,7 @@ import * as adminModule from "../../../../../pocketbase/pb_hooks/lib/borrower-ad
 import * as settingsModule from "../../../../../pocketbase/pb_hooks/lib/borrower-settings.js";
 import * as joinModule from "../../../../../pocketbase/pb_hooks/lib/borrower-join.js";
 import * as spaceModule from "../../../../../pocketbase/pb_hooks/lib/borrower-space.js";
+import * as participantModule from "../../../../../pocketbase/pb_hooks/lib/event-participant.js";
 import { NOTES_MAX_LENGTH } from "$lib/services/pb-borrowers-space";
 import { MAX_INVITE_EMAILS } from "$lib/services/pb-borrowers-owner";
 import { newPbId } from "$lib/utils/pb-id";
@@ -108,6 +109,17 @@ interface SpaceModule {
   isTeamMember: (team: unknown, userId: unknown) => boolean;
 }
 
+interface ParticipantModule {
+  isEventParticipant: (
+    eventFact: {
+      createdBy?: string;
+      guestUsers?: string[];
+      teamsMembers?: string[];
+    } | null,
+    userId: string,
+  ) => boolean;
+}
+
 const create = createModule as unknown as CreateModule;
 const edit = editModule as unknown as EditModule;
 const validation = validationModule as unknown as ValidationModule;
@@ -117,6 +129,7 @@ const admin = adminModule as unknown as AdminModule;
 const settings = settingsModule as unknown as SettingsModule;
 const join = joinModule as unknown as JoinModule;
 const space = spaceModule as unknown as SpaceModule;
+const participant = participantModule as unknown as ParticipantModule;
 
 const ACTOR = { id: "borrower0000001", name: "Emprunteur Sonde" };
 const CATALOGUE = [
@@ -174,8 +187,11 @@ function createDecision(startDate: string, endDate: string, notes: unknown) {
     borrowerStatus: "active",
     askedCount: 0,
     catalogue: CATALOGUE,
+    event: null,
+    today: TODAY,
     parseValidDay: calendar.parseValidDay,
     validateLoanItems: validation.validateLoanItems,
+    isEventParticipant: participant.isEventParticipant,
     loan: {
       eventId: "",
       startDate,
@@ -206,8 +222,10 @@ function editDecision(startDate: string, endDate: string, notes: unknown) {
     entryId: "entry0000000001",
     catalogue: CATALOGUE,
     askedCount: 0,
+    event: null,
     parseValidDay: calendar.parseValidDay,
     validateLoanItems: validation.validateLoanItems,
+    isEventParticipant: participant.isEventParticipant,
     mergeModifications: trace.mergeModifications,
   });
 }
@@ -220,6 +238,11 @@ describe("parité des messages create ↔ edit", () => {
     "notesTooLong",
     "invalidNotes",
     "askedCapReached",
+    "eventNotFound",
+    "eventNotAvailable",
+    "eventPast",
+    "eventNotParticipant",
+    "invalidEvent",
   ])("message %s identique", (key) => {
     expect(edit.MESSAGES[key], key).toBe(create.MESSAGES[key]);
   });

@@ -12,8 +12,12 @@
  *   - non-membre sans ligne `team_borrowers` active → `refuse` forbidden
  *     (« Accès emprunteur requis. » : ni ligne absente ni ligne révoquée ne
  *     passe) ;
- *   - `eventId` non vide → `refuse` bad_request (une Demande d'emprunt
- *     emprunteur n'est jamais rattachée à un événement) ;
+ *   - `eventId` non vide → lien validé sous P1 (`isEventParticipant`, injecté
+ *     depuis `lib/event-participant.js`) sur les faits frais de l'événement :
+ *     événement existant, non `canceled`/`archive`, non passé au jour serveur
+ *     UTC (`dateEnd` absente ou ≥ jour), appelant participant ; `eventName`
+ *     forcé depuis l'enregistrement `events` (jamais du client) ; `eventId`
+ *     vide/omis → `eventName` vide ;
  *   - validation métier bad_request : dates calendaires valides `YYYY-MM-DD`
  *     avec `startDate < endDate` strict (analyse par `parseValidDay`, injecté
  *     depuis `lib/borrower-calendar.js`) ; `materiels` non vide, items
@@ -27,7 +31,8 @@
  *   - succès → `create` avec les champs FORCÉS côté serveur : `status =
  *     asked`, `borrowerUser`/`createdBy`/`responsibleId` = appelant,
  *     `responsibleName` = nom du compte (jamais d'email), `ownerName` = nom
- *     de l'équipe, `eventId`/`eventName` vides, `modifications` vide,
+ *     de l'équipe, `eventId` validé et `eventName` du serveur (ou vides sans
+ *     événement), `modifications` vide,
  *     `returnedAt`/`returnNotes`/`expectedReturnDate` vides, tampon de
  *     clôture vide, items au nom courant du catalogue.
  *
@@ -49,7 +54,11 @@ var NOTES_MAX_LENGTH = 500;
 var MESSAGES = {
   forbidden: FORBIDDEN_MESSAGE,
   teamNotFound: "Équipe introuvable.",
-  eventNotAllowed: "Aucun événement n'est accepté pour une demande d'emprunt.",
+  eventNotFound: "Événement introuvable.",
+  eventNotAvailable: "Événement non réservable.",
+  eventPast: "Événement passé.",
+  eventNotParticipant: "Vous ne participez pas à cet événement.",
+  invalidEvent: "Événement invalide.",
   invalidDate: "Date de début ou de fin invalide.",
   invalidDateOrder: "La date de fin doit être postérieure à la date de début.",
   notesTooLong: "Note trop longue (500 caractères maximum).",
@@ -89,6 +98,61 @@ function refuse(code, message) {
 }
 
 /**
+ * Valide un lien vers un événement sous prédicat P1 : événement existant,
+ * non `canceled`/`archive`, non passé au jour `today` (`dateEnd` absente ou
+ * ≥ `today`), appelant participant P1. Retourne le nom serveur de
+ * l'événement pour forcer `eventName`.
+ *
+ * @param {*} event faits frais collectés par le handler (ou null)
+ * @param {string} today jour de référence `YYYY-MM-DD`
+ * @param {string} userId appelant
+ * @param {Function} parseValidDay analyse de jour obligatoire
+ * @param {Function} isEventParticipant prédicat P1 injecté
+ * @returns {{ok: true, name: string} | {ok: false, code: string,
+ *   message: string}}
+ */
+function validateEventLink(
+  event,
+  today,
+  userId,
+  parseValidDay,
+  isEventParticipant,
+) {
+  if (!event) {
+    return {
+      ok: false,
+      code: "bad_request",
+      message: MESSAGES.eventNotFound,
+    };
+  }
+  var status = typeof event.status === "string" ? event.status : "";
+  if (status === "canceled" || status === "archive") {
+    return {
+      ok: false,
+      code: "bad_request",
+      message: MESSAGES.eventNotAvailable,
+    };
+  }
+  var endDay = parseValidDay(event.dateEnd);
+  if (endDay && endDay < today) {
+    return { ok: false, code: "bad_request", message: MESSAGES.eventPast };
+  }
+  var fact = {
+    createdBy: typeof event.createdBy === "string" ? event.createdBy : "",
+    guestUsers: Array.isArray(event.guestUsers) ? event.guestUsers : [],
+    teamsMembers: Array.isArray(event.teamsMembers) ? event.teamsMembers : [],
+  };
+  if (!isEventParticipant(fact, userId)) {
+    return {
+      ok: false,
+      code: "forbidden",
+      message: MESSAGES.eventNotParticipant,
+    };
+  }
+  return { ok: true, name: typeof event.name === "string" ? event.name : "" };
+}
+
+/**
  * Décision de création d'un prêt `materiel_loan` par un appelant authentifié.
  *
  * @param {object} input faits frais collectés par le hook (ou doublés de test)
@@ -106,10 +170,19 @@ function refuse(code, message) {
  *   [input.catalogue] matériels de l'équipe relus frais
  * @param {{eventId?: *, startDate?: *, endDate?: *, materiels?: *,
  *   notes?: *}} [input.loan] payload soumis (champs utiles à la décision)
+ * @param {{id?: string, name?: string, status?: string, dateEnd?: string,
+ *   createdBy?: string, guestUsers?: string[], teamsMembers?: string[]}|null}
+ *   [input.event] faits frais de l'événement cible (`null` si introuvable),
+ *   collectés par le handler (record `events` + `events.teams` →
+ *   `teams.members`)
+ * @param {string} [input.today] jour serveur UTC `YYYY-MM-DD` (création via
+ *   l'endpoint collection, pas de `clientToday`)
  * @param {Function} input.parseValidDay analyse de jour obligatoire
  *   (`parseValidDay` de `lib/borrower-calendar.js`)
  * @param {Function} input.validateLoanItems validation des items obligatoire
  *   (`validateLoanItems` de `lib/borrower-loan-validation.js`)
+ * @param {Function} input.isEventParticipant prédicat P1 obligatoire
+ *   (`isEventParticipant` de `lib/event-participant.js`)
  * @returns {{action: "pass"}
  *   | {action: "create", fields: Object, items: Array<{materielId: string,
  *       materielName: string, quantity: number}>}
@@ -127,6 +200,12 @@ function decideBorrowerLoanCreate(input) {
   if (typeof validateLoanItems !== "function") {
     throw new Error(
       "decideBorrowerLoanCreate: validateLoanItems requis (lib/borrower-loan-validation.js)",
+    );
+  }
+  var isEventParticipant = facts.isEventParticipant;
+  if (typeof isEventParticipant !== "function") {
+    throw new Error(
+      "decideBorrowerLoanCreate: isEventParticipant requis (lib/event-participant.js)",
     );
   }
   if (facts.isSuperuser) return { action: "pass" };
@@ -148,9 +227,28 @@ function decideBorrowerLoanCreate(input) {
 
   var loan = facts.loan || {};
 
-  var eventId = typeof loan.eventId === "string" ? loan.eventId : "";
+  var rawEventId = loan.eventId;
+  if (
+    rawEventId !== undefined &&
+    rawEventId !== null &&
+    typeof rawEventId !== "string"
+  ) {
+    return refuse("bad_request", MESSAGES.invalidEvent);
+  }
+  var eventId = typeof rawEventId === "string" ? rawEventId.trim() : "";
+  var eventName = "";
   if (eventId !== "") {
-    return refuse("bad_request", MESSAGES.eventNotAllowed);
+    var todayDay = parseValidDay(facts.today);
+    if (!todayDay) return refuse("bad_request", MESSAGES.invalidEvent);
+    var eventCheck = validateEventLink(
+      facts.event,
+      todayDay,
+      auth.id,
+      parseValidDay,
+      isEventParticipant,
+    );
+    if (!eventCheck.ok) return refuse(eventCheck.code, eventCheck.message);
+    eventName = eventCheck.name;
   }
 
   var startDay = parseValidDay(loan.startDate);
@@ -199,8 +297,8 @@ function decideBorrowerLoanCreate(input) {
       responsibleId: auth.id,
       responsibleName: authName,
       ownerName: teamName,
-      eventId: "",
-      eventName: "",
+      eventId: eventId,
+      eventName: eventName,
       modifications: "[]",
       returnedAt: "",
       returnNotes: "",

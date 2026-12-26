@@ -21,7 +21,6 @@ import type {
   EventMaterielStatus,
   MaterielGroup,
 } from "$lib/types/event-materiel.types";
-import type { MaterielLoanItem } from "$lib/types/materiel.types";
 import { getMaterielTypeConfig } from "$lib/utils/materiel.utils";
 import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
 import { deriveCatalogRef } from "$lib/utils/materiel-search";
@@ -34,7 +33,6 @@ import { materielStore } from "./MaterielStore.svelte";
 import type { InitVerdict } from "./init-verdict";
 import { currentInitPass, startInitPass, type InitPass } from "./init-pass";
 import {
-  captureIdentityMandate,
   createSyncBatch,
   createSyncCollection,
   bridgeToMapFiltered,
@@ -42,11 +40,9 @@ import {
   pb,
   hasPassVerdict,
   passVerdict,
-  reconcileLocalGuarded,
   syncRegistry,
   type BridgeResult,
   type PassOutcome,
-  type PbSyncBatch,
 } from "$lib/db-sync/pb-sync";
 import {
   createWithIntent,
@@ -54,7 +50,6 @@ import {
   reconcileIntents,
   type IntentKey,
 } from "$lib/db-sync/intent-key";
-import { derivePbId } from "$lib/utils/pb-id";
 
 /**
  * Formatte un apport inline : "jean x12", "marie (lieu1) x2", "(lieu3) x5"
@@ -82,12 +77,7 @@ function formatAllocsInline(allocs: EventMateriel[]): string {
     .join(", ");
 }
 
-/**
- * Meilleur header d'accueil pour un nom de matériel, parmi une liste donnée.
- * Extrait du bridge pour que les projections de prêt puissent apparier les
- * headers de **leur** event (et les headers planifiés dans le même lot), pas
- * seulement ceux de l'event actuellement ouvert.
- */
+/** Meilleur header d'accueil pour un nom de matériel, parmi une liste donnée. */
 function matchHeaderByName(
   name: string,
   headers: EventMateriel[],
@@ -875,7 +865,7 @@ export class EventMaterielStore {
   /**
    * Rattache une allocation à un nouveau header et nettoie l'ancien header
    * s'il se retrouve vide (0 allocations) et que sa quantité correspond
-   * à celle de l'allocation déplacée (→ header probablement auto-créé par syncFromLoan).
+   * à celle de l'allocation déplacée (→ header probablement auto-créé).
    */
   async reattachAndCleanup(
     itemId: string,
@@ -921,391 +911,16 @@ export class EventMaterielStore {
     return this.headers.filter((h) => h.id !== excludeItemId);
   }
 
-  // =============================================================================
-  // SYNC DEPUIS LOAN (MatérielLoan → EventMateriel)
-  // =============================================================================
-
   /**
-   * Enregistre dans `batch` les créations, mises à jour et retraits de la
-   * projection d'un prêt — sans rien envoyer : l'appelant porte le lot complet
-   * (prêt + projection) et le committe en une transaction.
+   * Supprime un item et ses apports. Une ligne liée à un prêt (`loanId` non
+   * vide) n'est pas supprimée côté client : le matériel est retiré du JSON
+   * du prêt, la projection (allocation et header vide) étant tenue par le
+   * serveur. Les lignes manuelles (`loanId` vide) sont supprimées
+   * directement. Si l'item est un header (pas de groupId), ses allocations
+   * suivent la même règle.
    *
-   * Appariement stable par `sourceMaterielId`, lu dans Dexie pour le **seul**
-   * event cible (pas dans le bridge de l'event ouvert). Si un matériel demandé
-   * n'a pas de correspondance locale, les projections du prêt sont relues
-   * côté serveur (best effort) et miroitées avant la planification : une ligne
-   * créée par une version antérieure (id aléatoire, absente du cache) est
-   * mise à jour, jamais dupliquée. Les lignes créées reçoivent un id dérivé de
-   * `(prêt, matériel)` : un rejeu réécrit la même ligne (`upsert`).
-   *
-   * @returns Nombre d'écritures enregistrées (0 = rien à faire).
-   */
-  async stageLoanProjection(
-    batch: PbSyncBatch,
-    input: {
-      loanId: string;
-      eventId: string;
-      materiels: MaterielLoanItem[];
-      responsibleName: string;
-      ownerName: string;
-      userId: string;
-    },
-    options: { reconcileServer?: boolean } = {},
-  ): Promise<number> {
-    let rows = await this.#projectionRows(input.eventId);
-    let state = this.#projectionState(rows, input.loanId);
-
-    const unmatched = input.materiels.some(
-      (materiel) => !state.existingByMaterielId.has(materiel.materielId),
-    );
-    if (options.reconcileServer !== false && unmatched) {
-      if (await this.#hydrateLoanProjection(input.loanId)) {
-        rows = await this.#projectionRows(input.eventId);
-        state = this.#projectionState(rows, input.loanId);
-      }
-    }
-
-    const { existingItems, existingByMaterielId } = state;
-    const headers = rows.filter((row) => !row.groupId);
-    const plannedHeaders = new Map<string, EventMateriel>();
-    const usedHeaderIds = new Set<string>();
-    const processed = new Set<string>();
-    let written = 0;
-
-    for (const loanItem of input.materiels) {
-      processed.add(loanItem.materielId);
-      const existing = existingByMaterielId.get(loanItem.materielId);
-
-      if (existing) {
-        if (existing.groupId) usedHeaderIds.add(existing.groupId);
-        if (existing.quantity !== loanItem.quantity) {
-          batch.collection("event_materiel").update(existing.id, {
-            quantity: loanItem.quantity,
-          });
-          written++;
-        }
-        continue;
-      }
-
-      const sourceMateriel = materielStore.getMaterielById(loanItem.materielId);
-      const type = (sourceMateriel?.type || "other") as EventMaterielType;
-      const location = sourceMateriel?.location || null;
-      const normalizedName = loanItem.materielName.toLowerCase().trim();
-
-      let header =
-        plannedHeaders.get(normalizedName) ??
-        matchHeaderByName(loanItem.materielName, [
-          ...headers,
-          ...plannedHeaders.values(),
-        ]);
-
-      if (!header) {
-        header = {
-          id: derivePbId(`loan-header:${input.loanId}:${normalizedName}`),
-          eventId: input.eventId,
-          name: loanItem.materielName,
-          quantity: loanItem.quantity,
-          type,
-          status: "to_find",
-          groupId: null,
-          specs: null,
-          deleted: false,
-          who: null,
-          where: null,
-          sourceMaterielId: null,
-          notes: null,
-          createdBy: input.userId,
-          fromTeamName: null,
-          loanId: input.loanId,
-        } as EventMateriel;
-        batch
-          .collection("event_materiel")
-          .upsert(header as unknown as Record<string, unknown>);
-        plannedHeaders.set(normalizedName, header);
-        written++;
-      }
-      usedHeaderIds.add(header.id);
-
-      batch.collection("event_materiel").upsert({
-        id: derivePbId(
-          `loan-allocation:${input.loanId}:${loanItem.materielId}`,
-        ),
-        eventId: input.eventId,
-        name: loanItem.materielName,
-        quantity: loanItem.quantity,
-        type,
-        status: "confirmed",
-        groupId: header.id,
-        specs: null,
-        deleted: false,
-        who: input.responsibleName,
-        where: location,
-        fromTeamName: input.ownerName,
-        sourceMaterielId: loanItem.materielId,
-        loanId: input.loanId,
-        notes: null,
-        createdBy: input.userId,
-      });
-      written++;
-    }
-
-    for (const [materielId, existing] of existingByMaterielId) {
-      if (!processed.has(materielId)) {
-        batch.collection("event_materiel").delete(existing.id);
-        written++;
-      }
-    }
-
-    // Headers auto-créés pour ce prêt, devenus vides : ils sont ses
-    // projections, pas des besoins partagés. Un header encore référencé par
-    // un apport d'un autre prêt survit.
-    for (const item of existingItems) {
-      if (item.groupId || usedHeaderIds.has(item.id)) continue;
-      const referenced = rows.some(
-        (row) => row.groupId === item.id && row.loanId !== input.loanId,
-      );
-      if (referenced) continue;
-      batch.collection("event_materiel").delete(item.id);
-      written++;
-    }
-
-    return written;
-  }
-
-  /**
-   * Enregistre dans `batch` le retrait des projections d'un prêt, borné à un
-   * event quand il est connu (changement d'event) ou à tous les events sinon
-   * (refus, annulation, suppression).
-   *
-   * @returns Nombre de lignes retirées.
-   */
-  async stageLoanRemoval(
-    batch: PbSyncBatch,
-    loanId: string,
-    eventId?: string,
-  ): Promise<number> {
-    let rows = await this.#projectionRows(eventId);
-    let toDelete = rows.filter((row) => row.loanId === loanId);
-    if (toDelete.length === 0) {
-      // Cache froid : le prêt peut avoir des projections côté serveur.
-      // Relecture ciblée best effort, puis état local reconstruit.
-      if (await this.#hydrateLoanProjection(loanId)) {
-        rows = await this.#projectionRows(eventId);
-        toDelete = rows.filter((row) => row.loanId === loanId);
-      }
-    }
-    const deletedIds = new Set(toDelete.map((row) => row.id));
-    let written = 0;
-    for (const row of toDelete) {
-      if (!row.groupId) {
-        // Header auto-créé : il ne part que si plus aucun apport ne le
-        // référence. Sinon le besoin reste (apport manuel), détaché du prêt.
-        const referenced = rows.some(
-          (other) => other.groupId === row.id && !deletedIds.has(other.id),
-        );
-        if (referenced) {
-          batch.collection("event_materiel").update(row.id, { loanId: null });
-          written++;
-          continue;
-        }
-      }
-      batch.collection("event_materiel").delete(row.id);
-      written++;
-    }
-    return written;
-  }
-
-  /** Lignes d'un event lues dans Dexie (pas dans le bridge de l'event ouvert). */
-  async #projectionRows(eventId?: string): Promise<EventMateriel[]> {
-    const table = this.#collection.getTable();
-    return eventId
-      ? table.where("eventId").equals(eventId).toArray()
-      : table.toArray();
-  }
-
-  /**
-   * État d'appariement d'un prêt dans un jeu de lignes. Les headers
-   * auto-créés portent `loanId` (provenance) mais n'apparient aucun matériel :
-   * le matching des allocations se fait sur `sourceMaterielId`.
-   */
-  #projectionState(
-    rows: EventMateriel[],
-    loanId: string,
-  ): {
-    existingItems: EventMateriel[];
-    existingByMaterielId: Map<string, EventMateriel>;
-  } {
-    const existingItems = rows.filter((row) => row.loanId === loanId);
-    const existingByMaterielId = new Map<string, EventMateriel>();
-    for (const item of existingItems) {
-      if (item.sourceMaterielId) {
-        existingByMaterielId.set(item.sourceMaterielId, item);
-      }
-    }
-    return { existingItems, existingByMaterielId };
-  }
-
-  /**
-   * Relit côté serveur les lignes d'un prêt (allocations + leurs headers),
-   * sans toucher au miroir. Les headers partagés ne portent pas `loanId` :
-   * ils sont retrouvés via le `groupId` des allocations.
-   */
-  async #fetchLoanProjection(loanId: string): Promise<EventMateriel[]> {
-    const result = await this.#collection.list({
-      filter: ["loanId = {:loanId}", { loanId }],
-      perPage: 200,
-    });
-    const rows = result.items as unknown as EventMateriel[];
-    const allocations = rows.filter((row) => row.groupId);
-    const headers: EventMateriel[] = rows.filter((row) => !row.groupId);
-    for (const headerId of new Set(
-      allocations
-        .map((row) => row.groupId)
-        .filter((id): id is string => Boolean(id)),
-    )) {
-      if (headers.some((header) => header.id === headerId)) continue;
-      try {
-        headers.push(await this.#collection.view(headerId));
-      } catch {
-        // Header supprimé entre-temps : la référence faible reste légitime.
-      }
-    }
-    return [...headers, ...allocations];
-  }
-
-  /**
-   * Miroir additif **best effort** des projections serveur d'un prêt. Sert à
-   * apparier une projection absente du cache ; un échec réseau laisse la
-   * planification sur le cache (les écritures sont de toute façon refusées
-   * hors ligne) et ne bloque jamais l'opération.
-   *
-   * @returns `true` quand la lecture serveur a abouti.
-   */
-  async #hydrateLoanProjection(loanId: string): Promise<boolean> {
-    // Mandat capturé AVANT la relecture serveur : le miroir ne doit pas
-    // réinsérer les projections d'une identité sortante après sa purge.
-    const mandate = captureIdentityMandate();
-    try {
-      const rows = await this.#fetchLoanProjection(loanId);
-      if (rows.length === 0) return true;
-      const applied = await reconcileLocalGuarded(
-        this.#collection.getTable(),
-        { put: rows },
-        {
-          mandate,
-          onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-        },
-      );
-      return applied;
-    } catch (err) {
-      console.debug("[EventMaterielStore] hydrate projection failed:", err);
-      return false;
-    }
-  }
-
-  /**
-   * Réconcilie le miroir local avec les projections **serveur** d'un prêt :
-   * les lignes serveur sont miroitées et les lignes locales du prêt absentes
-   * du serveur sont purgées. Utilisé après une réponse perdue, où le lot a pu
-   * committer (les suppressions serveur doivent aussi disparaître du cache).
-   */
-  async repairLoanProjection(loanId: string): Promise<void> {
-    // Une purge entre la relecture serveur et la réconciliation abandonne
-    // les deux lots : ni résurrection de lignes supprimées, ni miroir du
-    // prêt d'une identité sortante (ADR 0008 — garde au point d'écriture).
-    const mandate = captureIdentityMandate();
-    const rows = await this.#fetchLoanProjection(loanId);
-    const serverIds = new Set(rows.map((row) => row.id));
-    const table = this.#collection.getTable();
-    const staleIds = (
-      await table.filter((row) => row.loanId === loanId).toArray()
-    )
-      .filter((row) => !serverIds.has(row.id))
-      .map((row) => row.id);
-    await reconcileLocalGuarded(
-      table,
-      { delete: staleIds, put: rows },
-      {
-        mandate,
-        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-      },
-    );
-  }
-
-  async syncFromLoan(
-    loanId: string,
-    eventId: string,
-    materiels: MaterielLoanItem[],
-    responsibleName: string,
-    ownerName: string,
-    userId: string,
-  ): Promise<void> {
-    try {
-      const batch = createSyncBatch(pb, {
-        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-      });
-      const written = await this.stageLoanProjection(batch, {
-        loanId,
-        eventId,
-        materiels,
-        responsibleName,
-        ownerName,
-        userId,
-      });
-      if (written === 0) return;
-      await batch.send();
-
-      console.log(
-        `[EventMaterielStore] syncFromLoan: ${loanId} → event ${eventId}, ${materiels.length} items`,
-      );
-    } catch (err) {
-      console.error("[EventMaterielStore] syncFromLoan error:", err);
-      throw err;
-    }
-  }
-
-  async removeByLoan(loanId: string): Promise<void> {
-    try {
-      const batch = createSyncBatch(pb, {
-        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-      });
-      const written = await this.stageLoanRemoval(batch, loanId);
-      if (written > 0) await batch.send();
-
-      console.log(
-        `[EventMaterielStore] removeByLoan: ${loanId}, ${written} items supprimés`,
-      );
-    } catch (err) {
-      console.error("[EventMaterielStore] removeByLoan error:", err);
-      throw err;
-    }
-  }
-
-  async removeByLoanAndEvent(loanId: string, eventId: string): Promise<void> {
-    try {
-      const batch = createSyncBatch(pb, {
-        onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-      });
-      const written = await this.stageLoanRemoval(batch, loanId, eventId);
-      if (written > 0) await batch.send();
-
-      console.log(
-        `[EventMaterielStore] removeByLoanAndEvent: loan ${loanId}, event ${eventId}, ${written} items supprimés`,
-      );
-    } catch (err) {
-      console.error("[EventMaterielStore] removeByLoanAndEvent error:", err);
-      throw err;
-    }
-  }
-
-  /**
-   * Supprime un item et, si lié à un loan, retire la ligne correspondante du loan.
-   * Si l'item est un header (pas de groupId), cascade-supprime toutes ses allocations
-   * (chacune avec mise à jour du loan si nécessaire).
-   *
-   * Les retraits et la mise à jour du prêt partent dans le **même lot** : un
-   * échec ne laisse ni ligne d'événement retirée sans prêt mis à jour, ni
-   * l'inverse.
+   * Les suppressions manuelles et la mise à jour des prêts partent dans le
+   * **même lot** : un échec ne laisse ni l'un ni l'autre à moitié appliqué.
    */
   async deleteItemAndRemoveFromLoan(itemId: string): Promise<void> {
     this.#loading = true;
@@ -1340,26 +955,30 @@ export class EventMaterielStore {
   }
 
   /**
-   * Retraits de lignes d'événement + retrait des matériels correspondants du
-   * JSON du prêt, en un seul lot. Les ids de matériel retirés sont groupés
-   * par prêt pour n'émettre qu'une mise à jour par prêt — la voie
-   * `MaterielStore.stageLoanUpdate` écrit le prêt sans redéclencher la
-   * projection (sinon boucle et double écriture dans le même lot).
+   * Supprime les lignes manuelles (`loanId` vide) et retire les matériels
+   * correspondants du JSON des prêts (`loanId` non vide), en un seul lot.
+   * La projection des lignes de prêt est tenue par le serveur (hook de
+   * requête sur `materiel_loan`) : pour ces lignes le client ne met à jour
+   * que le prêt. Les ids de matériel retirés sont groupés par prêt pour
+   * n'émettre qu'une mise à jour par prêt.
    */
   async #removeItemsAndUpdateLoans(items: EventMateriel[]): Promise<void> {
     const batch = createSyncBatch(pb, {
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     });
-    for (const item of items) {
-      batch.collection("event_materiel").delete(item.id);
-    }
+    let wrote = false;
 
     const removedByLoan = new Map<string, Set<string>>();
     for (const item of items) {
-      if (!item.loanId || !item.sourceMaterielId) continue;
-      const removed = removedByLoan.get(item.loanId) ?? new Set<string>();
-      removed.add(item.sourceMaterielId);
-      removedByLoan.set(item.loanId, removed);
+      if (item.loanId) {
+        if (!item.sourceMaterielId) continue;
+        const removed = removedByLoan.get(item.loanId) ?? new Set<string>();
+        removed.add(item.sourceMaterielId);
+        removedByLoan.set(item.loanId, removed);
+        continue;
+      }
+      batch.collection("event_materiel").delete(item.id);
+      wrote = true;
     }
 
     for (const [loanId, removedMaterielIds] of removedByLoan) {
@@ -1369,9 +988,10 @@ export class EventMaterielStore {
         (item) => !removedMaterielIds.has(item.materielId),
       );
       materielStore.stageLoanUpdate(batch, loanId, { materiels: remaining });
+      wrote = true;
     }
 
-    await batch.send();
+    if (wrote) await batch.send();
   }
 
   /**

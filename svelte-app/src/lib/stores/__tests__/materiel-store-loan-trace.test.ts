@@ -45,8 +45,10 @@ import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import {
+  makeEventMaterielRecord,
   makeLoanRecord,
   makeMaterielRecord,
+  TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
   TEST_LOAN_ID,
   TEST_MATERIEL_ID,
@@ -136,12 +138,34 @@ async function createLoanForOtherResponsible() {
     eventName: "T12 Harness Event",
   });
   await waitForCondition(
-    () =>
-      materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID &&
-      eventMaterielStore.items.length === 2,
-    "le prêt et sa projection sont propagés",
+    () => materielStore.getLoanById(loan.id)?.eventId === TEST_EVENT_ID,
+    "le prêt lié à l'événement est propagé",
   );
   return loan;
+}
+
+/** Projette une allocation côté serveur et la pousse par realtime (hook simulé). */
+async function seedServerProjection(
+  loanId: string,
+  allocationId = "t12evem00000011",
+): Promise<string> {
+  const record = makeEventMaterielRecord({
+    id: allocationId,
+    eventId: TEST_EVENT_ID,
+    name: LOAN_ITEM.materielName,
+    quantity: LOAN_ITEM.quantity,
+    status: "confirmed",
+    groupId: TEST_EM_HEADER_ID,
+    sourceMaterielId: TEST_MATERIEL_ID,
+    loanId,
+  });
+  currentFakePb().putRecord("event_materiel", record);
+  currentFakePb().emit("event_materiel", "create", record);
+  await waitForCondition(
+    () => eventMaterielStore.items.some((item) => item.id === allocationId),
+    "l'allocation projetée par le serveur est propagée",
+  );
+  return allocationId;
 }
 
 describe("MaterielStore — journal modifications (voie mono)", () => {
@@ -288,7 +312,7 @@ describe("MaterielStore — tampon de clôture (voies mono et retour)", () => {
   });
 });
 
-describe("MaterielStore — journal en lot (projection event) et retrait de ligne", () => {
+describe("MaterielStore — journal en lot (prêt lié à un événement) et retrait de ligne", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     vi.restoreAllMocks();
@@ -334,9 +358,10 @@ describe("MaterielStore — journal en lot (projection event) et retrait de lign
     expect(entries[0].actorId).toBe(USER_ID);
   });
 
-  it("refus avec event : tampon de clôture posé dans le lot, projections retirées", async () => {
+  it("refus avec event : tampon de clôture posé, aucune écriture client event_materiel", async () => {
     await seedAndInitializeForEvent();
     const loan = await createLoanForOtherResponsible();
+    const allocationId = await seedServerProjection(loan.id);
 
     await materielStore.refuseLoan(loan.id);
 
@@ -346,16 +371,17 @@ describe("MaterielStore — journal en lot (projection event) et retrait de lign
     expect(server.completedById).toBe(USER_ID);
     expect(server.completedByName).toBe("test-user");
     expect(modificationsOf(server)).toEqual([]);
-    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
+    // La projection est retirée par le serveur : le client ne l'a pas touchée.
+    const rows = await pb.collection("event_materiel").getFullList();
+    expect(rows.find((item) => item.id === allocationId)).toBeDefined();
   });
 
-  it("retrait d'une allocation event : le prêt perd la ligne et gagne exactement une entrée", async () => {
+  it("retrait d'une allocation event : le prêt perd la ligne, la projection reste au serveur", async () => {
     await seedAndInitializeForEvent();
     const loan = await createLoanForOtherResponsible();
+    const allocationId = await seedServerProjection(loan.id);
 
-    const allocation = eventMaterielStore.items.find((item) => item.groupId);
-    if (!allocation) throw new Error("Allocation introuvable");
-    await eventMaterielStore.deleteItemAndRemoveFromLoan(allocation.id);
+    await eventMaterielStore.deleteItemAndRemoveFromLoan(allocationId);
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([]);
@@ -364,7 +390,9 @@ describe("MaterielStore — journal en lot (projection event) et retrait de lign
     expect(entries[0].actorId).toBe(USER_ID);
     expect(entries[0].action).toBe("amended");
 
+    // Ligne liée à un prêt : le client met à jour le prêt, le serveur retire
+    // l'allocation et son header vide.
     const remaining = await pb.collection("event_materiel").getFullList();
-    expect(remaining.find((item) => item.id === allocation.id)).toBeUndefined();
+    expect(remaining.find((item) => item.id === allocationId)).toBeDefined();
   });
 });

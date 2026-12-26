@@ -66,7 +66,7 @@ vi.mock("pocketbase", async () => {
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import { toastStub } from "$lib/test/toast-stub";
-import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
+import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-condition";
@@ -104,6 +104,7 @@ import {
 import { bindableProps } from "$lib/test/bindable-props.svelte";
 import { todayInputDate } from "$lib/utils/date-helpers";
 import { foreignTeamFilterKey } from "$lib/utils/materiel-needs-lines";
+import * as projectionLib from "../../../../../../pocketbase/pb_hooks/lib/event-materiel-projection.js";
 
 // Budget propre au fichier : sous la suite complète, les premiers tests
 // s'exécutent pendant le pic import/transform des autres fichiers et passent
@@ -125,6 +126,186 @@ afterEach(() => {
 
 async function resetState() {
   await resetTestState({ stores: [materielStore, eventMaterielStore] });
+}
+
+interface ProjectionPlan {
+  creates: Array<Record<string, unknown>>;
+  updates: Array<{ id: string; fields: Record<string, unknown> }>;
+  deleteIds: string[];
+}
+
+type LoanWriteOp = { kind: "create" | "update" | "delete"; id: string };
+
+/**
+ * Simule le hook serveur de projection (`materiel-loan-projection.pb.js`) sur
+ * le transport factice : le stub n'exécute aucun hook. Après chaque écriture
+ * commitée de `materiel_loan`, la projection `event_materiel` est planifiée par
+ * la lib réelle du serveur, appliquée au serveur factice puis poussée par
+ * realtime — la réponse serveur telle que le client la reçoit.
+ */
+function installLoanProjectionHook(): void {
+  const fake = currentFakePb();
+  const plan = (
+    projectionLib as {
+      planProjection: (input: Record<string, unknown>) => ProjectionPlan;
+    }
+  ).planProjection;
+
+  const applyPlan = (input: Record<string, unknown>): void => {
+    const result = plan(input);
+    for (const create of result.creates) {
+      const record = {
+        ...create,
+        id: String(create.id || ""),
+        created: pbDate(new Date()),
+        updated: pbDate(new Date()),
+      };
+      fake.putRecord("event_materiel", record);
+      fake.emit("event_materiel", "create", record);
+    }
+    for (const update of result.updates) {
+      const existing = fake
+        .records("event_materiel")
+        .find((record) => record.id === update.id);
+      if (!existing) continue;
+      const record = {
+        ...existing,
+        ...update.fields,
+        updated: pbDate(new Date()),
+      };
+      fake.putRecord("event_materiel", record);
+      fake.emit("event_materiel", "update", record);
+    }
+    for (const deleteId of result.deleteIds) {
+      const records = fake.records("event_materiel");
+      const index = records.findIndex((record) => record.id === deleteId);
+      if (index < 0) continue;
+      const [removed] = records.splice(index, 1);
+      fake.emit("event_materiel", "delete", { ...removed });
+    }
+  };
+
+  const touchedRows = (loanId: string): Array<Record<string, unknown>> => {
+    const all = fake.records("event_materiel") as Array<
+      Record<string, unknown>
+    >;
+    const eventIds = new Set(
+      all.filter((row) => row.loanId === loanId).map((row) => row.eventId),
+    );
+    return all.filter((row) => eventIds.has(row.eventId));
+  };
+
+  const applyForLoanOps = (ops: LoanWriteOp[]): void => {
+    for (const op of ops) {
+      if (!op.id) continue;
+      if (op.kind === "delete") {
+        applyPlan({
+          mode: "remove",
+          rows: touchedRows(op.id),
+          loanIds: [op.id],
+        });
+        continue;
+      }
+      const loan = fake
+        .records("materiel_loan")
+        .find((record) => record.id === op.id);
+      if (!loan) continue;
+      const eventId = String(loan.eventId || "");
+      if (!eventId) {
+        applyPlan({
+          mode: "remove",
+          rows: touchedRows(op.id),
+          loanIds: [op.id],
+        });
+        continue;
+      }
+      const catalogue = fake
+        .records("materiel")
+        .filter((material) => material.teamId === loan.ownerId)
+        .map((material) => ({
+          id: material.id,
+          name: material.name || "",
+          type: material.type || "",
+          location: material.location || "",
+          quantity: material.quantity,
+          repairQuantity: material.repairQuantity,
+        }));
+      applyPlan({
+        mode: "upsert",
+        loan: {
+          id: op.id,
+          status: String(loan.status || ""),
+          eventId,
+          eventName: String(loan.eventName || ""),
+          ownerName: String(loan.ownerName || ""),
+          responsibleName: String(loan.responsibleName || ""),
+        },
+        actorId: USER_ID,
+        materiels: Array.isArray(loan.materiels) ? loan.materiels : [],
+        catalogue,
+        rows: fake
+          .records("event_materiel")
+          .filter((row) => row.eventId === eventId),
+      });
+    }
+  };
+
+  const originalCreateBatch = fake.createBatch.bind(fake);
+  vi.spyOn(fake, "createBatch").mockImplementation(() => {
+    const batch = originalCreateBatch();
+    const ops: LoanWriteOp[] = [];
+    const originalBatchCollection = batch.collection.bind(batch);
+    batch.collection = ((name: string) => {
+      const sub = originalBatchCollection(name);
+      if (name !== "materiel_loan") return sub;
+      return {
+        ...sub,
+        create: (data: Record<string, unknown> = {}) => {
+          ops.push({ kind: "create", id: String(data.id || "") });
+          return sub.create(data);
+        },
+        update: (id: string, data: Record<string, unknown> = {}) => {
+          ops.push({ kind: "update", id });
+          return sub.update(id, data);
+        },
+        delete: (id: string) => {
+          ops.push({ kind: "delete", id });
+          return sub.delete(id);
+        },
+      };
+    }) as typeof batch.collection;
+    const originalSend = batch.send.bind(batch);
+    batch.send = async () => {
+      const result = await originalSend();
+      applyForLoanOps(ops);
+      return result;
+    };
+    return batch;
+  });
+
+  const originalCollection = fake.collection.bind(fake);
+  vi.spyOn(fake, "collection").mockImplementation(((name: string) => {
+    const collection = originalCollection(name);
+    if (name !== "materiel_loan") return collection;
+    return {
+      ...collection,
+      create: async (data: Record<string, unknown>) => {
+        const record = await collection.create(data);
+        applyForLoanOps([{ kind: "create", id: String(record.id || "") }]);
+        return record;
+      },
+      update: async (id: string, data: Record<string, unknown>) => {
+        const record = await collection.update(id, data);
+        applyForLoanOps([{ kind: "update", id }]);
+        return record;
+      },
+      delete: async (id: string) => {
+        const removed = await collection.delete(id);
+        applyForLoanOps([{ kind: "delete", id }]);
+        return removed;
+      },
+    };
+  }) as typeof fake.collection);
 }
 
 async function seedAndInit(
@@ -386,6 +567,7 @@ describe("AddMaterielNeedsModal — réservation dans la même modale", () => {
 
   it("une réservation crée le besoin, un prêt accepted et sa projection", async () => {
     await seedAndInit({ quantity: 8 });
+    installLoanProjectionHook();
     const { target } = mountModal();
 
     setInputValue(needInput(target, MATERIEL_NAME), "3");
@@ -965,6 +1147,7 @@ describe("AddMaterielNeedsModal — prêts annulés, confirmation et responsable
     await materielStore.initialize();
     await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
     await waitForTick(5);
+    installLoanProjectionHook();
     const { target } = mountModal();
 
     setInputValue(searchInput(target), "gamelle");
@@ -1297,6 +1480,7 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
         }),
       ],
     });
+    installLoanProjectionHook();
     const { target } = mountModal();
 
     setInputValue(needInput(target, MATERIEL_NAME), "0");

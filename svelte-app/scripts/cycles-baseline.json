@@ -29,13 +29,6 @@
         "lib/utils/productsUtils.ts"
       ],
       "reason": "types/store.types.ts:285 importe `ProductModel` en valeur alors que le reste du fichier est déclaratif ; ProductModel appelle calculateProductStatsForDateRange, qui repasse par productsUtils. Sortie : déplacer l'usage de ProductModel hors de store.types.ts."
-    },
-    {
-      "cycle": [
-        "lib/stores/EventMaterielStore.svelte.ts",
-        "lib/stores/MaterielStore.svelte.ts"
-      ],
-      "reason": "Cycle connu et résolu par ordre d'évaluation déterministe : stores/register-sync-stores.ts importe MaterielStore avant EventMaterielStore. Ne pas réordonner ce module ; l'ordre est la raison pour laquelle la classe de bug « liste oubliée » ne se manifeste pas ici."
     }
   ]
 }

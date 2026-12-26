@@ -23,7 +23,6 @@ import { MATERIEL_CATALOG } from "$lib/constants/materiel-catalog";
 import { deriveCatalogRef } from "$lib/utils/materiel-search";
 import { globalState } from "./GlobalState.svelte";
 import { teamsStore } from "./TeamsStore.svelte";
-import { eventMaterielStore } from "./EventMaterielStore.svelte";
 import {
   createSyncBatch,
   createSyncCollection,
@@ -67,10 +66,9 @@ import {
  */
 
 /**
- * Échec typé d'une écriture de prêt portant aussi sa projection
- * event_materiel. Le lot multi-collections est refusé ou annulé en bloc : ni
- * le prêt, ni la projection n'ont été enregistrés. L'appelant (modal) porte le
- * message métier et peut proposer de réessayer.
+ * Échec typé d'une écriture de prêt (lot multi-collections : stock et prêt).
+ * Le lot est refusé ou annulé en bloc : rien n'a été enregistré. L'appelant
+ * (modal) porte le message métier et peut proposer de réessayer.
  */
 export class EventMaterielSyncError extends Error {
   constructor(message: string, options: { cause: unknown }) {
@@ -80,7 +78,7 @@ export class EventMaterielSyncError extends Error {
 }
 
 const LOAN_SYNC_FAILED_MESSAGE =
-  "L'opération sur la réservation et la liste du matériel de l'événement a échoué. Aucune modification n'a été appliquée.";
+  "L'opération sur la réservation a échoué. Aucune modification n'a été appliquée.";
 const LOAN_BATCH_TOO_LARGE_MESSAGE =
   "Cette réservation contient trop de matériels pour être enregistrée en une seule transaction. Réduisez le nombre de lignes puis réessayez.";
 const LOAN_APPLIED_REPAIR_FAILED_MESSAGE =
@@ -818,10 +816,10 @@ export class MaterielStore {
 
       const loanKey = intent?.key() ?? newPbId();
       const eventId = data.eventId ?? null;
-      const projectsToEvent = Boolean(eventId && data.materiels.length > 0);
 
-      // Prêt et projection dans UN lot : le serveur les committe ensemble ou
-      // pas du tout — plus de compensation ni de prêt fantôme.
+      // La projection event_materiel d'un prêt lié est écrite par le serveur
+      // dans la même transaction (hook de requête sur `materiel_loan`) et
+      // arrive au client par le delta / SSE : le client n'écrit que le prêt.
       const batch = createSyncBatch(pb, {
         onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
       });
@@ -847,35 +845,13 @@ export class MaterielStore {
         borrowerUser: userId,
         createdBy: userId,
       });
-      if (projectsToEvent) {
-        await eventMaterielStore.stageLoanProjection(
-          batch,
-          {
-            loanId: loanKey,
-            eventId: eventId!,
-            materiels: data.materiels,
-            responsibleName: data.responsibleName,
-            ownerName: data.ownerName,
-            userId,
-          },
-          // Le prêt n'existe pas encore côté serveur : aucune projection
-          // antérieure à relire, la planification reste purement locale.
-          { reconcileServer: false },
-        );
-      }
 
       try {
         const { records } = await batch.send();
         return enrichLoanFromDb(records[0] as unknown as MaterielLoan);
       } catch (err) {
-        if (err instanceof SyncBatchLimitError) {
-          // Refus client AVANT tout envoi : rien n'a pu committer.
-          if (projectsToEvent) throw toLoanWriteError(err);
-          throw err;
-        }
-        // Réponse perdue : le lot a pu committer (prêt ET projection, même
-        // transaction). La clé d'intention retrouve le prêt ; la projection
-        // est réparée par relecture serveur, sans réécrire ni dupliquer.
+        // Réponse perdue : le lot a pu committer. La clé d'intention
+        // retrouve le prêt, sans réécrire ni dupliquer.
         const reconciled = await reconcileIntent(
           this.#loanCollection,
           loanKey,
@@ -883,20 +859,7 @@ export class MaterielStore {
             accept: (record) => record.borrowerUser === userId,
           },
         );
-        if (!reconciled) {
-          if (projectsToEvent) throw toLoanWriteError(err);
-          throw err;
-        }
-        if (projectsToEvent) {
-          try {
-            await eventMaterielStore.repairLoanProjection(loanKey);
-          } catch (repairErr) {
-            throw new EventMaterielSyncError(
-              LOAN_APPLIED_REPAIR_FAILED_MESSAGE,
-              { cause: repairErr },
-            );
-          }
-        }
+        if (!reconciled) throw err;
         return enrichLoanFromDb(reconciled);
       }
     } finally {
@@ -909,9 +872,9 @@ export class MaterielStore {
 
   /**
    * Voie interne d'écriture du prêt : enregistre la mise à jour dans `batch`
-   * **sans redéclencher la projection** event_materiel. Réservé aux opérations
-   * qui portent déjà la projection (ou son retrait) dans le même lot — le
-   * public `updateLoan` reste le seul point qui projette.
+   * avec l'enrichissement de traçabilité. La projection event_materiel est
+   * tenue par le serveur (hook de requête sur `materiel_loan`), jamais par le
+   * client.
    */
   stageLoanUpdate(
     batch: PbSyncBatch,
@@ -1026,62 +989,33 @@ export class MaterielStore {
   }
 
   /**
-   * Enregistre dans `batch` la mise à jour du prêt ET les écritures de
-   * projection qu'elle implique (retrait de l'ancien event, création/mise à
-   * jour/retrait des lignes du nouvel event). Le lot n'est pas envoyé ici :
-   * `updateLoan` et `completeLoanWithReturn` y ajoutent leurs propres jambes
-   * (stock) avant `send`.
+   * Enregistre dans `batch` la mise à jour du prêt. Le lot n'est pas envoyé
+   * ici : `updateLoan` et `completeLoanWithReturn` y ajoutent leurs propres
+   * jambes avant `send`. La projection event_materiel d'un prêt lié est
+   * écrite par le serveur (hook de requête sur `materiel_loan`), jamais par
+   * le client.
    */
-  async #stageLoanWrite(
+  #stageLoanWrite(
     batch: PbSyncBatch,
     loanId: string,
     data: LoanUpdateInput,
-  ): Promise<Record<string, unknown>> {
-    const currentLoan = this.getLoanById(loanId);
-    const oldEventId = currentLoan?.eventId || null;
-    const newEventId = data.eventId !== undefined ? data.eventId : oldEventId;
-
+  ): Record<string, unknown> {
     // L'enrichissement de traçabilité vit dans `stageLoanUpdate` seul ; le
     // patch retourné est celui que la réconciliation sur réponse perdue
     // compare au record serveur (même `entryId` que le payload envoyé).
-    const enriched = this.stageLoanUpdate(
+    return this.stageLoanUpdate(
       batch,
       loanId,
       this.#buildLoanUpdate(data) as Partial<MaterielLoan>,
     );
-
-    if (data.eventId === undefined && data.materiels === undefined) {
-      return enriched;
-    }
-
-    const materiels = data.materiels || currentLoan?.materielItems || [];
-    if (oldEventId && oldEventId !== newEventId) {
-      await eventMaterielStore.stageLoanRemoval(batch, loanId, oldEventId);
-    }
-    if (newEventId && materiels.length > 0) {
-      await eventMaterielStore.stageLoanProjection(batch, {
-        loanId,
-        eventId: newEventId,
-        materiels,
-        responsibleName: currentLoan?.responsibleName || "",
-        ownerName: currentLoan?.ownerName || "",
-        userId: globalState.userId || "",
-      });
-    } else if (newEventId) {
-      // Liste de matériels vidée : la projection de l'event n'a plus de ligne.
-      await eventMaterielStore.stageLoanRemoval(batch, loanId, newEventId);
-    } else if (oldEventId) {
-      await eventMaterielStore.stageLoanRemoval(batch, loanId);
-    }
-    return enriched;
   }
 
   /**
    * Après un échec de `send()` dont l'issue est inconnue, relit le prêt côté
    * serveur : si le lot a committé, le record porte toute la mise à jour
-   * demandée. Le miroir local (prêt + projections) est alors réconcilié et
-   * l'appelant peut rendre le succès au lieu de mentir sur un « rien n'a été
-   * appliqué ». Retourne `false` quand le serveur ne reflète pas la demande.
+   * demandée. Le miroir local du prêt est alors réconcilié et l'appelant peut
+   * rendre le succès au lieu de mentir sur un « rien n'a été appliqué ».
+   * Retourne `false` quand le serveur ne reflète pas la demande.
    */
   async #reconcileLostLoanUpdate(
     loanId: string,
@@ -1100,9 +1034,7 @@ export class MaterielStore {
         loanId,
         { accept: (record) => loanUpdateApplied(record, expected) },
       );
-      if (!server) return false;
-      await eventMaterielStore.repairLoanProjection(loanId);
-      return true;
+      return Boolean(server);
     } catch (repairErr) {
       // Le serveur a bien la modification : le message doit le dire.
       throw new EventMaterielSyncError(LOAN_APPLIED_REPAIR_FAILED_MESSAGE, {
@@ -1115,10 +1047,10 @@ export class MaterielStore {
     this.#loading = true;
 
     try {
-      const projects =
+      const viaBatch =
         data.eventId !== undefined || data.materiels !== undefined;
 
-      if (!projects) {
+      if (!viaBatch) {
         // Modification du prêt seul : la voie unitaire garde les erreurs
         // domaine typées et n'ouvre pas de transaction inutile. L'enrichissement
         // de traçabilité est invoqué ici (second funnel) ; la voie en lot passe
@@ -1134,13 +1066,12 @@ export class MaterielStore {
         return;
       }
 
-      // Prêt et projection dans UN lot : plus de prêt « source de vérité »
-      // avec une projection divergente. Le patch enrichi retourné par
-      // `#stageLoanWrite` est l'attendu exact de la réconciliation.
+      // Le patch enrichi retourné par `#stageLoanWrite` est l'attendu exact
+      // de la réconciliation sur réponse perdue.
       const batch = createSyncBatch(pb, {
         onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
       });
-      const updateData = await this.#stageLoanWrite(batch, loanId, data);
+      const updateData = this.#stageLoanWrite(batch, loanId, data);
       try {
         await batch.send();
       } catch (err) {
@@ -1165,45 +1096,26 @@ export class MaterielStore {
   }
 
   async refuseLoan(loanId: string): Promise<void> {
-    await this.#closeLoanWithProjectionCleanup(loanId, "refused");
+    await this.#closeLoan(loanId, "refused");
   }
 
   async cancelLoan(loanId: string): Promise<void> {
-    await this.#closeLoanWithProjectionCleanup(loanId, "canceled");
+    await this.#closeLoan(loanId, "canceled");
   }
 
   /**
-   * Refus / annulation : le retrait des projections et le changement de
-   * statut forment un seul lot — plus de projections orphelines si la mise à
-   * jour du prêt échoue. Sans event, la voie unitaire suffit.
+   * Refus / annulation : tampon de clôture et changement de statut. La
+   * projection event_materiel du prêt est retirée par le serveur (hook de
+   * requête sur `materiel_loan`).
    */
-  async #closeLoanWithProjectionCleanup(
+  async #closeLoan(
     loanId: string,
     status: "refused" | "canceled",
   ): Promise<void> {
-    const loan = this.getLoanById(loanId);
-    // Tampon de clôture posé avant la bifurcation event/sans-event : les deux
-    // voies portent le même instant et le même acteur (miroir optimiste ;
-    // le hook serveur re-force depuis la session).
+    // Tampon de clôture posé avant l'écriture (miroir optimiste ; le hook
+    // serveur re-force depuis la session).
     const stamp = this.#closureStamp(new Date().toISOString());
-    if (!loan?.eventId) {
-      await this.updateLoan(loanId, { status, ...stamp });
-      return;
-    }
-
-    const batch = createSyncBatch(pb, {
-      onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
-    });
-    await eventMaterielStore.stageLoanRemoval(batch, loanId);
-    this.stageLoanUpdate(batch, loanId, {
-      status,
-      ...stamp,
-    } as Partial<MaterielLoan>);
-    try {
-      await batch.send();
-    } catch (err) {
-      throw toLoanWriteError(err);
-    }
+    await this.updateLoan(loanId, { status, ...stamp });
   }
 
   async completeLoanWithReturn(
@@ -1219,8 +1131,9 @@ export class MaterielStore {
     // dommage déclaré ne reçoit AUCUNE écriture — un état saisi à la main
     // (réparation en cours) survit donc aux retours.
     // Hypothèse structurelle : un item unique par materielId et par prêt — un doublon écraserait le premier décrément (update absolu) ; vérifié : aucun doublon dans les données exportées et LoanForm ne peut pas en produire.
-    // Stock, prêt et projection dans UN lot : un retour ne peut plus laisser
-    // le stock décrémenté d'un prêt resté ouvert (ou l'inverse).
+    // Stock et prêt dans UN lot : un retour ne peut plus laisser le stock
+    // décrémenté d'un prêt resté ouvert (ou l'inverse). La projection
+    // event_materiel est mise à jour par le serveur (hook de requête).
     const batch = createSyncBatch(pb, {
       onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
     });
@@ -1246,7 +1159,7 @@ export class MaterielStore {
     // Même instant pour le fait du retour (`returnedAt`) et le tampon de
     // clôture : les deux racontent le même geste, jamais deux horloges.
     const nowIso = new Date().toISOString();
-    await this.#stageLoanWrite(batch, loanId, {
+    this.#stageLoanWrite(batch, loanId, {
       status: "completed",
       returnedAt: nowIso,
       ...this.#closureStamp(nowIso),
@@ -1275,16 +1188,11 @@ export class MaterielStore {
     this.#error = null;
 
     try {
-      const loan = this.getLoanById(loanId);
-      // Les projections sont des références faibles (ADR 0010) : elles
-      // n'empêchent pas le delete, mais les retirer dans le même lot évite
-      // de laisser des lignes d'événement orphelines en cas d'échec.
+      // La projection event_materiel du prêt est retirée par le serveur
+      // (hook de requête sur `materiel_loan`), dans la même transaction.
       const batch = createSyncBatch(pb, {
         onPassOutcome: (outcome) => this.#recordPassOutcome(outcome),
       });
-      if (loan?.eventId) {
-        await eventMaterielStore.stageLoanRemoval(batch, loanId);
-      }
       batch.collection("materiel_loan").delete(loanId);
       try {
         await batch.send();

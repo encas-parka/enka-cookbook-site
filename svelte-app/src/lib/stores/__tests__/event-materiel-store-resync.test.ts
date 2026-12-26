@@ -37,18 +37,13 @@ import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
 import {
   makeEventMaterielRecord,
-  makeLoanRecord,
-  makeMaterielRecord,
   TEST_EM_ALLOC_ID,
   TEST_EM_ALLOC2_ID,
   TEST_EM_LOANITEM_ID,
   TEST_EM_HEADER_ID,
   TEST_EVENT_ID,
-  TEST_LOAN_ID,
-  TEST_MATERIEL_ID,
 } from "./harness/fixtures";
 import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
-import { materielStore } from "$lib/stores/MaterielStore.svelte";
 import {
   armIdentityBarrier,
   db,
@@ -60,7 +55,6 @@ import {
   resetSessionRealtime,
   reconcileSessionRealtime,
 } from "$lib/db-sync/session-realtime";
-import { derivePbId } from "$lib/utils/pb-id";
 
 /** Déclarations de session du scope `event_materiel` (topic préfixé). */
 function materielDeclarations() {
@@ -745,11 +739,11 @@ describe("EventMaterielStore — verdict d'initialisation (ADR 0009 — init d'u
 });
 
 /**
- * Projection d'un prêt : `syncFromLoan` et `addHeaderWithAllocation`
- * écrivent en UN lot transactionnel. Un rejeu ne duplique rien (appariement
- * stable + ids dérivés) ; un échec de la seconde ligne n'en laisse aucune.
+ * Besoins manuels : `addHeaderWithAllocation` écrit le besoin et son apport
+ * dans UN lot transactionnel — un échec de la seconde ligne n'en laisse aucun.
+ * Les lignes de prêt (`loanId` non vide) sont projetées par le serveur.
  */
-describe("EventMaterielStore — projections de prêt atomiques", () => {
+describe("EventMaterielStore — création manuelle (header + allocation)", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     await eventMaterielStore.destroy();
@@ -758,116 +752,6 @@ describe("EventMaterielStore — projections de prêt atomiques", () => {
 
   afterEach(async () => {
     await eventMaterielStore.destroy();
-  });
-
-  const loanItem = (quantity: number) => ({
-    materielId: TEST_MATERIEL_ID,
-    materielName: "Gastro 1/1",
-    quantity,
-  });
-
-  function seedProjection(quantity = 1): void {
-    currentFakePb().seed("event_materiel", [
-      makeEventMaterielRecord({
-        id: TEST_EM_HEADER_ID,
-        eventId: TEST_EVENT_ID,
-        name: "Gastro 1/1",
-        quantity,
-        updated: T0,
-      }),
-      makeEventMaterielRecord({
-        id: TEST_EM_ALLOC_ID,
-        eventId: TEST_EVENT_ID,
-        name: "Gastro 1/1",
-        quantity,
-        status: "confirmed",
-        groupId: TEST_EM_HEADER_ID,
-        sourceMaterielId: TEST_MATERIEL_ID,
-        loanId: TEST_LOAN_ID,
-        updated: T0,
-      }),
-    ]);
-  }
-
-  it("syncFromLoan met à jour les quantités et ne duplique pas au rejeu", async () => {
-    seedProjection(1);
-    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-
-    await eventMaterielStore.syncFromLoan(
-      TEST_LOAN_ID,
-      TEST_EVENT_ID,
-      [loanItem(3)],
-      "test-user",
-      "Team One",
-      "test-user",
-    );
-
-    let items = await pb.collection("event_materiel").getFullList();
-    expect(items).toHaveLength(2);
-    const allocation = items.find((i) => i.groupId);
-    expect(allocation?.quantity).toBe(3);
-
-    // Même rejeu : appariement stable, aucune ligne ajoutée.
-    await eventMaterielStore.syncFromLoan(
-      TEST_LOAN_ID,
-      TEST_EVENT_ID,
-      [loanItem(3)],
-      "test-user",
-      "Team One",
-      "test-user",
-    );
-    items = await pb.collection("event_materiel").getFullList();
-    expect(items).toHaveLength(2);
-
-    // Nouveau matériel sans header : besoin + apport créés ensemble.
-    await eventMaterielStore.syncFromLoan(
-      TEST_LOAN_ID,
-      TEST_EVENT_ID,
-      [
-        loanItem(3),
-        { materielId: "t12mater0000002", materielName: "Table", quantity: 2 },
-      ],
-      "test-user",
-      "Team One",
-      "test-user",
-    );
-    items = await pb.collection("event_materiel").getFullList();
-    expect(items).toHaveLength(4);
-
-    await eventMaterielStore.syncFromLoan(
-      TEST_LOAN_ID,
-      TEST_EVENT_ID,
-      [
-        loanItem(3),
-        { materielId: "t12mater0000002", materielName: "Table", quantity: 2 },
-      ],
-      "test-user",
-      "Team One",
-      "test-user",
-    );
-    items = await pb.collection("event_materiel").getFullList();
-    expect(items).toHaveLength(4);
-  });
-
-  it("syncFromLoan : échec de la seconde ligne → rien n'est committé", async () => {
-    currentFakePb().seed("event_materiel", []);
-    await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
-    // Index 0 = header auto-créé, index 1 = allocation.
-    currentFakePb().failBatchAt("event_materiel", 1);
-
-    await expect(
-      eventMaterielStore.syncFromLoan(
-        TEST_LOAN_ID,
-        TEST_EVENT_ID,
-        [loanItem(2)],
-        "test-user",
-        "Team One",
-        "test-user",
-      ),
-    ).rejects.toThrow(/Batch transaction failed/);
-
-    expect(await pb.collection("event_materiel").getFullList()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
   });
 
   it("addHeaderWithAllocation : les deux créations committent ou échouent ensemble", async () => {
@@ -905,87 +789,6 @@ describe("EventMaterielStore — projections de prêt atomiques", () => {
     const items = await pb.collection("event_materiel").getFullList();
     expect(items).toHaveLength(2);
     expect(items.some((i) => i.name === "Chaise")).toBe(false);
-  });
-});
-
-/**
- * Cache froid : la projection d'un prêt n'est pas dans Dexie (événement jamais
- * ouvert) et une version antérieure a créé ses lignes avec des ids aléatoires.
- * La lecture serveur ciblée par `loanId` doit les apparier avant de planifier,
- * sinon la mise à jour créerait un doublon.
- */
-describe("EventMaterielStore — projection de prêt à cache froid", () => {
-  beforeEach(async () => {
-    currentFakePb().reset();
-    await materielStore.destroy();
-    await eventMaterielStore.destroy();
-    await clearDexie();
-  });
-
-  afterEach(async () => {
-    await materielStore.destroy();
-    await eventMaterielStore.destroy();
-  });
-
-  it("apparie la projection legacy par relecture serveur, sans doublon", async () => {
-    const legacyAllocationId = "legacyalloc0001";
-    const loanItem = {
-      materielId: TEST_MATERIEL_ID,
-      materielName: "Gastro 1/1",
-      quantity: 1,
-    };
-    currentFakePb().seed("materiel", [makeMaterielRecord()]);
-    currentFakePb().seed("materiel_loan", [
-      makeLoanRecord({
-        id: TEST_LOAN_ID,
-        borrowerUser: "test-user",
-        eventId: TEST_EVENT_ID,
-        materiels: [loanItem],
-      }),
-    ]);
-    currentFakePb().seed("event_materiel", [
-      makeEventMaterielRecord({
-        id: TEST_EM_HEADER_ID,
-        eventId: TEST_EVENT_ID,
-        name: loanItem.materielName,
-        quantity: 1,
-      }),
-      makeEventMaterielRecord({
-        id: legacyAllocationId,
-        eventId: TEST_EVENT_ID,
-        name: loanItem.materielName,
-        quantity: 1,
-        status: "confirmed",
-        groupId: TEST_EM_HEADER_ID,
-        sourceMaterielId: TEST_MATERIEL_ID,
-        loanId: TEST_LOAN_ID,
-      }),
-    ]);
-
-    // Prêt + matériels chargés, mais aucune ligne event_materiel en cache.
-    await materielStore.initialize();
-    await waitForTick(5); // observation bornée : aucune ligne en cache
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
-
-    await materielStore.updateLoan(TEST_LOAN_ID, {
-      materiels: [{ ...loanItem, quantity: 3 }],
-    });
-    await waitForCondition(
-      async () => (await db.eventMateriels.toArray()).length === 2,
-      "la projection est miroitée en Dexie",
-    );
-
-    const items = await pb.collection("event_materiel").getFullList();
-    expect(items).toHaveLength(2);
-    const allocation = items.find((i) => i.groupId);
-    expect(allocation?.id).toBe(legacyAllocationId);
-    expect(allocation?.quantity).toBe(3);
-
-    const derivedId = derivePbId(
-      `loan-allocation:${TEST_LOAN_ID}:${TEST_MATERIEL_ID}`,
-    );
-    expect(items.some((i) => i.id === derivedId)).toBe(false);
-    expect(await db.eventMateriels.toArray()).toHaveLength(2);
   });
 });
 

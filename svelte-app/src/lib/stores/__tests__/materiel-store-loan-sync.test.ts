@@ -3,28 +3,22 @@
  */
 
 /**
- * MaterielStore — write paths loan ↔ event_materiel.
+ * MaterielStore — cycles de prêt sans écriture client `event_materiel`.
  *
  * Seam : vrai store + vrai pb-sync + transport PB factice (sans réseau),
- * fake-indexeddb pour le vrai Dexie. Même machinerie que
- * products-store-create.test.ts.
+ * fake-indexeddb pour le vrai Dexie. La projection `event_materiel` d'un prêt
+ * lié est écrite par le serveur (hook de requête, dans la transaction du
+ * prêt) et arrive au client par le delta / SSE : le client n'écrit que
+ * `materiel_loan` (et `materiel` au retour).
  *
- * Contrat : le prêt et sa projection event_materiel partent dans
- * UN lot multi-collections (une transaction serveur). Un échec ne laisse ni
- * prêt fantôme ni projection orpheline — il n'y a plus de compensation.
- *
- *  - createLoan avec event : prêt ET lignes event_materiel (header +
- *    allocation) créés ensemble, visibles sans refresh
- *  - createLoan resoumis avec la même intention : un seul prêt, une seule
- *    projection (réparation par relecture, jamais de doublon)
- *  - échec d'une création event_materiel : ni prêt ni projection (serveur et
- *    Dexie), l'échec reste à l'appelant
- *  - updateLoan : le prêt et la projection avancent ensemble ; un échec de
- *    projection annule le prêt et remonte `EventMaterielSyncError`
- *  - completeLoanWithReturn : stock, prêt et projection dans le même lot ;
- *    un échec restaure le stock
- *  - deleteLoan / refuseLoan / cancelLoan : nettoyage des projections et
- *    changement du prêt dans le même lot
+ * Contrats épinglés :
+ *  - création, mise à jour d'items, changement d'événement, retour,
+ *    refus/annulation, suppression : aucune écriture `event_materiel` (ni
+ *    collection directe, ni lot) ;
+ *  - le JSON `materiels` du prêt reste la source ;
+ *  - réponse perdue : intention de création ou relecture serveur retrouve
+ *    l'état committé ;
+ *  - échec d'un lot : ni stock ni prêt à moitié appliqués.
  */
 
 // Mocks MUST be declared before importing the store under test
@@ -43,7 +37,7 @@ vi.mock("pocketbase", async () => {
 });
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { currentFakePb, pbDate } from "./harness/stub-pb";
+import { currentFakePb, pbDate, type FakePocketBase } from "./harness/stub-pb";
 import { clearDexie } from "./harness/seed-dexie";
 import { waitForTick } from "./harness/wait-for-tick";
 import { waitForCondition } from "./harness/wait-for-condition";
@@ -90,9 +84,73 @@ function loanPayload(materiels: MaterielLoanItem[] = [LOAN_ITEM]) {
   };
 }
 
+/**
+ * Capte toute écriture `event_materiel` émise par le client — collection
+ * directe ET lot multi-collections (`createSyncBatch` passe par `createBatch`).
+ */
+function trackEventMaterielWrites(fakePb: FakePocketBase): {
+  writes: Array<{ via: "collection" | "batch"; op: string }>;
+} {
+  const writes: Array<{ via: "collection" | "batch"; op: string }> = [];
+
+  const originalCollection = fakePb.collection.bind(fakePb);
+  vi.spyOn(fakePb, "collection").mockImplementation(((name: string) => {
+    const col = originalCollection(name);
+    if (name !== "event_materiel") return col;
+    return {
+      ...col,
+      create: async (data: Record<string, unknown>) => {
+        writes.push({ via: "collection", op: "create" });
+        return col.create(data);
+      },
+      update: async (id: string, data: Record<string, unknown>) => {
+        writes.push({ via: "collection", op: "update" });
+        return col.update(id, data);
+      },
+      delete: async (id: string) => {
+        writes.push({ via: "collection", op: "delete" });
+        return col.delete(id);
+      },
+    };
+  }) as typeof fakePb.collection);
+
+  const originalCreateBatch = fakePb.createBatch.bind(fakePb);
+  vi.spyOn(fakePb, "createBatch").mockImplementation(() => {
+    const batch = originalCreateBatch();
+    const originalBatchCollection = batch.collection.bind(batch);
+    batch.collection = ((name: string) => {
+      const sub = originalBatchCollection(name);
+      if (name !== "event_materiel") return sub;
+      return {
+        ...sub,
+        create: (data: Record<string, unknown> = {}) => {
+          writes.push({ via: "batch", op: "create" });
+          return sub.create(data);
+        },
+        update: (id: string, data: Record<string, unknown> = {}) => {
+          writes.push({ via: "batch", op: "update" });
+          return sub.update(id, data);
+        },
+        upsert: (data: Record<string, unknown> = {}) => {
+          writes.push({ via: "batch", op: "upsert" });
+          return sub.upsert(data);
+        },
+        delete: (id: string) => {
+          writes.push({ via: "batch", op: "delete" });
+          return sub.delete(id);
+        },
+      };
+    }) as typeof batch.collection;
+    return batch;
+  });
+
+  return { writes };
+}
+
 async function seedAndInitialize(): Promise<void> {
   currentFakePb().seed("materiel", [makeMaterielRecord()]);
   currentFakePb().seed("materiel_loan", []);
+  currentFakePb().seed("event_materiel", []);
   await materielStore.initialize();
   await eventMaterielStore.initializeForEvent(TEST_EVENT_ID);
   // Amorçage : laisse le miroir du seed se propager avant le scénario.
@@ -107,16 +165,6 @@ async function waitForLocalLoan(loanId: string): Promise<void> {
   );
 }
 
-/** Précondition d'action : le prêt local et sa projection, pas un simple délai. */
-async function waitForLoanProjection(loanId: string): Promise<void> {
-  await waitForCondition(
-    () =>
-      materielStore.getLoanById(loanId)?.eventId === TEST_EVENT_ID &&
-      eventMaterielStore.items.length === 2,
-    "le prêt et sa projection sont propagés",
-  );
-}
-
 async function serverLoans(): Promise<Array<Record<string, unknown>>> {
   return pb.collection("materiel_loan").getFullList();
 }
@@ -125,7 +173,7 @@ async function serverItems(): Promise<Array<Record<string, unknown>>> {
   return pb.collection("event_materiel").getFullList();
 }
 
-describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
+describe("MaterielStore — cycles de prêt sans écriture client event_materiel", () => {
   beforeEach(async () => {
     currentFakePb().reset();
     vi.restoreAllMocks();
@@ -134,43 +182,26 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     await clearDexie();
   });
 
-  it("createLoan avec event : prêt + lignes event_materiel créés serveur, visibles sans refresh", async () => {
+  it("createLoan avec event : prêt créé, JSON materiels source, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     const loan = await materielStore.createLoan(loanPayload());
 
-    // Le prêt existe côté serveur (id PB natif) et porte l'event
     expect(loan.id).toMatch(/^[a-z0-9]{15}$/);
     const loans = await serverLoans();
     expect(loans).toHaveLength(1);
     expect(loans[0].eventId).toBe(TEST_EVENT_ID);
     expect(loans[0].borrowerUser).toBe(USER_ID);
-
-    // La projection event_materiel est créée (header + allocation) SANS refresh
-    const items = await serverItems();
-    expect(items).toHaveLength(2);
-    const header = items.find((i) => !i.groupId);
-    const allocation = items.find((i) => i.groupId);
-    expect(header?.status).toBe("to_find");
-    expect(allocation?.status).toBe("confirmed");
-    expect(allocation?.groupId).toBe(header?.id);
-    expect(allocation?.loanId).toBe(loan.id);
-    expect(allocation?.sourceMaterielId).toBe(TEST_MATERIEL_ID);
-
-    await waitForCondition(
-      () => eventMaterielStore.items.length === 2,
-      "la projection locale de la création est propagée",
-    );
-    const localItems = eventMaterielStore.items;
-    expect(localItems).toHaveLength(2);
-    const alloc = localItems.find((i) => i.groupId);
-    expect(alloc?.loanId).toBe(loan.id);
-
+    expect(loans[0].materiels).toEqual([LOAN_ITEM]);
+    expect(await serverItems()).toHaveLength(0);
+    expect(writes).toEqual([]);
     expect(materielStore.error).toBeNull();
   });
 
-  it("createLoan resoumis avec la même intention : un seul prêt, une seule projection", async () => {
+  it("createLoan resoumis avec la même intention : un seul prêt, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     const intent = new IntentKey("t20:loan:retry");
 
@@ -179,128 +210,136 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
 
     expect(second.id).toBe(first.id);
     expect(await serverLoans()).toHaveLength(1);
-    // Le rejeu retrouve la projection du premier lot (même appariement) —
-    // il ne la recrée pas.
-    expect(await serverItems()).toHaveLength(2);
-    await waitForCondition(
-      () => eventMaterielStore.items.length === 2,
-      "la projection du premier lot est propagée",
-    );
-    expect(eventMaterielStore.items).toHaveLength(2);
+    expect(await serverItems()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
-  it("createLoan : échec event_materiel → ni prêt ni projection (atomicité)", async () => {
+  it("createLoan : échec serveur → aucun prêt committé, erreur remontée", async () => {
     await seedAndInitialize();
-    // Le lot envoie le prêt puis la projection : l'échec de la seconde
-    // collection annule la première.
-    currentFakePb().failBatchAt("event_materiel", 0);
+    currentFakePb().failBatchAt("materiel_loan", 0);
 
-    await expect(
-      materielStore.createLoan(loanPayload()),
-    ).rejects.toBeInstanceOf(EventMaterielSyncError);
+    await expect(materielStore.createLoan(loanPayload())).rejects.toThrow(
+      /Batch transaction failed/,
+    );
 
-    // Observation bornée : l'atomicité se prouve par l'absence de prêt et de
-    // projection des deux côtés — aucune propagation positive à attendre.
+    // Observation bornée : l'absence de prêt est un non-changement — aucune
+    // propagation positive à attendre.
     await waitForTick(5);
 
-    // Aucun prêt fantôme : ni serveur ni Dexie, et aucune projection.
     expect(await serverLoans()).toHaveLength(0);
     expect(await db.materielLoans.toArray()).toHaveLength(0);
-    expect(await serverItems()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
-
     // L'échec reste à l'appelant (modal) — pas d'alerte globale sur les pages
     expect(materielStore.error).toBeNull();
   });
 
-  it("updateLoan : prêt et projection avancent ensemble", async () => {
+  it("updateLoan : mise à jour d'items → prêt à jour, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     await materielStore.updateLoan(loan.id, {
       materiels: [{ ...LOAN_ITEM, quantity: 3 }],
     });
     await waitForCondition(
       () =>
-        eventMaterielStore.items.find((item) => item.groupId)?.quantity === 3,
-      "la projection mise à jour est propagée",
+        materielStore.getLoanById(loan.id)?.materielItems[0]?.quantity === 3,
+      "le prêt mis à jour est propagé",
     );
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([{ ...LOAN_ITEM, quantity: 3 }]);
-
-    const allocation = (await serverItems()).find((i) => i.groupId);
-    expect(allocation?.quantity).toBe(3);
+    expect(await serverItems()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
-  it("updateLoan : liste de matériels vidée → projection retirée", async () => {
+  it("updateLoan : liste de matériels vidée → JSON vidé, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
-    expect(await serverItems()).toHaveLength(2);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     await materielStore.updateLoan(loan.id, { materiels: [] });
-    // Observation bornée : la projection retirée se prouve par des absences
-    // (serveur et miroir) — aucune propagation positive à attendre.
-    await waitForTick(5);
+    await waitForCondition(
+      () => materielStore.getLoanById(loan.id)?.materielItems.length === 0,
+      "le prêt vidé est propagé",
+    );
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([]);
     expect(await serverItems()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
-  it("updateLoan : échec de projection → prêt annulé, erreur typée, pas de pollution globale", async () => {
+  it("updateLoan : changement d'événement → seule la ligne materiel_loan est écrite", async () => {
     await seedAndInitialize();
 
-    // Prêt créé SANS event (aucune projection au create)
+    const loan = await materielStore.createLoan(loanPayload());
+    await waitForLocalLoan(loan.id);
+    const otherEventId = "t12event0000002";
+    const { writes } = trackEventMaterielWrites(currentFakePb());
+
+    await materielStore.updateLoan(loan.id, {
+      eventId: otherEventId,
+      eventName: "Other event",
+      materiels: [LOAN_ITEM],
+    });
+    await waitForCondition(
+      () => materielStore.getLoanById(loan.id)?.eventId === otherEventId,
+      "le nouveau lien est propagé",
+    );
+
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.eventId).toBe(otherEventId);
+    expect(server.eventName).toBe("Other event");
+    expect(writes).toEqual([]);
+  });
+
+  it("updateLoan : échec du lot → prêt intact, erreur typée, pas de pollution globale", async () => {
+    await seedAndInitialize();
+
+    // Prêt créé SANS event
     const loan = await materielStore.createLoan({
       ...loanPayload(),
       eventId: null,
       eventName: null,
     });
     await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
-    currentFakePb().failBatchAt("event_materiel", 0);
+    currentFakePb().failBatchAt("materiel_loan", 0);
 
-    let thrown: unknown = null;
-    try {
-      await materielStore.updateLoan(loan.id, {
+    await expect(
+      materielStore.updateLoan(loan.id, {
         eventId: TEST_EVENT_ID,
         eventName: "T12 Harness Event",
         materiels: [LOAN_ITEM],
-      });
-    } catch (err) {
-      thrown = err;
-    }
+      }),
+    ).rejects.toBeInstanceOf(EventMaterielSyncError);
 
-    // Erreur typée : l'appelant porte le message métier
-    expect(thrown).toBeInstanceOf(EventMaterielSyncError);
-
-    // Observation bornée : le prêt annulé et l'absence de projection sont des
-    // non-changements — aucune propagation positive à attendre.
+    // Observation bornée : le prêt annulé est un non-changement — aucune
+    // propagation positive à attendre.
     await waitForTick(5);
 
-    // Le prêt N'EST PAS mis à jour : rien ne diverge de la projection.
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.eventId).toBeNull();
     const localLoan = await db.materielLoans.get(loan.id);
     expect(localLoan?.eventId).toBeNull();
     expect(await serverItems()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+    expect(writes).toEqual([]);
 
     // Rien de fuyant vers les pages loan/materiel
     expect(materielStore.error).toBeNull();
   });
 
-  it("updateLoan : réponse perdue committée → miroir réconcilié, succès rendu", async () => {
+  it("updateLoan : réponse perdue committée → miroir du prêt réconcilié, succès rendu", async () => {
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     // Le prochain lot committe côté serveur mais sa réponse est perdue :
     // le client ne sait pas si l'écriture a eu lieu.
@@ -313,31 +352,22 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     ).resolves.toBeUndefined();
 
     // Le serveur porte la modification ET le miroir la relit (pas de rollback
-    // mensonger) ; la projection est réconciliée dans la même foulée.
+    // mensonger).
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.materiels).toEqual([{ ...LOAN_ITEM, quantity: 3 }]);
     const local = await db.materielLoans.get(loan.id);
     expect((local?.materiels as MaterielLoanItem[])[0].quantity).toBe(3);
-
-    const items = await serverItems();
-    expect(items).toHaveLength(2);
-    expect(items.find((i) => i.groupId)?.quantity).toBe(3);
-    await waitForCondition(
-      () =>
-        eventMaterielStore.items.find((item) => item.groupId)?.quantity === 3,
-      "la projection réconciliée est propagée",
-    );
-    expect(eventMaterielStore.items.find((i) => i.groupId)?.quantity).toBe(3);
-    expect(await db.eventMateriels.toArray()).toHaveLength(2);
+    expect(writes).toEqual([]);
     expect(materielStore.error).toBeNull();
   });
 
-  it("updateLoan : réponse perdue sur changement d'event → anciennes projections purgées du miroir", async () => {
+  it("updateLoan : réponse perdue sur changement d'événement → le miroir du prêt suit le serveur", async () => {
     const otherEventId = "t12event0000002";
     await seedAndInitialize();
 
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     currentFakePb().loseNextBatchResponse();
 
@@ -348,30 +378,21 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
         materiels: [LOAN_ITEM],
       }),
     ).resolves.toBeUndefined();
-    await waitForCondition(async () => {
-      const local = await db.eventMateriels.toArray();
-      return (
-        local.length === 2 &&
-        local.every((item) => item.eventId === otherEventId)
-      );
-    }, "le miroir suit la vérité serveur après la réponse perdue");
+    await waitForCondition(
+      () => materielStore.getLoanById(loan.id)?.eventId === otherEventId,
+      "le miroir suit la vérité serveur après la réponse perdue",
+    );
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.eventId).toBe(otherEventId);
-
-    const items = await pb.collection("event_materiel").getFullList();
-    expect(items.filter((i) => i.eventId === TEST_EVENT_ID)).toHaveLength(0);
-    expect(items.filter((i) => i.eventId === otherEventId)).toHaveLength(2);
-
-    // Le miroir suit la vérité serveur : les lignes de l'ancien event,
-    // restaurées par le rollback, sont purgées par la réconciliation.
-    const local = await db.eventMateriels.toArray();
-    expect(local).toHaveLength(2);
-    expect(local.every((i) => i.eventId === otherEventId)).toBe(true);
+    const local = await db.materielLoans.get(loan.id);
+    expect(local?.eventId).toBe(otherEventId);
+    expect(writes).toEqual([]);
   });
 
-  it("createLoan trop volumineux : message métier actionnable, aucun envoi", async () => {
+  it("createLoan avec 25 matériels : un seul enregistrement, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
+    const { writes } = trackEventMaterielWrites(currentFakePb());
     const materiels: MaterielLoanItem[] = Array.from(
       { length: 25 },
       (_, index) => ({
@@ -381,28 +402,18 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
       }),
     );
 
-    let thrown: unknown = null;
-    try {
-      await materielStore.createLoan(loanPayload(materiels));
-    } catch (err) {
-      thrown = err;
-    }
+    const loan = await materielStore.createLoan(loanPayload(materiels));
 
-    expect(thrown).toBeInstanceOf(EventMaterielSyncError);
-    expect((thrown as Error).message).toContain("trop de matériels");
-    expect(((thrown as Error).cause as Error)?.name).toBe(
-      "SyncBatchLimitError",
-    );
-    // Refusé AVANT l'envoi : jamais découpé, rien de committé.
-    expect(await serverLoans()).toHaveLength(0);
-    expect(await serverItems()).toHaveLength(0);
-    expect(await db.materielLoans.toArray()).toHaveLength(0);
+    const server = await pb.collection("materiel_loan").getOne(loan.id);
+    expect(server.materiels).toEqual(materiels);
+    expect(writes).toEqual([]);
   });
 
-  it("completeLoanWithReturn : stock, prêt et projection dans le même lot", async () => {
+  it("completeLoanWithReturn : stock et prêt dans le même lot, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     await materielStore.completeLoanWithReturn(loan.id, {
       materiels: [{ ...LOAN_ITEM, lostQuantity: 1, brokenQuantity: 1 }],
@@ -420,14 +431,16 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.status).toBe("completed");
     expect(server.returnNotes).toBe("Un perdu, un cassé");
+    expect(await serverItems()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
   it("completeLoanWithReturn : échec du prêt → le stock est restauré", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
 
-    // Index 0 = mise à jour de stock, 1 = prêt, 2 = projection.
+    // Index 0 = mise à jour de stock, 1 = prêt.
     currentFakePb().failBatchAt("materiel_loan", 0);
 
     await expect(
@@ -444,29 +457,28 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     expect(server.status).toBe("accepted");
   });
 
-  it("deleteLoan : prêt et projections retirés dans le même lot", async () => {
+  it("deleteLoan : prêt supprimé, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
-    expect(await serverItems()).toHaveLength(2);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     await materielStore.deleteLoan(loan.id);
-    // Observation bornée : le prêt et ses projections retirés se prouvent par
-    // des absences — aucune propagation positive à attendre.
+    // Observation bornée : le prêt supprimé se prouve par une absence — aucune
+    // propagation positive à attendre.
     await waitForTick(5);
 
     expect(await serverLoans()).toHaveLength(0);
     expect(await serverItems()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
-  it("deleteLoan : échec du delete → les projections sont restaurées, le prêt reste", async () => {
+  it("deleteLoan : échec du delete → le prêt reste", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
-    // Les retraits de projection occupent les premiers index ; le delete du
-    // prêt est la dernière sous-requête.
     currentFakePb().failBatchAt("materiel_loan", 0);
 
     await expect(materielStore.deleteLoan(loan.id)).rejects.toBeInstanceOf(
@@ -474,19 +486,20 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
     );
     // L'appelant porte le message : `#error` reste hors contrat (ADR 0009 — canal par information).
     expect(materielStore.error).toBeNull();
-    // Observation bornée : la restauration des projections est un
-    // non-changement — aucune propagation positive à attendre.
+    // Observation bornée : la restauration du prêt est un non-changement —
+    // aucune propagation positive à attendre.
     await waitForTick(5);
 
     expect(await serverLoans()).toHaveLength(1);
-    expect(await serverItems()).toHaveLength(2);
-    expect(await db.eventMateriels.toArray()).toHaveLength(2);
+    expect(await db.materielLoans.toArray()).toHaveLength(1);
+    expect(writes).toEqual([]);
   });
 
-  it("refuseLoan : statut refusé et projections retirés ensemble", async () => {
+  it("refuseLoan : statut refusé, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
     await materielStore.refuseLoan(loan.id);
     await waitForCondition(
@@ -499,28 +512,31 @@ describe("MaterielStore — loan ↔ event_materiel (write paths)", () => {
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
     expect(server.status).toBe("refused");
+    expect(server.completedById).toBe(USER_ID);
     expect(await serverItems()).toHaveLength(0);
-    expect(await db.eventMateriels.toArray()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
-  it("cancelLoan : échec de la mise à jour du prêt → projections conservées", async () => {
+  it("cancelLoan : statut annulé, aucune écriture event_materiel", async () => {
     await seedAndInitialize();
     const loan = await materielStore.createLoan(loanPayload());
-    await waitForLoanProjection(loan.id);
+    await waitForLocalLoan(loan.id);
+    const { writes } = trackEventMaterielWrites(currentFakePb());
 
-    currentFakePb().failBatchAt("materiel_loan", 0);
-
-    await expect(materielStore.cancelLoan(loan.id)).rejects.toBeInstanceOf(
-      EventMaterielSyncError,
+    await materielStore.cancelLoan(loan.id);
+    await waitForCondition(
+      () =>
+        currentFakePb()
+          .records("materiel_loan")
+          .find((record) => record.id === loan.id)?.status === "canceled",
+      "le prêt est annulé côté serveur",
     );
-    // Observation bornée : les projections conservées sont un non-changement
-    // — aucune propagation positive à attendre.
-    await waitForTick(5);
 
     const server = await pb.collection("materiel_loan").getOne(loan.id);
-    expect(server.status).toBe("accepted");
-    expect(await serverItems()).toHaveLength(2);
-    expect(await db.eventMateriels.toArray()).toHaveLength(2);
+    expect(server.status).toBe("canceled");
+    expect(server.completedById).toBe(USER_ID);
+    expect(await serverItems()).toHaveLength(0);
+    expect(writes).toEqual([]);
   });
 
   it("fraîcheur : syncRevalidate ramène les prêts serveur dans le socle des conflits", async () => {

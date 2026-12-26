@@ -101,6 +101,10 @@ demandait aussi une transition sur acceptation, geste de l'équipe prêteuse.
 - **Backfill `to_check` des projections existantes** : mesuré sans objet (aucun
   prêt `asked` lié existant, création membre en `accepted` par défaut, demande
   emprunteur sans `eventId`).
+- **Audit des projections orphelines en v1** (en plus du backfill) : écarté —
+  aucun cas mesuré ; une projection orpheline éventuelle est tolérée et laissée
+  à la planification suivante du prêt ou à une migration dédiée, sans contrôle
+  ni audit en v1.
 - **Accès emprunteur étendu aux événements de l'équipe prêteuse, aux documents
   ou aux recettes** : élargirait les règles API et les surfaces de visibilité
   hors du besoin (ADR 0029 reste, seul le lien vers un événement dont

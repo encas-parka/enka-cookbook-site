@@ -66,3 +66,19 @@ et le comportement du hook sont intégralement dans `docs/pocketbase-flux-metier
 - Toute nouvelle collection se pose la question « relation ou référence faible » à
   l'authoring ; la règle et la table sont dans `docs/pocketbase-flux-metier.md`.
 - Aucun script de nettoyage ne traite les ids orphelins comme une corruption.
+
+## Amendement 26-12-2026 — `sourceMaterielId` et `loanId` lus côté serveur
+
+Le contexte ci-dessus (« aucun usage serveur ») est historique : depuis
+[ADR 0033](0033-projection-serveur-event-materiel.md), la projection
+`event_materiel` des lignes de prêt est écrite par le planificateur serveur
+`pocketbase/pb_hooks/lib/event-materiel-projection.js`, qui lit
+`sourceMaterielId` (appariement allocation ↔ item de
+`materiel_loan.materiels`) et `loanId` (provenance et sélection par prêt) ;
+l'index `idx_event_materiel_loanId` sert la cascade d'équipe. Les deux champs
+restent des références faibles texte (valeurs conservées, ids orphelins
+tolérés : un événement passé garde la trace d'un `loanId` mort) ; les symboles
+client cités (`syncFromLoan`, `#removeItemAndUpdateLoan`) n'existent plus. La
+règle opérante vit dans `docs/pocketbase-flux-metier.md` §
+`event_materiel.sourceMaterielId` et `loanId` et
+`docs/pocketbase_collections.md` § Projection serveur `event_materiel`.

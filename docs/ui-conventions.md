@@ -511,12 +511,14 @@ donc **tout `.grid`** en `display: block !important` (avec `overflow: visible`
 partout et `min-height: 0` sur les écrans pleins).
 
 La marge papier vient de `@page { margin: 2.5cm }` : c'est la seule marge de
-haut de page. Le cadre `PageContent` annule son `padding-top` en impression
-(`print:pt-0`) — sinon la première page démarre plus bas que les suivantes,
-le `padding-top` d'un bloc n'apparaissant qu'au premier fragment. Aucune règle
-du bloc `@media print` ne doit surcharger un espacement d'utilité Tailwind en
-`!important` : c'est ainsi que `.space-y-10 > * + *` imposait 40 px de marge
-haute à la première carte, contre le `print:space-y-0` demandé par la page.
+haut de page. Le cadre `PageContent` annule tout son padding en impression
+(`print:pt-0 print:px-0 print:pb-0`) et la carte annule le `padding-top` de son
+`card-body` (`print:pt-0`) — le `padding-top` d'un bloc n'apparaissant qu'au
+premier fragment, sans cela la première page démarre plus bas que les
+suivantes. Aucune règle du bloc `@media print` ne doit surcharger un espacement
+d'utilité Tailwind en `!important` : c'est ainsi que `.space-y-10 > * + *`
+imposait 40 px de marge haute à la première carte, contre le `print:space-y-0`
+demandé par la page.
 
 Conséquences pour une mise en page imprimée :
 
@@ -539,6 +541,15 @@ Conséquences pour une mise en page imprimée :
   dérivation rendue, `await tick()` avant `window.print()`, repli sur
   `afterprint`. Le périmètre imprimé égale alors celui de l'export Markdown
   (même sélection filtrée).
+- La marge papier vient de `@page { margin: 2.5cm }` : c'est la seule marge de
+  haut de page. Le cadre `PageContent` annule tout son padding en impression
+  (`print:pt-0 print:px-0 print:pb-0`) et la carte annule le `padding-top` de
+  son `card-body` (`print:pt-0`) — le `padding-top` d'un bloc n'apparaissant
+  qu'au premier fragment, sans cela la première page démarre plus bas que les
+  suivantes. Aucune règle du bloc `@media print` ne doit surcharger un
+  espacement d'utilité Tailwind en `!important` : c'est ainsi que
+  `.space-y-10 > * + *` imposait 40 px de marge haute à la première carte,
+  contre le `print:space-y-0` demandé par la page.
 
 ## Icône + texte (alignement optique)
 

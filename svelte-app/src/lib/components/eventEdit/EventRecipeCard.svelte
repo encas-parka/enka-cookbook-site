@@ -242,7 +242,7 @@
   id="recipe-{recipe.id}"
   class="card border-base-300 bg-base-100 border shadow-lg print:border-none print:shadow-none"
 >
-  <div class="card-body p-2 md:p-6">
+  <div class="card-body p-2 md:p-6 print:pt-0">
     <!-- En-tête de la carte -->
     <div class="border-base-300 mb-4 border-b pb-4">
       <div

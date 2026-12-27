@@ -39,7 +39,9 @@
   // marge haute : le padding du cadre est annulé en haut
   // (docs/ui-conventions.md § Impression).
   const paddingClass = $derived(
-    padded ? "p-4 pb-[calc(5rem+var(--dock-h))] print:pt-0" : "",
+    padded
+      ? "p-4 pb-[calc(5rem+var(--dock-h))] print:pt-0 print:px-0 print:pb-0"
+      : "",
   );
 </script>
 

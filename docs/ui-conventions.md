@@ -502,6 +502,47 @@ Un composant, posé au-dessus du titre de la page :
 - Le dropdown contextuel central (onglets event, section matos) est un
   sélecteur de section, pas un geste de retour.
 
+## Impression
+
+La table de vérité du média papier est le bloc `@media print` de
+`svelte-app/src/app.css` : les cartes doivent se fragmenter entre pages, et
+Chromium ne coupe pas proprement un conteneur `grid`. La règle y neutralise
+donc **tout `.grid`** en `display: block !important` (avec `overflow: visible`
+partout et `min-height: 0` sur les écrans pleins).
+
+Conséquences pour une mise en page imprimée :
+
+- Une colonne en `grid` s'empile en impression : ses `print:grid-cols-*` et
+  `print:col-span-*` sont du CSS mort. Une mise en page à colonnes qui doit
+  survivre à l'impression passe par `flex` — `print:flex-row` et largeurs
+  `print:w-<fraction>` — comme la carte recette d'event (`EventRecipeCard`) et
+  la fiche recette (`RecipeDetailPage`).
+- Une ligne à deux champs côte à côte (« nom : quantité ») se pose en `flex`
+  (`flex items-baseline`, nom `min-w-0 truncate`, valeur `min-w-0 flex-1`),
+  jamais en `grid grid-cols-[auto_1fr]` : cf. `RecipeIngredientsList`.
+- `print:hidden` retire ce qui n'a pas de sens sur papier (chrome, actions,
+  surfaces interactives) ; `print-only` fait l'inverse. `print-xs`,
+  `print-xxs`, `print-sm` réduisent un sous-arbre par `zoom`.
+
+## Icône + texte (alignement optique)
+
+Dans un bloc `flex items-center`, l'icône et le texte sont centrés sur le
+centre de leurs **boîtes**. Avec un leading serré (`text-sm`, dont le
+leading par défaut est 1.25), le centre visuel des minuscules se trouve
+2–3 px au-dessus du centre de la line-box : l'icône paraît alors plus basse
+que le texte. Avec un leading généreux (`text-base` à 1.5, ou le padding
+vertical d'un bouton), le demi-interligne recentre le glyphe et le problème
+disparaît.
+
+Règle pour les rangées compactes (icône ≤ 14 px, texte `text-sm` ou moins,
+leading ≤ 1.25) : passer l'icône en `size={14}` et ajouter
+`-translate-y-0.5` (2 px). Ne pas compter sur `align-middle` : il aligne sur le
+milieu de la x-height et varie selon la police.
+
+Si la rangée devient multiligne ou que le leading est relevé (≥ 1.5),
+retirer le nudge. Les icônes ≥ 16 px à côté de `text-sm` ne sont
+généralement pas concernées (pas de nudge, à valider à l'œil).
+
 ## Chrome bas (barre d'actions mobile)
 
 Sous `lg` (1024 px), la barre rend les actions de la navbar, le déclencheur de

@@ -686,13 +686,15 @@
                 servings={currentServings}
               />
 
-              <!-- Contenu principal : Ingrédients + Préparation -->
+              <!-- Contenu principal : Ingrédients + Préparation.
+                   Colonnes en flex et non en grid : en impression, app.css
+                   neutralise `.grid` en block (docs/ui-conventions.md § Impression). -->
               <div
-                class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 print:mt-2 print:grid-cols-10 print:gap-4"
+                class="mt-8 flex flex-col gap-8 lg:flex-row print:mt-2 print:flex-row print:gap-4"
                 style="break-before: avoid;"
               >
                 <!-- Ingrédients (1/3 à l'écran, 3/10 à l'impression) -->
-                <div class=" lg:col-span-1 print:col-span-3">
+                <div class="w-full min-w-0 lg:w-1/3 print:w-3/10">
                   <div class="">
                     <RecipeIngredientsList
                       ingredients={recipeDetails.ingredients}
@@ -704,7 +706,7 @@
                 </div>
 
                 <!-- Préparation (2/3 à l'écran, 7/10 à l'impression) -->
-                <div class="lg:col-span-2 print:col-span-7">
+                <div class="min-w-0 flex-1">
                   <RecipePreparation
                     preparation={recipeDetails.preparation ?? ""}
                     preparation24h={recipeDetails.preparation24h || undefined}

@@ -104,8 +104,10 @@
             !highlighted &&
               (mergedKeys?.has(ingredientIdentityKey(ingredient)) ?? false),
           )}
+          <!-- Ligne en flex : en impression, app.css neutralise `.grid` en block
+               (docs/ui-conventions.md § Impression). -->
           <li
-            class="mb-0.5 grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-0 text-sm {highlighted
+            class="mb-0.5 flex items-baseline gap-x-2 text-sm {highlighted
               ? 'bg-warning/15 rounded px-1'
               : merged
                 ? 'bg-info/15 rounded px-1'
@@ -120,7 +122,7 @@
             {/if}
             <!-- Nom de l'ingrédient avec allergène -->
             <span
-              class=" print-xs truncate font-medium"
+              class="print-xs min-w-0 truncate font-medium"
               title={ingredient.name}
             >
               {ingredient.name} :
@@ -132,7 +134,7 @@
             </span>
 
             <!-- Quantités et commentaire -->
-            <div class="flex flex-wrap items-baseline gap-x-1">
+            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
               <span>
                 <span class="print-xs tabular-nums"
                   >{scaled.originalDisplayQuantity}</span

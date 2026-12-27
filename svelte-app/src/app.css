@@ -335,7 +335,7 @@
 
   @page {
     size: A4;
-    margin: 2.5cm;
+    margin: 1cm;
   }
 
   /* Libérer les contraintes de hauteur pour permettre la fragmentation */

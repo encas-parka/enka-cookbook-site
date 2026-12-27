@@ -510,7 +510,7 @@ Chromium ne coupe pas proprement un conteneur `grid`. La règle y neutralise
 donc **tout `.grid`** en `display: block !important` (avec `overflow: visible`
 partout et `min-height: 0` sur les écrans pleins).
 
-La marge papier vient de `@page { margin: 2.5cm }` : c'est la seule marge de
+La marge papier vient de `@page { margin: 1cm }` : c'est la seule marge de
 haut de page. Le cadre `PageContent` annule tout son padding en impression
 (`print:pt-0 print:px-0 print:pb-0`) et la carte annule le `padding-top` de son
 `card-body` (`print:pt-0`) — le `padding-top` d'un bloc n'apparaissant qu'au
@@ -541,7 +541,7 @@ Conséquences pour une mise en page imprimée :
   dérivation rendue, `await tick()` avant `window.print()`, repli sur
   `afterprint`. Le périmètre imprimé égale alors celui de l'export Markdown
   (même sélection filtrée).
-- La marge papier vient de `@page { margin: 2.5cm }` : c'est la seule marge de
+- La marge papier vient de `@page { margin: 1cm }` : c'est la seule marge de
   haut de page. Le cadre `PageContent` annule tout son padding en impression
   (`print:pt-0 print:px-0 print:pb-0`) et la carte annule le `padding-top` de
   son `card-body` (`print:pt-0`) — le `padding-top` d'un bloc n'apparaissant

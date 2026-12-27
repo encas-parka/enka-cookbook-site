@@ -335,7 +335,7 @@
 
   @page {
     size: A4;
-    margin: 1cm;
+    margin: 2.5cm;
   }
 
   /* Libérer les contraintes de hauteur pour permettre la fragmentation */
@@ -449,17 +449,6 @@
     orphans: 3;
     widows: 3;
   }*/
-
-  /* tye fix recipe break */
-  /* Forcer le layout block pour les conteneurs avec espacement Tailwind */
-  .space-y-10 {
-    display: block !important;
-  }
-
-  /* Conserver l'espacement vertical en impression */
-  .space-y-10 > * + * {
-    margin-top: 2.5rem !important; /* space-y-10 = 2.5rem = 40px */
-  }
 
   .print-break-auto {
     break-inside: auto;

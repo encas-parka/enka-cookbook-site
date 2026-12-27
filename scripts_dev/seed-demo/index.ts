@@ -79,6 +79,7 @@ interface EventRecord {
   name: string;
   teams?: string[];
   listedPublicly?: boolean;
+  publicTeams?: Array<{ id: string; name: string }>;
   publicDescription?: string;
   publicDateStart?: string;
   publicDateEnd?: string;
@@ -523,8 +524,9 @@ async function createSeed(
     );
   }
 
-  // --- Événement publié : l'événement confirmé à venir est coché
-  // `listedPublicly` avec ses quatre champs publics distincts. --------------
+  // --- Événement publié : l'événement confirmé à venir est publié sur la
+  // page de l'équipe démo (`publicTeams`, le hook recalcule `listedPublicly`)
+  // avec ses quatre champs publics distincts. --------------------------------
   const publicEvent = eventsByKey.get(PUBLIC_EVENT_FIXTURE.eventKey);
   if (!publicEvent) {
     throw new Error(
@@ -534,7 +536,10 @@ async function createSeed(
   await pb.update(
     "events",
     publicEvent.id,
-    buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, today),
+    buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, today, {
+      id: team.id,
+      name: team.name,
+    }),
   );
   console.log(`   Événement publié : ${publicEvent.name}`);
 

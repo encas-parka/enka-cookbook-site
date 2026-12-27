@@ -614,9 +614,10 @@ describe("page publique, demandes de contact et événement publié", () => {
     expect(messages[0].at).toBe(isoAt(dayFrom(TODAY, -1), 9));
   });
 
-  test("l'événement publié porte les 4 champs publics, dates publiques relatives à J", () => {
-    const patch = buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, TODAY);
-    expect(patch.listedPublicly).toBe(true);
+  test("l'événement publié porte le snapshot d'équipe et les 4 champs publics, dates relatives à J", () => {
+    const team = { id: "tDemoteam000001", name: "Équipe démo" };
+    const patch = buildEventPublicPatch(PUBLIC_EVENT_FIXTURE, TODAY, team);
+    expect(patch.publicTeams).toEqual([team]);
     expect(patch.publicDescription).toBe(
       PUBLIC_EVENT_FIXTURE.publicDescription,
     );
@@ -630,6 +631,7 @@ describe("page publique, demandes de contact et événement publié", () => {
     const withoutEnd = buildEventPublicPatch(
       { ...PUBLIC_EVENT_FIXTURE, publicEndOffset: undefined },
       TODAY,
+      team,
     );
     expect(withoutEnd.publicDateEnd).toBeNull();
   });
@@ -637,7 +639,7 @@ describe("page publique, demandes de contact et événement publié", () => {
   test("le retrait public efface les champs publics sans supprimer l'événement", () => {
     const unpublish = buildEventUnpublishPatch();
     expect(unpublish).toEqual({
-      listedPublicly: false,
+      publicTeams: [],
       publicDescription: "",
       publicDateStart: null,
       publicDateEnd: null,
@@ -649,6 +651,10 @@ describe("page publique, demandes de contact et événement publié", () => {
     expect(hasPublicEventData({})).toBe(false);
     expect(hasPublicEventData({ listedPublicly: false })).toBe(false);
     expect(hasPublicEventData({ listedPublicly: true })).toBe(true);
+    expect(hasPublicEventData({ publicTeams: [] })).toBe(false);
+    expect(
+      hasPublicEventData({ publicTeams: [{ id: "t1", name: "Équipe" }] }),
+    ).toBe(true);
     expect(hasPublicEventData({ publicDescription: "x" })).toBe(true);
     expect(hasPublicEventData({ publicDateStart: "2026-01-01" })).toBe(true);
     expect(hasPublicEventData({ publicDateEnd: "2026-01-02" })).toBe(true);

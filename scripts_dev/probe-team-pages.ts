@@ -800,16 +800,19 @@ async function main(): Promise<void> {
         `update non-owner -> ${otherUpdate.status}`,
       );
 
-      // Un membre non-owner de l'équipe ne lit ni n'écrit team_pages.
+      // Un membre non-owner lit la configuration (published,
+      // publicEventsEnabled) mais n'écrit toujours pas team_pages.
       const memberList = await request(
         `/api/collections/team_pages/records?perPage=50&filter=${encodeURIComponent(`team='${teamA.id}'`)}`,
         { token: member.token },
       );
       check(
         failures,
-        "rule-member-non-owner-list-vide",
+        "rule-member-non-owner-list-lu",
         memberList.status === 200 &&
-          (memberList.json?.items ?? []).length === 0,
+          (memberList.json?.items ?? []).some(
+            (item: any) => item.id === pageA.id,
+          ),
         `list membre -> ${memberList.status}, items=${(memberList.json?.items ?? []).length}`,
       );
       const memberView = await request(
@@ -818,8 +821,10 @@ async function main(): Promise<void> {
       );
       check(
         failures,
-        "rule-member-non-owner-view-refuse",
-        memberView.status === 404 || memberView.status === 403,
+        "rule-member-non-owner-view-lu",
+        memberView.status === 200 &&
+          memberView.json?.id === pageA.id &&
+          typeof memberView.json?.publicEventsEnabled === "boolean",
         `view membre -> ${memberView.status}`,
       );
       const memberUpdate = await request(
@@ -2726,6 +2731,7 @@ async function main(): Promise<void> {
       "schema-events-public-fields",
       eventsSchema.status === 200 &&
         eventFieldNames.includes("listedPublicly") &&
+        eventFieldNames.includes("publicTeams") &&
         eventFieldNames.includes("publicDescription") &&
         eventFieldNames.includes("publicDateStart") &&
         eventFieldNames.includes("publicDateEnd") &&
@@ -2803,6 +2809,19 @@ async function main(): Promise<void> {
     const slugPublicA = String(pagePublicA.slug);
     const slugPublicB = String(pagePublicB.slug);
     const slugPublicDraft = String(pagePublicDraft?.slug ?? "");
+    // Snapshots `publicTeams` : l'opt-in public est par equipe.
+    const publicTeamA = {
+      id: String(teamPublicA.id),
+      name: String(teamPublicA.name),
+    };
+    const publicTeamB = {
+      id: String(teamPublicB.id),
+      name: String(teamPublicB.name),
+    };
+    const publicTeamDraft = {
+      id: String(teamPublicDraft.id),
+      name: String(teamPublicDraft.name),
+    };
 
     const publicMainName = "Evenement Public Alpha";
     const publicMainDescription = "Description publique Alpha";
@@ -2858,7 +2877,7 @@ async function main(): Promise<void> {
 
     const outsiderTry = await patchEvent(
       eventMain.id,
-      { listedPublicly: true },
+      { publicTeams: [publicTeamA] },
       other.token,
     );
     const afterOutsider = await getEvent(eventMain.id);
@@ -2869,7 +2888,7 @@ async function main(): Promise<void> {
     );
     const guestTry = await patchEvent(
       eventMain.id,
-      { listedPublicly: true },
+      { publicTeams: [publicTeamA] },
       other.token,
     );
     const afterGuest = await getEvent(eventMain.id);
@@ -2900,7 +2919,7 @@ async function main(): Promise<void> {
       name: "Evenement Sans Date Publique",
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDescription: "Essai sans date",
     });
     check(
@@ -2915,7 +2934,7 @@ async function main(): Promise<void> {
       name: "Evenement Dates Inverses",
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: publicMainEnd,
       publicDateEnd: publicMainStart,
     });
@@ -2965,7 +2984,7 @@ async function main(): Promise<void> {
       name: "Evenement Optin Valide Direct",
       status: "confirmed",
       teams: [teamPublicB.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamB],
       publicDateStart: publicMainStart,
       publicDateEnd: publicMainEnd,
       publicDescription: "Optin direct valide",
@@ -2984,6 +3003,23 @@ async function main(): Promise<void> {
           addDays(parisToday, 3),
         ),
       `http=${validOptinCreate.status} listed=${eventValidOptin?.listedPublicly}`,
+    );
+
+    const forcedNameRes = await createAdminEvent({
+      name: "Evenement Nom Equipe Force",
+      status: "confirmed",
+      teams: [teamPublicDraft.id],
+      publicTeams: [{ id: teamPublicDraft.id, name: "NOM FORGE CLIENT" }],
+      publicDateStart: publicMainStart,
+    });
+    check(
+      failures,
+      "event-public-teams-nom-force-serveur",
+      (forcedNameRes.status === 200 || forcedNameRes.status === 201) &&
+        forcedNameRes.json?.publicTeams?.[0]?.id === teamPublicDraft.id &&
+        forcedNameRes.json?.publicTeams?.[0]?.name === teamPublicDraft.name &&
+        forcedNameRes.json?.listedPublicly === true,
+      `http=${forcedNameRes.status} teams=${JSON.stringify(forcedNameRes.json?.publicTeams)} listed=${forcedNameRes.json?.listedPublicly}`,
     );
 
     const publicAPageRes = await request(`/cantines/${slugPublicA}`);
@@ -3063,7 +3099,7 @@ async function main(): Promise<void> {
       location: "INTERNE-VIDE-LIEU",
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(addDays(parisToday, 6)),
       publicDescription: "",
       publicLocation: "",
@@ -3092,7 +3128,7 @@ async function main(): Promise<void> {
       name: xssEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(addDays(parisToday, 4)),
       publicDateEnd: pbDay(addDays(parisToday, 4)),
       publicDescription: xssDesc,
@@ -3122,7 +3158,7 @@ async function main(): Promise<void> {
       name: publicMultiName,
       status: "confirmed",
       teams: [teamPublicA.id, teamPublicB.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA, publicTeamB],
       publicDateStart: pbDay(addDays(parisToday, 7)),
       publicDescription: "Description multi",
       publicLocation: "Lieu multi",
@@ -3164,7 +3200,7 @@ async function main(): Promise<void> {
       name: todayEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(parisToday),
       publicDescription: "Aujourdhui public",
     });
@@ -3173,7 +3209,7 @@ async function main(): Promise<void> {
       name: yesterdayEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       dateStart: pbDay(addDays(parisToday, 30)),
       dateEnd: pbDay(addDays(parisToday, 31)),
       publicDateStart: pbDay(addDays(parisToday, -1)),
@@ -3187,7 +3223,7 @@ async function main(): Promise<void> {
       name: endTodayEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(addDays(parisToday, -3)),
       publicDateEnd: pbDay(parisToday),
       publicDescription: "Fin aujourdhui",
@@ -3200,7 +3236,7 @@ async function main(): Promise<void> {
       name: internalPastEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       dateStart: pbDay(addDays(parisToday, -5)),
       dateEnd: pbDay(addDays(parisToday, -4)),
       publicDateStart: pbDay(addDays(parisToday, 2)),
@@ -3214,7 +3250,7 @@ async function main(): Promise<void> {
       name: utcMidnightEventName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(utcToday),
       publicDescription: "Minuit UTC",
     });
@@ -3349,7 +3385,7 @@ async function main(): Promise<void> {
 
     const unlistMain = await patchEvent(
       eventMain.id,
-      { listedPublicly: false },
+      { publicTeams: [] },
       member.token,
     );
     const afterUnlistMain = await getEvent(eventMain.id);
@@ -3378,7 +3414,7 @@ async function main(): Promise<void> {
       name: stateName,
       status: "confirmed",
       teams: [teamPublicA.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamA],
       publicDateStart: pbDay(addDays(parisToday, 8)),
       publicDateEnd: pbDay(addDays(parisToday, 9)),
       publicDescription: "Description etat",
@@ -3426,7 +3462,7 @@ async function main(): Promise<void> {
       await request(`/cantines/${slugPublicA}`)
     ).text.includes(stateName);
     const unlistStateRes = await patchEvent(eventState.id, {
-      listedPublicly: false,
+      publicTeams: [],
     });
     const stateAfterUnlist = (
       await request(`/cantines/${slugPublicA}`)
@@ -3455,7 +3491,7 @@ async function main(): Promise<void> {
       name: draftEventName,
       status: "confirmed",
       teams: [teamPublicDraft.id],
-      listedPublicly: true,
+      publicTeams: [publicTeamDraft],
       publicDateStart: pbDay(addDays(parisToday, 10)),
     });
     const eventDraftTeam = createdRecord(

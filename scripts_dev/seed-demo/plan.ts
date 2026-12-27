@@ -686,15 +686,17 @@ export function buildContactRequestPayloads(
 }
 
 /**
- * Opt-in public de l'événement : `listedPublicly` et les quatre champs
+ * Opt-in public de l'événement : le snapshot `publicTeams` de l'équipe démo
+ * (`listedPublicly` est recalculé par le hook serveur) et les quatre champs
  * publics, dont les dates relatives à J (fin optionnelle → `null`).
  */
 export function buildEventPublicPatch(
   fixture: PublicEventFixture,
   today: Date,
+  team: { id: string; name: string },
 ): Record<string, unknown> {
   return {
-    listedPublicly: true,
+    publicTeams: [{ id: team.id, name: team.name }],
     publicDescription: fixture.publicDescription,
     publicDateStart: isoAt(dayFrom(today, fixture.publicStartOffset)),
     publicDateEnd:
@@ -708,7 +710,7 @@ export function buildEventPublicPatch(
 /** Retire un événement démo partagé du public sans supprimer le record. */
 export function buildEventUnpublishPatch(): Record<string, unknown> {
   return {
-    listedPublicly: false,
+    publicTeams: [],
     publicDescription: "",
     publicDateStart: null,
     publicDateEnd: null,
@@ -719,6 +721,7 @@ export function buildEventUnpublishPatch(): Record<string, unknown> {
 /** Vrai si l'événement porte une trace publique à retirer au nettoyage. */
 export function hasPublicEventData(event: {
   listedPublicly?: boolean | null;
+  publicTeams?: unknown[] | null;
   publicDescription?: string | null;
   publicDateStart?: string | null;
   publicDateEnd?: string | null;
@@ -726,6 +729,7 @@ export function hasPublicEventData(event: {
 }): boolean {
   return Boolean(
     event.listedPublicly ||
+    (Array.isArray(event.publicTeams) && event.publicTeams.length > 0) ||
     event.publicDescription ||
     event.publicDateStart ||
     event.publicDateEnd ||

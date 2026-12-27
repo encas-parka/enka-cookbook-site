@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, type Snippet } from "svelte";
   import {
     Users,
     UserPlus,
@@ -49,6 +49,9 @@
     eventsStore: EventsStore;
     userId: string;
     eventId?: string;
+    /** Bloc inséré entre « Lien de partage » et « Participants » (ex. Pages
+     * publiques de l'événement). */
+    publicPages?: Snippet;
   }
 
   type TeamMember = NonNullable<
@@ -65,6 +68,7 @@
     eventsStore,
     userId = "",
     eventId = "",
+    publicPages,
   }: Props = $props();
 
   // État local - géré entièrement dans ce composant
@@ -403,6 +407,8 @@
     </button> -->
   </Fieldset>
 {/if}
+
+{@render publicPages?.()}
 
 <Fieldset bgClass="bg-base-100" legend="Participants">
   <!-- Équipe minimale -->

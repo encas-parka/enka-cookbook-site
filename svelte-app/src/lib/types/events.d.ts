@@ -52,6 +52,17 @@ export interface EventContributor {
   isKTeamMember?: boolean;
 }
 
+/**
+ * Équipe dont la page publique affiche l'événement (snapshot JSON
+ * `events.publicTeams`). L'`id` porte la sémantique ; le `name` est un
+ * instantané forcé côté serveur depuis le record `teams`, affiché en badge à
+ * tous les participants de l'événement.
+ */
+export interface EventPublicTeam {
+  id: string;
+  name: string;
+}
+
 /** Repas dans un événement (stocké dans meals JSON) */
 export interface EventMeal {
   id?: string; // UUID pour le tracking UI
@@ -155,4 +166,6 @@ export interface UpdateEventData {
   publicDateStart?: string | null;
   publicDateEnd?: string | null;
   publicLocation?: string;
+  /** Opt-in par équipe : snapshot `{ id, name }` (nom forcé serveur). */
+  publicTeams?: EventPublicTeam[];
 }

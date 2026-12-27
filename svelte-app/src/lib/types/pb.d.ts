@@ -23,7 +23,12 @@ import type {
   RecipesStatusOptions,
   TeamContactRequestsRecord,
 } from "./pb-generated";
-import type { EventMeal, EventContributor, EventTodo } from "./events";
+import type {
+  EventMeal,
+  EventContributor,
+  EventTodo,
+  EventPublicTeam,
+} from "./events";
 import type { RecipeIngredient, RecipeMaterielRef } from "./recipes.types";
 import type { Astuce } from "$lib/utils/recipeUtils";
 import type {
@@ -97,12 +102,17 @@ export type Main = PbDoc & {
   meals: EventMeal[] | null;
   contributors: EventContributor[] | null;
   todos: EventTodo[] | null;
-  /** Champs publics d'événement (opt-in `listedPublicly`, page publique). */
+  /**
+   * Champs publics d'événement : opt-in par équipe (`publicTeams`, snapshot
+   * `{ id, name }`, nom forcé serveur) dont `listedPublicly` est le miroir
+   * serveur (`publicTeams` non vide).
+   */
   listedPublicly?: boolean | null;
   publicDescription?: string | null;
   publicDateStart?: string | null;
   publicDateEnd?: string | null;
   publicLocation?: string | null;
+  publicTeams?: EventPublicTeam[] | null;
 };
 
 /** @deprecated Alias — will be renamed to Events in Phase 2 */

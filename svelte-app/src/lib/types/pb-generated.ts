@@ -230,7 +230,7 @@ export const EventsStatusOptions = {
 	"canceled": "canceled",
 } as const
 export type EventsStatusOptions = typeof EventsStatusOptions[keyof typeof EventsStatusOptions]
-export type EventsRecord<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, Ttodos = unknown> = {
+export type EventsRecord<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, TpublicTeams = unknown, Ttodos = unknown> = {
 	contributors?: null | Tcontributors
 	created: IsoAutoDateString
 	createdBy?: RecordIdString
@@ -254,6 +254,8 @@ export type EventsRecord<Tcontributors = unknown, Tdate = unknown, Tmeals = unkn
 	publicDescription?: string
 	/** Lieu public du service (distinct du lieu interne). */
 	publicLocation?: string
+	/** Equipes dont la page publique affiche l'evenement : snapshot [{ id, name }], nom force serveur. */
+	publicTeams?: null | TpublicTeams
 	status?: EventsStatusOptions
 	teams?: RecordIdString[]
 	todos?: null | Ttodos
@@ -866,7 +868,7 @@ export type CategoriesResponse<Texpand = unknown> = Required<CategoriesRecord> &
 export type DeletionsResponse<Texpand = unknown> = Required<DeletionsRecord> & BaseSystemFields<Texpand>
 export type EventMaterielResponse<Tspecs = unknown, Texpand = unknown> = Required<EventMaterielRecord<Tspecs>> & BaseSystemFields<Texpand>
 export type EventTodosResponse<Texpand = unknown> = Required<EventTodosRecord> & BaseSystemFields<Texpand>
-export type EventsResponse<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, Ttodos = unknown, Texpand = unknown> = Required<EventsRecord<Tcontributors, Tdate, Tmeals, Ttodos>> & BaseSystemFields<Texpand>
+export type EventsResponse<Tcontributors = unknown, Tdate = unknown, Tmeals = unknown, TpublicTeams = unknown, Ttodos = unknown, Texpand = unknown> = Required<EventsRecord<Tcontributors, Tdate, Tmeals, TpublicTeams, Ttodos>> & BaseSystemFields<Texpand>
 export type IngredientNutritionResponse<Tvalues = unknown, Texpand = unknown> = Required<IngredientNutritionRecord<Tvalues>> & BaseSystemFields<Texpand>
 export type IngredientPricesResponse<Texpand = unknown> = Required<IngredientPricesRecord> & BaseSystemFields<Texpand>
 export type IngredientsResponse<Tallergens = unknown, Tsaisons = unknown, Texpand = unknown> = Required<IngredientsRecord<Tallergens, Tsaisons>> & BaseSystemFields<Texpand>

@@ -7,10 +7,15 @@
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
+  import { teamPageStore } from "$lib/stores/TeamPageStore.svelte";
   import { getContributors } from "$lib/utils/event-stats-helpers";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { tooltip } from "$lib/attachments/tooltip.svelte";
-  import type { EventMeal, EventMealRecipe } from "$lib/types/events";
+  import type {
+    EventMeal,
+    EventMealRecipe,
+    EventPublicTeam,
+  } from "$lib/types/events";
   import type { RecettesTypeR } from "$lib/types/recipes.types";
   import { getRecipeTypeColor } from "$lib/utils/recipeUtils";
 
@@ -32,6 +37,7 @@
     Settings2,
     Trash2,
     CookingPot,
+    Globe,
   } from "@lucide/svelte";
   import { nanoid } from "nanoid";
   import { flip } from "svelte/animate";
@@ -94,19 +100,25 @@
     "proposition" | "confirmed" | "canceled" | "archive" | "local"
   >("proposition");
   let minContrib = $state<number>(1);
-  let listedPublicly = $state(false);
+  // Opt-in public par équipe : snapshot `{ id, name }` des équipes dont la
+  // page publique affiche l'événement (le nom est forcé serveur).
+  let publicTeams = $state<EventPublicTeam[]>([]);
   let publicDescription = $state("");
   let publicDateStart = $state("");
   let publicDateEnd = $state("");
   let publicLocation = $state("");
   let showPublicFieldsModal = $state(false);
   let publicFieldsSnapshot: {
-    listedPublicly: boolean;
+    publicTeams: EventPublicTeam[];
     publicDescription: string;
     publicDateStart: string;
     publicDateEnd: string;
     publicLocation: string;
   } | null = null;
+
+  // Miroir de `listedPublicly` (forcé serveur depuis `publicTeams`) : dès
+  // qu'au moins une équipe est cochée, les champs publics deviennent requis.
+  const listedPublicly = $derived(publicTeams.length > 0);
 
   // Meals sans date (recettes à planifier)
   const undatedMeals = $derived(meals.filter((m) => m.date === ""));
@@ -166,7 +178,11 @@
     if (description !== (currentEvent.description || "")) return true;
     if (status !== currentEvent.status) return true;
     if (minContrib !== (currentEvent.minContrib || 1)) return true;
-    if (listedPublicly !== (currentEvent.listedPublicly === true)) return true;
+    if (
+      JSON.stringify(publicTeams) !==
+      JSON.stringify(currentEvent.publicTeams ?? [])
+    )
+      return true;
     if (publicDescription !== (currentEvent.publicDescription || ""))
       return true;
     if (publicDateStart !== toInputDate(currentEvent.publicDateStart))
@@ -248,6 +264,42 @@
   // bail, il n'y a plus d'init à rékeyer ni de cleanup manuel à déclencher.
   const isInitialised = $derived(!!currentEvent);
 
+  // --- Opt-in public : équipes de l'utilisateur actif éligibles -----------
+  // L'identité est notifiée au store hors sync (il ne lit ni globalState ni
+  // pb.authStore) ; un changement vide son cache.
+  $effect(() => {
+    const userId = globalState.userId;
+    untrack(() => teamPageStore.setIdentity(userId ?? null));
+  });
+
+  // Charge la page publique de chaque équipe de l'utilisateur (cache TTL du
+  // store ; la lecture est ouverte aux membres de l'équipe). Un échec de
+  // lecture laisse l'équipe hors de l'offre, sans bloquer la page.
+  $effect(() => {
+    const ids = teamsStore.myTeams.map((team) => team.id);
+    const userId = globalState.userId ?? null;
+    if (!userId) return;
+    for (const id of ids) {
+      if (teamPageStore.isLoaded(id) || teamPageStore.isLoading(id)) continue;
+      untrack(() => void teamPageStore.load(id));
+    }
+  });
+
+  // Équipes offertes à l'opt-in : celles de l'utilisateur actif dont la page
+  // publique est activée (`published && publicEventsEnabled`, seul cas à
+  // effet public). Aucune intersection avec `events.teams` : un membre publie
+  // sur la page de son équipe.
+  const eligiblePublicTeams = $derived.by((): EventPublicTeam[] => {
+    const teams: EventPublicTeam[] = [];
+    for (const team of teamsStore.myTeams) {
+      const page = teamPageStore.page(team.id);
+      if (!page || page.published !== true || page.publicEventsEnabled !== true)
+        continue;
+      teams.push({ id: team.id, name: team.name });
+    }
+    return teams;
+  });
+
   // DONNÉES RÉACTIVES DÉRIVÉES EN LECTURE SEULE (Single Source of Truth depuis currentEvent)
   // Note: eventName est maintenant un $state local (shadow draft), pas un $derived
   const contributors = $derived(getContributors(currentEvent));
@@ -297,7 +349,10 @@
     description = source?.description || "";
     status = source?.status || "proposition";
     minContrib = source?.minContrib || 1;
-    listedPublicly = source?.listedPublicly === true;
+    publicTeams = (source?.publicTeams ?? []).map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+    }));
     publicDescription = source?.publicDescription || "";
     publicDateStart = toInputDate(source?.publicDateStart);
     publicDateEnd = toInputDate(source?.publicDateEnd);
@@ -502,7 +557,7 @@
       status,
       minContrib,
       meals,
-      listedPublicly,
+      publicTeams,
       publicDescription,
       publicDateStart,
       publicDateEnd,
@@ -537,7 +592,10 @@
       description,
       status,
       minContrib,
+      // `listedPublicly` est un miroir serveur de `publicTeams` : envoyé pour
+      // rester cohérent, le hook serveur le recalcule et fait foi.
       listedPublicly,
+      publicTeams,
       publicDescription,
       publicDateStart: publicDateStart || null,
       publicDateEnd: publicDateEnd || null,
@@ -713,46 +771,58 @@
     };
   }
 
+  /** L'équipe figure-t-elle dans le brouillon public ? */
+  function isPublicTeamSelected(teamId: string): boolean {
+    return publicTeams.some((entry) => entry.id === teamId);
+  }
+
   /**
-   * Coche : opt-in sous bail, copie des valeurs internes seulement si les
-   * champs publics sont tous vides, puis ouvre la modale. Décoche : retire du
-   * public sans vider les champs publics (ferme la modale).
+   * Coche une équipe : ajoute son snapshot au brouillon sous bail. Au premier
+   * passage dans le public (aucune équipe cochée avant), copie les valeurs
+   * internes si les champs publics sont vides et ouvre la modale. Décoche :
+   * retire l'entrée sans vider les champs publics (ferme la modale si plus
+   * aucune équipe n'est cochée).
    */
-  async function handleToggleListedPublicly(event: Event) {
+  async function handleTogglePublicTeam(team: EventPublicTeam, event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const next = input.checked;
-    if (next === listedPublicly) return;
+    if (next === isPublicTeamSelected(team.id)) return;
 
     if (!next) {
       const ok = await withLeaseForGesture(() => {
-        listedPublicly = false;
-        showPublicFieldsModal = false;
-        publicFieldsSnapshot = null;
+        publicTeams = publicTeams.filter((entry) => entry.id !== team.id);
+        if (publicTeams.length === 0) {
+          showPublicFieldsModal = false;
+          publicFieldsSnapshot = null;
+        }
       });
-      if (!ok) input.checked = listedPublicly;
+      if (!ok) input.checked = isPublicTeamSelected(team.id);
       return;
     }
 
     const before = {
-      listedPublicly,
+      publicTeams: publicTeams.map((entry) => ({ ...entry })),
       publicDescription,
       publicDateStart,
       publicDateEnd,
       publicLocation,
     };
+    const wasListed = publicTeams.length > 0;
     const ok = await withLeaseForGesture(() => {
-      listedPublicly = true;
-      if (publicFieldsAreEmpty()) {
-        const copy = copyPublicFieldsFromInternal();
-        publicDescription = copy.publicDescription;
-        publicDateStart = copy.publicDateStart;
-        publicDateEnd = copy.publicDateEnd;
-        publicLocation = copy.publicLocation;
+      publicTeams = [...publicTeams, { id: team.id, name: team.name }];
+      if (!wasListed) {
+        if (publicFieldsAreEmpty()) {
+          const copy = copyPublicFieldsFromInternal();
+          publicDescription = copy.publicDescription;
+          publicDateStart = copy.publicDateStart;
+          publicDateEnd = copy.publicDateEnd;
+          publicLocation = copy.publicLocation;
+        }
+        publicFieldsSnapshot = before;
+        showPublicFieldsModal = true;
       }
-      publicFieldsSnapshot = before;
-      showPublicFieldsModal = true;
     });
-    if (!ok) input.checked = listedPublicly;
+    if (!ok) input.checked = isPublicTeamSelected(team.id);
   }
 
   /** La modale a validé : retour au formulaire, le save persiste les champs. */
@@ -765,7 +835,7 @@
   function handleCancelPublicFields() {
     const snapshot = publicFieldsSnapshot;
     if (snapshot) {
-      listedPublicly = snapshot.listedPublicly;
+      publicTeams = snapshot.publicTeams.map((entry) => ({ ...entry }));
       publicDescription = snapshot.publicDescription;
       publicDateStart = snapshot.publicDateStart;
       publicDateEnd = snapshot.publicDateEnd;
@@ -1197,7 +1267,47 @@
               bind:minContrib
               userId={globalState.userId || ""}
               {eventId}
-            />
+            >
+              {#snippet publicPages()}
+                {#if eligiblePublicTeams.length > 0}
+                  <Fieldset
+                    bgClass="bg-base-100"
+                    legend="Pages publiques"
+                    section="public-pages"
+                  >
+                    <p
+                      class="alert alert-info alert-soft text-sm"
+                      role="note"
+                      data-role="public-warning"
+                    >
+                      Cochez les équipes dont la page publique doit afficher cet
+                      événement. Seront publics : le nom de l'événement et ses
+                      champs publics — rien d'autre.
+                    </p>
+                    <div class="mt-3 space-y-1">
+                      {#each eligiblePublicTeams as team (team.id)}
+                        <label class="label cursor-pointer justify-start gap-3">
+                          <input
+                            type="checkbox"
+                            class="checkbox"
+                            checked={isPublicTeamSelected(team.id)}
+                            onchange={(event) =>
+                              void handleTogglePublicTeam(team, event)}
+                            disabled={!canEdit}
+                            data-action="toggle-public-team"
+                            data-team-id={team.id}
+                          />
+                          <span class="label-text"
+                            >Afficher sur la page publique de
+                            <strong>{team.name}</strong></span
+                          >
+                        </label>
+                      {/each}
+                    </div>
+                  </Fieldset>
+                {/if}
+              {/snippet}
+            </PermissionsManager>
           </div>
         </LeftPanel>
       </div>
@@ -1243,7 +1353,18 @@
 
             {#snippet badge()}
               {#if currentEvent}
-                <BadgeEventStatus status={currentEvent.status} />
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  <BadgeEventStatus status={currentEvent.status} />
+                  {#each currentEvent.publicTeams ?? [] as publicTeam (publicTeam.id)}
+                    <span
+                      class="badge badge-soft badge-info gap-1"
+                      data-role="public-team-badge"
+                    >
+                      <Globe class="size-3.5" aria-hidden="true" />
+                      Page publique : {publicTeam.name}
+                    </span>
+                  {/each}
+                </div>
               {/if}
             {/snippet}
 
@@ -1364,36 +1485,6 @@
                     <PencilLine class="h-4 w-4 shrink-0" />
                   </div>
                 </button>
-              {/if}
-            </Fieldset>
-
-            <Fieldset
-              bgClass="bg-inherit"
-              legend="Pages publiques"
-              section="public-event"
-            >
-              <label class="label cursor-pointer justify-start gap-3">
-                <input
-                  type="checkbox"
-                  class="checkbox"
-                  checked={listedPublicly}
-                  onchange={handleToggleListedPublicly}
-                  disabled={!canEdit}
-                  data-action="toggle-listed-publicly"
-                />
-                <span class="label-text"
-                  >Afficher cet événement sur les pages publiques des équipes</span
-                >
-              </label>
-              {#if listedPublicly}
-                <p
-                  class="alert alert-soft alert-info mt-3 text-sm"
-                  role="note"
-                  data-role="public-warning"
-                >
-                  Seront publics : le nom de l'événement et ces quatre champs —
-                  rien d'autre.
-                </p>
               {/if}
             </Fieldset>
 

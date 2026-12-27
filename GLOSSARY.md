@@ -39,6 +39,10 @@ Droit de voir un événement (dashboard, pages). Portée exclusivement par les c
 **Équipe invitée**:
 Équipe rattachée à un événement. Accorde la visibilité à tous ses membres, présents et futurs ; ne porte pas de RSVP individuel — chaque membre est invité à titre personnel en visitant l'événement.
 
+**Événement clôturé**:
+Événement dont l'édition est fermée : à partir du surlendemain de `dateEnd` (jour local), le cycle de vie se fige — statut, invitations, minimum de participants — et la page Matériel passe en lecture seule. Le jour de fin et le lendemain restent ouverts (notes de dernière minute). Le contenu reste éditable : une date de repas postérieure repousse `dateEnd` et rouvre l'événement.
+_Avoid_: événement passé (c'est l'état de la liste des événements passés, pas la règle d'édition), terminé
+
 **Lien de partage**:
 Lien multi-usages permettant de rejoindre un événement ; actif jusqu'à désactivation. Arriver par le lien vaut réception d'une invitation (statut invité), pas une confirmation. Chaque événement en possède un, créé avec lui.
 _Avoid_: partage (pour le droit d'édition d'une recette — dire lien recette ↔ événement)

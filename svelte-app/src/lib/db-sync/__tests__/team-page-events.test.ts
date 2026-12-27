@@ -35,6 +35,13 @@ const events = eventsModule as unknown as {
     event: Record<string, unknown>,
     now?: Date | number | string,
   ) => PublicEventCard;
+  publicTeamsOf: (raw: unknown) => Array<{ id: string; name: string }>;
+  normalizePublicTeams: (
+    raw: unknown,
+    resolveTeamName: (teamId: string) => string,
+  ) => Array<{ id: string; name: string }>;
+  isPublicTeam: (event: Record<string, unknown>, teamId: string) => boolean;
+  MAX_PUBLIC_TEAMS: number;
   selectPublicEvents: (
     list: Array<Record<string, unknown>>,
     teamId: string,
@@ -56,6 +63,7 @@ function event(overrides: Record<string, unknown> = {}) {
     publicDateEnd: "",
     publicLocation: "Salle des fêtes",
     teams: ["team-a"],
+    publicTeams: [{ id: "team-a", name: "Équipe A" }],
     updated: "2026-03-01 10:00:00.000Z",
     ...overrides,
   };
@@ -268,6 +276,65 @@ describe("formatPublicDateRange — formatage des dates publiques", () => {
   });
 });
 
+describe("publicTeams — snapshot par equipe", () => {
+  it("publicTeamsOf lit un tableau ou son texte JSON, ignore le malforme", () => {
+    expect(
+      events.publicTeamsOf([{ id: "team-a", name: "Equipe A" }, null, 5]),
+    ).toEqual([{ id: "team-a", name: "Equipe A" }]);
+    expect(
+      events.publicTeamsOf(
+        JSON.stringify([{ id: "team-b", name: "Equipe B" }]),
+      ),
+    ).toEqual([{ id: "team-b", name: "Equipe B" }]);
+    expect(events.publicTeamsOf("")).toEqual([]);
+    expect(events.publicTeamsOf("pas du json")).toEqual([]);
+    expect(events.publicTeamsOf({ id: "team-a" })).toEqual([]);
+    expect(events.publicTeamsOf(null)).toEqual([]);
+    expect(events.publicTeamsOf([{ id: "", name: "sans id" }])).toEqual([]);
+  });
+
+  it("normalizePublicTeams dedoublonne, force le nom resolu et retire l'inconnue", () => {
+    const names: Record<string, string> = {
+      "team-a": "Nom serveur A",
+      "team-b": "Nom serveur B",
+    };
+    const normalized = events.normalizePublicTeams(
+      [
+        { id: "team-a", name: "Nom client" },
+        { id: "team-a", name: "doublon" },
+        { id: "team-ghost", name: "Inconnue" },
+        { id: "team-b", name: "" },
+        "pas un objet",
+      ],
+      (teamId) => names[teamId] || "",
+    );
+    expect(normalized).toEqual([
+      { id: "team-a", name: "Nom serveur A" },
+      { id: "team-b", name: "Nom serveur B" },
+    ]);
+  });
+
+  it("borne le nombre d'equipes publiees", () => {
+    expect(events.MAX_PUBLIC_TEAMS).toBeGreaterThan(0);
+  });
+
+  it("isPublicTeam exige l'id dans publicTeams, jamais la seule appartenance a teams", () => {
+    expect(events.isPublicTeam(event(), "team-a")).toBe(true);
+    expect(events.isPublicTeam(event(), "team-b")).toBe(false);
+    expect(events.isPublicTeam(event({ publicTeams: [] }), "team-a")).toBe(
+      false,
+    );
+    expect(
+      events.isPublicTeam(
+        event({ teams: ["team-a", "team-b"], publicTeams: [] }),
+        "team-a",
+      ),
+    ).toBe(false);
+    expect(events.isPublicTeam(event(), "")).toBe(false);
+    expect(events.isPublicTeam(null as never, "team-a")).toBe(false);
+  });
+});
+
 describe("buildPublicEventCard — champs publics uniquement", () => {
   const now = new Date("2026-02-20T12:00:00Z");
 
@@ -317,13 +384,20 @@ describe("buildPublicEventCard — champs publics uniquement", () => {
 describe("selectPublicEvents — filtre par equipe et tri", () => {
   const now = new Date("2026-03-12T10:00:00Z");
 
-  it("ne garde que les evenements publies rattaches a l'equipe", () => {
+  it("ne garde que les evenements publies pour cette equipe (id dans publicTeams)", () => {
     const list = [
       event({ name: "B equipe A", publicDateStart: "2026-03-14" }),
       event({
         name: "Autre equipe",
         publicDateStart: "2026-03-13",
         teams: ["team-b"],
+        publicTeams: [{ id: "team-b", name: "Equipe B" }],
+      }),
+      event({
+        name: "Invitee mais pas opt-in",
+        publicDateStart: "2026-03-13",
+        teams: ["team-a"],
+        publicTeams: [],
       }),
       event({
         name: "Non coche",
@@ -378,14 +452,31 @@ describe("selectPublicEvents — filtre par equipe et tri", () => {
 });
 
 describe("eventUpdatedForTeam — lastmod du sitemap", () => {
-  it("rend les updated des evenements rattaches a l'equipe", () => {
+  it("rend les updated des evenements publies pour l'equipe (id dans publicTeams)", () => {
     const list = [
-      event({ teams: ["team-a"], updated: "2026-03-01 10:00:00.000Z" }),
+      event({
+        teams: ["team-a"],
+        publicTeams: [{ id: "team-a", name: "Équipe A" }],
+        updated: "2026-03-01 10:00:00.000Z",
+      }),
       event({
         teams: ["team-a", "team-b"],
+        publicTeams: [
+          { id: "team-a", name: "Équipe A" },
+          { id: "team-b", name: "Équipe B" },
+        ],
         updated: "2026-03-02 10:00:00.000Z",
       }),
-      event({ teams: ["team-b"], updated: "2026-03-03 10:00:00.000Z" }),
+      event({
+        teams: ["team-b"],
+        publicTeams: [{ id: "team-b", name: "Équipe B" }],
+        updated: "2026-03-03 10:00:00.000Z",
+      }),
+      event({
+        teams: ["team-a"],
+        publicTeams: [],
+        updated: "2026-03-04 10:00:00.000Z",
+      }),
     ];
     expect(events.eventUpdatedForTeam(list, "team-a")).toEqual([
       "2026-03-01 10:00:00.000Z",

@@ -42,12 +42,12 @@ describe("team_pages — coherence du schema", () => {
   const app = applyMigrations();
   const pages = app.findCollectionByNameOrId("team_pages");
 
-  it("regles API : owners seuls, slug et equipe figes en update, delete null", () => {
+  it("regles API : lecture des membres de l'equipe, edition owners seuls, slug et equipe figes en update, delete null", () => {
     expect(pages.listRule).toBe(
-      '@request.auth.id != "" && team.owners ~ @request.auth.id',
+      '@request.auth.id != "" && team.members ~ @request.auth.id',
     );
     expect(pages.viewRule).toBe(
-      '@request.auth.id != "" && team.owners ~ @request.auth.id',
+      '@request.auth.id != "" && team.members ~ @request.auth.id',
     );
     expect(pages.createRule).toBe(
       '@request.auth.id != "" && @request.body.team.owners ~ @request.auth.id',

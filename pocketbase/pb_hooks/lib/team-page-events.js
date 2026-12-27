@@ -3,11 +3,17 @@
  * sans `require` inter-lib, sans acces direct aux globales PocketBase.
  *
  * Un evenement n'est publiable que par opt-in : `status === "confirmed"`,
- * `listedPublicly === true`, `publicDateStart` non vide, et fin publique
- * effective (`publicDateEnd` si renseigne, sinon `publicDateStart`) encore
- * a venir en journee locale Europe/Paris (jour `YYYY-MM-DD` extrait
- * lexicalement des dates PocketBase, sans passage UTC — meme logique que
- * `toInputDate` cote client).
+ * `listedPublicly === true` (miroir serveur de `publicTeams` non vide),
+ * `publicDateStart` non vide, et fin publique effective (`publicDateEnd` si
+ * renseigne, sinon `publicDateStart`) encore a venir en journee locale
+ * Europe/Paris (jour `YYYY-MM-DD` extrait lexicalement des dates PocketBase,
+ * sans passage UTC — meme logique que `toInputDate` cote client).
+ *
+ * L'opt-in est **par equipe** : `events.publicTeams` porte un snapshot JSON
+ * `[{ id, name }]` et une equipe ne voit l'evenement sur sa page publique que
+ * si son `id` figure dans cette liste (`isPublicTeam`). `publicTeams` n'est
+ * pas borne a `events.teams` : un membre peut publier un evenement sur la
+ * page de son equipe sans qu'elle soit invitee a l'evenement.
  *
  * La page publique ne lit QUE le nom de l'evenement et les quatre champs
  * publics (`publicDescription`, `publicDateStart`, `publicDateEnd`,
@@ -239,9 +245,86 @@ function buildPublicEventCard(event, now) {
   };
 }
 
-function teamsOf(event) {
-  if (!event || !Array.isArray(event.teams)) return [];
-  return event.teams;
+/** Borne du nombre d'equipes dont une page publique peut afficher un evenement. */
+var MAX_PUBLIC_TEAMS = 50;
+
+/**
+ * Snapshot `publicTeams` d'un evenement : liste `{ id, name }` en objets JS
+ * purs. Accepte un tableau deja parse ou le texte JSON du champ ; toute autre
+ * forme (null, JSON invalide, non-tableau) vaut une liste vide. Une entree
+ * sans `id` texte est ignoree.
+ *
+ * @param {*} raw valeur du champ `publicTeams`
+ * @returns {Array<{id: string, name: string}>}
+ */
+function publicTeamsOf(raw) {
+  var value = raw;
+  if (typeof value === "string") {
+    if (!value) return [];
+    try {
+      value = JSON.parse(value);
+    } catch (err) {
+      return [];
+    }
+  }
+  if (!Array.isArray(value)) return [];
+  var entries = [];
+  for (var i = 0; i < value.length; i++) {
+    var item = value[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    var id = typeof item.id === "string" ? item.id : "";
+    if (!id) continue;
+    var name = typeof item.name === "string" ? item.name : "";
+    entries.push({ id: id, name: name });
+  }
+  return entries;
+}
+
+/**
+ * Normalise un snapshot `publicTeams` candidat : entrees `{ id }` texte,
+ * dedoublonnees (premiere gagne), nom force par `resolveTeamName(id)` — une
+ * equipe introuvable (nom resolu vide) est retiree. Pure : aucune lecture
+ * serveur, la resolution est injectee par l'appelant.
+ *
+ * @param {*} raw liste candidate (tableau ou texte JSON)
+ * @param {(teamId: string) => string} resolveTeamName nom serveur de l'equipe
+ * @returns {Array<{id: string, name: string}>}
+ */
+function normalizePublicTeams(raw, resolveTeamName) {
+  var list = Array.isArray(raw) ? raw : publicTeamsOf(raw);
+  var entries = [];
+  var seen = {};
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    var id = typeof item.id === "string" ? item.id : "";
+    if (!id || seen[id]) continue;
+    var name = "";
+    if (typeof resolveTeamName === "function") name = resolveTeamName(id);
+    if (typeof name !== "string" || !name) continue;
+    seen[id] = true;
+    entries.push({ id: id, name: name });
+  }
+  return entries;
+}
+
+/**
+ * L'evenement est-il publie sur la page publique de cette equipe ? Vrai
+ * seulement si `teamId` figure dans `publicTeams` (jamais par simple
+ * appartenance a `events.teams`).
+ *
+ * @param {Object} event
+ * @param {string} teamId
+ * @returns {boolean}
+ */
+function isPublicTeam(event, teamId) {
+  var id = String(teamId === undefined || teamId === null ? "" : teamId);
+  if (!id || !event) return false;
+  var entries = publicTeamsOf(event.publicTeams);
+  for (var i = 0; i < entries.length; i++) {
+    if (entries[i].id === id) return true;
+  }
+  return false;
 }
 
 /**
@@ -259,7 +342,7 @@ function selectPublicEvents(events, teamId, now) {
   for (var i = 0; i < list.length; i++) {
     var event = list[i];
     if (!isPublishedEvent(event, now)) continue;
-    if (teamsOf(event).indexOf(teamId) === -1) continue;
+    if (!isPublicTeam(event, teamId)) continue;
     selected.push(event);
   }
   selected.sort(compareEvents);
@@ -284,7 +367,7 @@ function eventUpdatedForTeam(events, teamId) {
   var updated = [];
   for (var i = 0; i < list.length; i++) {
     var event = list[i];
-    if (teamsOf(event).indexOf(teamId) === -1) continue;
+    if (!isPublicTeam(event, teamId)) continue;
     if (event.updated) updated.push(String(event.updated));
   }
   return updated;
@@ -300,6 +383,7 @@ function mapEventRecord(record) {
     publicDateStart: record.getString("publicDateStart") || "",
     publicDateEnd: record.getString("publicDateEnd") || "",
     publicLocation: record.getString("publicLocation") || "",
+    publicTeams: publicTeamsOf(record.getString("publicTeams")),
     teams: record.getStringSlice("teams") || [],
     updated: record.getString("updated") || "",
   };
@@ -330,11 +414,15 @@ function loadPublishedEvents(app, now) {
 
 module.exports = {
   PUBLISHED_EVENTS_FILTER: PUBLISHED_EVENTS_FILTER,
+  MAX_PUBLIC_TEAMS: MAX_PUBLIC_TEAMS,
   toDayKey: toDayKey,
   parisTodayKey: parisTodayKey,
   isPublishedEvent: isPublishedEvent,
   formatPublicDateRange: formatPublicDateRange,
   buildPublicEventCard: buildPublicEventCard,
+  publicTeamsOf: publicTeamsOf,
+  normalizePublicTeams: normalizePublicTeams,
+  isPublicTeam: isPublicTeam,
   selectPublicEvents: selectPublicEvents,
   eventUpdatedForTeam: eventUpdatedForTeam,
   loadPublishedEvents: loadPublishedEvents,

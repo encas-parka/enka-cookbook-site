@@ -1,8 +1,8 @@
 /**
- * Coherence du schema `events` — opt-in `listedPublicly` et quatre champs
- * publics distincts (etat FINAL des migrations rejouees dans un `vm` avec un
- * app factice, meme patron que `team-pages-schema-coherence.test.ts`) :
- * aucune base, aucun serveur.
+ * Coherence du schema `events` — opt-in par equipe (`publicTeams`), miroir
+ * `listedPublicly` et quatre champs publics distincts (etat FINAL des
+ * migrations rejouees dans un `vm` avec un app factice, meme patron que
+ * `team-pages-schema-coherence.test.ts`) : aucune base, aucun serveur.
  */
 
 import { describe, expect, it } from "vitest";
@@ -34,6 +34,10 @@ describe("events — champs publics optionnels", () => {
     expect(location.type).toBe("text");
     expect(location.required).toBe(false);
     expect(location.max).toBe(200);
+
+    const publicTeams = events.fields.getByName("publicTeams");
+    expect(publicTeams.type).toBe("json");
+    expect(publicTeams.required).toBe(false);
   });
 
   it("ne modifie aucune regle API d'events", () => {

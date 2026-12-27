@@ -57,11 +57,11 @@
   >
     <span class="bg-base-200 mt-0.5 rounded-full p-2">
       {#if item.state === "overdue"}
-        <AlertTriangle class="text-warning size-4" />
+        <AlertTriangle class="text-warning size-5" />
       {:else if item.state === "current"}
-        <ClockFading class="text-accent size-4" />
+        <ClockFading class="text-accent size-5" />
       {:else}
-        <ClockArrowUp class="text-info size-4" />
+        <ClockArrowUp class="text-info size-5" />
       {/if}
     </span>
 

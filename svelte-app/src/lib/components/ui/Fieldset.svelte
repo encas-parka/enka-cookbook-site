@@ -27,7 +27,7 @@
     iconComponent,
     legendSize = "text-base",
     legendFont = "font-medium",
-    iconSize = 16,
+    iconSize = 18,
     shadow = false,
     section,
     legendExtra,
@@ -45,7 +45,7 @@
   >
     {#if iconComponent}
       {const IconComp = $derived(iconComponent)}
-      <IconComp size={iconSize} class="mr-1"></IconComp>
+      <IconComp size={iconSize} class="mr-.5"></IconComp>
     {/if}
     {legend}
     {@render legendExtra?.()}

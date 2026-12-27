@@ -315,7 +315,7 @@
            laisser la navigation document (son écouteur global intercepte
            toute ancre même origine sans target) et ouvre le site public à
            côté de l'app. -->
-      <a
+      <!-- <a
         href="/cantines"
         target="_blank"
         rel="noopener noreferrer"
@@ -323,7 +323,7 @@
       >
         <Store size={18} />
         <span class="hidden md:inline">Cantines</span>
-      </a>
+      </a> -->
     </div>
   </div>
 
@@ -519,18 +519,21 @@
               Prochains événements
             </li>
             {#each upcomingEvents as event (event.id)}
-              <li>
+              <li class="w-full min-w-0 shrink overflow-hidden">
                 <a
                   href={`/event/${event.id}`}
-                  class="flex items-center gap-2"
+                  class="flex w-full min-w-0 items-center gap-2 overflow-hidden"
                   onclick={close}
                 >
                   <Calendar class="size-4 shrink-0 opacity-60" />
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <span class="truncate text-sm" title={event.name}>
+                  <div class="flex min-w-0 flex-col gap-0.5 overflow-hidden">
+                    <span
+                      class="block min-w-0 truncate text-sm"
+                      title={event.name}
+                    >
                       {event.name}
                     </span>
-                    <span class="truncate text-xs opacity-50">
+                    <span class="block min-w-0 truncate text-xs opacity-50">
                       {event.dateStart
                         ? formatDateShort(event.dateStart)
                         : "N/A"}

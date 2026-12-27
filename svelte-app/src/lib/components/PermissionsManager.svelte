@@ -41,6 +41,9 @@
   interface Props {
     minContrib: number;
     canEdit: boolean;
+    /** Pouvoir d'invitation (lien de partage, invités, minimum) — fermé sur
+     * un événement clôturé sans changer `canEdit`. */
+    canInvite?: boolean;
     contributors: EventContributor[]; // Contributeurs DÉJÀ enregistrés (lecture seule)
     teamsStore: TeamsStore; // Store des teams natives
     eventsStore: EventsStore;
@@ -56,6 +59,7 @@
   let {
     minContrib = $bindable(),
     canEdit,
+    canInvite = canEdit,
     contributors, // Lecture seule - vient du parent via $derived
     teamsStore,
     eventsStore,
@@ -376,7 +380,7 @@
   });
 </script>
 
-{#if eventId && canEdit}
+{#if eventId && canInvite}
   <Fieldset bgClass="bg-base-100" legend="Lien de partage">
     <!-- Explication, liens, copie et partage : implémentation partagée avec la
          modale d'invitation (ShareLinkBlock). -->
@@ -411,7 +415,7 @@
           {@attach selectOnFocus}
           bind:value={minContrib}
           onblur={() => (editingMinContrib = false)}
-          disabled={!canEdit}
+          disabled={!canInvite}
           min="1"
           defaultValue={1}
           class="grow"
@@ -428,7 +432,7 @@
             document.getElementById("min-contrib-input")?.focus();
           }, 50);
         }}
-        disabled={!canEdit}
+        disabled={!canInvite}
         data-action="edit-min-contrib"
       >
         <div class="flex items-center gap-4">
@@ -540,7 +544,7 @@
   </div>
 
   <!-- N'afficher le composant que si eventId est défini -->
-  {#if eventId && canEdit}
+  {#if eventId && canInvite}
     <!-- Bouton pour ouvrir le modal d'invitation (pouvoir d'éditeur) -->
     <div class="my-2">
       <button

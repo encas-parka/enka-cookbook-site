@@ -1,6 +1,6 @@
 import { nanoid } from "nanoid";
 import { safeJsonArrayParse } from "./safe-operation";
-import { toInputDate, todayInputDate } from "./date-helpers";
+import { addCalendarDays, toInputDate, todayInputDate } from "./date-helpers";
 import type {
   EventMeal,
   EventContributor,
@@ -111,6 +111,22 @@ export function isEventLiveOrUpcoming(
   }
   const endDay = toInputDate(event.dateEnd);
   return endDay !== "" && endDay >= todayInputDate();
+}
+
+/**
+ * Édition clôturée : passé la fenêtre de `dateEnd`, le contenu d'un événement
+ * ne se modifie plus. Le jour de fin et le lendemain restent ouverts (notes de
+ * dernière minute), la clôture tombe le surlendemain — comparaison sur la
+ * journée locale, comme `isEventLiveOrUpcoming`. Sans `dateEnd`, aucune
+ * fenêtre : jamais clôturé.
+ */
+export function isEventEditClosed(
+  event: Pick<EnrichedEvent, "dateEnd">,
+  todayDay: string = todayInputDate(),
+): boolean {
+  const endDay = toInputDate(event.dateEnd);
+  if (endDay === "") return false;
+  return todayDay > addCalendarDays(endDay, 1);
 }
 
 // =============================================================================

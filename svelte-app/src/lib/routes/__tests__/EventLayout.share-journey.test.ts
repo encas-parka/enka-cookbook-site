@@ -61,6 +61,7 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
+import { useFixtureClock } from "$lib/stores/__tests__/harness/fixture-clock";
 import { makeEvent } from "$lib/stores/__tests__/harness/fixtures";
 import { resetSessionRealtime } from "$lib/db-sync/session-realtime";
 import { db } from "$lib/db-sync/pb-sync";
@@ -99,7 +100,10 @@ beforeEach(async () => {
   await eventsStore.loadCache();
 });
 
-afterEach(() => cleanupSvelte());
+afterEach(() => {
+  cleanupSvelte();
+  vi.useRealTimers();
+});
 
 describe("EventLayout — invitation partagée", () => {
   it("un éditeur voit Inviter sur une page sans action ; le clic charge le lien", async () => {
@@ -148,5 +152,35 @@ describe("EventLayout — invitation partagée", () => {
 
     expect(inviteButton(target)).toBeNull();
     expect(target.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  it("événement clôturé : Inviter n'est plus proposé à un éditeur", async () => {
+    useFixtureClock();
+    // dateEnd deux jours avant l'horloge figée : édition clôturée.
+    const record = makeEvent({
+      id: EVENT_ID,
+      name: "Fête du village",
+      status: "confirmed",
+      createdBy: USER_ID,
+      dateEnd: "2026-12-02",
+    } as never);
+    currentFakePb().seed("events", [record]);
+    await db.events.put(record);
+    await waitForTick(3);
+
+    const target = mountSvelte(ShareJourneyProbe);
+
+    await waitForCondition(
+      () => eventsStore.getEventById(EVENT_ID) !== null,
+      "événement propagé au store",
+      400,
+      flushSync,
+    );
+    // Absence : budget de ticks borné pour laisser le temps d'un faux positif.
+    await waitForTick(3);
+    flushSync();
+
+    expect(eventShareStore.active).toBe(false);
+    expect(inviteButton(target)).toBeNull();
   });
 });

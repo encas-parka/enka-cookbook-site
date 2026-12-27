@@ -9,6 +9,7 @@
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { productsStore } from "$lib/stores/ProductsStore.svelte";
+  import { isEventEditClosed } from "$lib/utils/events.utils";
 
   /**
    * Layout de la branche /event/:id — la barre d'onglets est un chrome de
@@ -28,8 +29,15 @@
     eventId ? eventsStore.getEventById(eventId) : null,
   );
   const shareUserId = $derived(globalState.userId || "");
+  // Événement clôturé (surlendemain de dateEnd, jour local) : l'invitation et
+  // le lien de partage se ferment avec le reste du cycle de vie.
+  const editClosed = $derived(
+    currentEvent ? isEventEditClosed(currentEvent) : false,
+  );
   const canEditEvent = $derived(
-    !!eventId && eventsStore.canUserEditEvent(eventId, shareUserId),
+    !!eventId &&
+      !editClosed &&
+      eventsStore.canUserEditEvent(eventId, shareUserId),
   );
 
   // Prime du cache produits dès que l'event est matérialisé (ADR 0023 —

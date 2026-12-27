@@ -10,6 +10,7 @@
     Funnel,
     Printer,
     X,
+    CircleAlert,
   } from "@lucide/svelte";
   import { eventsStore } from "$lib/stores/EventsStore.svelte";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -20,6 +21,7 @@
   import { eventMaterielStore } from "$lib/stores/EventMaterielStore.svelte";
   import { IntentKey } from "$lib/db-sync/intent-key";
   import { getTeamEventReservationLoan } from "$lib/utils/loan-lifecycle";
+  import { isEventEditClosed } from "$lib/utils/events.utils";
   import {
     deriveHeaderTeamAvailabilities,
     loanTeamFilterKey,
@@ -93,11 +95,16 @@
   );
   const materielCount = $derived(eventMaterielStore.count);
 
-  // Permissions
+  // Permissions — un événement clôturé (surlendemain de dateEnd, jour local)
+  // passe en lecture seule : la liste du matériel ne se modifie plus.
+  const editClosed = $derived(
+    currentEvent ? isEventEditClosed(currentEvent) : false,
+  );
   const canEdit = $derived(
     online.current &&
       eventsStore.canUserEditEvent(eventId || "", globalState.userId || "") &&
-      currentEvent?.status !== "canceled",
+      currentEvent?.status !== "canceled" &&
+      !editClosed,
   );
 
   // UI State
@@ -722,6 +729,17 @@
             {/if}
           {/snippet}
         </PageHeader>
+
+        {#if editClosed}
+          <div
+            class="alert alert-soft alert-warning max-sm:alert-vertical mt-4"
+            id="info-closed-event"
+          >
+            <CircleAlert class="size-5 shrink-0" />
+            Événement clôturé : la liste du matériel n'est plus modifiable. Une nouvelle
+            date de repas le rouvre.
+          </div>
+        {/if}
 
         {#if eventInit.failedFor === eventId && eventMaterielStore.count === 0}
           <div class="mb-4">

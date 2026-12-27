@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { getEventDates, resolveEventListScope } from "../events.utils";
+import {
+  getEventDates,
+  isEventEditClosed,
+  resolveEventListScope,
+} from "../events.utils";
 import type { EnrichedEvent } from "../../types/events.d";
 
 // La chaîne d'imports d'events.utils (safe-operation) tire le service runes,
@@ -96,5 +100,33 @@ describe("resolveEventListScope", () => {
   it("équipe inconnue ou non autorisée : invalid (couvre les deux, indiscernables côté client)", () => {
     const scope = resolveEventListScope(pastEvents, "ghost", () => false);
     expect(scope).toEqual({ kind: "invalid", teamId: "ghost" });
+  });
+});
+
+describe("isEventEditClosed", () => {
+  const event = { dateEnd: "2026-12-20" };
+
+  it("jour de fin, lendemain : encore ouvert", () => {
+    expect(isEventEditClosed(event, "2026-12-20")).toBe(false);
+    expect(isEventEditClosed(event, "2026-12-21")).toBe(false);
+  });
+
+  it("surlendemain et au-delà : clôturé", () => {
+    expect(isEventEditClosed(event, "2026-12-22")).toBe(true);
+    expect(isEventEditClosed(event, "2026-12-25")).toBe(true);
+  });
+
+  it("avant la date de fin : ouvert", () => {
+    expect(isEventEditClosed(event, "2026-12-19")).toBe(false);
+  });
+
+  it("sans dateEnd : jamais clôturé", () => {
+    expect(isEventEditClosed({ dateEnd: null }, "2030-01-01")).toBe(false);
+  });
+
+  it("lit le jour local d'un datetime PocketBase", () => {
+    const pbEvent = { dateEnd: "2026-12-20 00:00:00.000Z" };
+    expect(isEventEditClosed(pbEvent, "2026-12-21")).toBe(false);
+    expect(isEventEditClosed(pbEvent, "2026-12-22")).toBe(true);
   });
 });

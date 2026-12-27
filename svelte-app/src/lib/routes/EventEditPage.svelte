@@ -39,6 +39,7 @@
   import EventStats from "../components/EventStats.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import { formatDateRange, toInputDate } from "$lib/utils/date-helpers";
+  import { isEventEditClosed } from "$lib/utils/events.utils";
   import { validateEventPublicFields } from "$lib/utils/event-public-fields";
   import { navBarStore } from "../stores/NavBarStore.svelte";
   import { createEditLock } from "$lib/locks/edit-lock.svelte";
@@ -270,6 +271,15 @@
       !isLockedByOthers &&
       !isLockError,
   );
+
+  // Événement clôturé (surlendemain de dateEnd, jour local) : le cycle de vie
+  // — statut, invitations, nombre minimum de participants — se fige, tandis
+  // que le contenu (titre, description, repas et donc dates) reste éditable :
+  // ajouter une date postérieure repousse dateEnd et rouvre l'événement.
+  const editClosed = $derived(
+    currentEvent ? isEventEditClosed(currentEvent) : false,
+  );
+  const canManageLifecycle = $derived(canEdit && !editClosed);
 
   const lockedByUserName = $derived(
     lock.observation.holderName || "un autre utilisateur",
@@ -1141,14 +1151,14 @@
                   <button
                     class="btn btn-link btn-md btn-success"
                     onclick={() => (showConfirmStatusModal = true)}
-                    disabled={!canEdit}
+                    disabled={!canManageLifecycle}
                   >
                     Confirmez l'événement
                   </button>
                   <button
                     class="btn btn-link btn-error btn-sm"
                     onclick={() => (showCancelStatusModal = true)}
-                    disabled={!canEdit}
+                    disabled={!canManageLifecycle}
                   >
                     Annuler l'événement
                   </button>
@@ -1156,7 +1166,7 @@
                   <button
                     class="btn btn-link btn-error btn-sm"
                     onclick={() => (showCancelStatusModal = true)}
-                    disabled={!canEdit}
+                    disabled={!canManageLifecycle}
                   >
                     Annuler l'événement
                   </button>
@@ -1168,15 +1178,19 @@
                         status = "proposition";
                       });
                     }}
-                    disabled={!canEdit}
+                    disabled={!canManageLifecycle}
                   >
                     Réactiver
                   </button>
                 {/if}
               </div>
+              {#if editClosed}
+                <p class="label">Événement clôturé : le statut est figé.</p>
+              {/if}
             </Fieldset>
             <PermissionsManager
               {canEdit}
+              canInvite={!editClosed}
               {contributors}
               {teamsStore}
               {eventsStore}
@@ -1319,7 +1333,7 @@
           </InfoCollapse>
 
           {#if isInitialised}
-            <Fieldset bgClass="bg-inherit" legend="Description">
+            <Fieldset bgClass="bg-base-100/60" legend="Description">
               {#if editingDescription}
                 <textarea
                   class="textarea w-full"
@@ -1332,7 +1346,7 @@
                 <p class="label">{description.length}/3000 caractères</p>
               {:else}
                 <button
-                  class="btn bg-base-100 btn-ghost h-auto justify-start py-4 text-left font-normal"
+                  class="btn bg-base-100 btn-ghost h-auto w-full justify-start py-4 text-left font-normal"
                   onclick={() => (editingDescription = true)}
                   disabled={!canEdit}
                   data-action="edit-description"

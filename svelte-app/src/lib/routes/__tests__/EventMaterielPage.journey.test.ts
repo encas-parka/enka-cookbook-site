@@ -84,6 +84,7 @@ import { waitForCondition } from "$lib/stores/__tests__/harness/wait-for-conditi
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { currentFakePb, pbDate } from "$lib/stores/__tests__/harness/stub-pb";
 import { resetTestState } from "$lib/stores/__tests__/harness/reset";
+import { useFixtureClock } from "$lib/stores/__tests__/harness/fixture-clock";
 import { mountNavActionsProbe } from "./harness/nav-actions-probe";
 import {
   makeEvent,
@@ -958,5 +959,76 @@ describe("EventMaterielPage — parcours de page", () => {
     } finally {
       canEditSpy.mockRestore();
     }
+  });
+});
+
+describe("EventMaterielPage — événement clôturé", () => {
+  beforeEach(async () => {
+    useFixtureClock();
+    await resetSessionRealtime("logout");
+    await resetTestState({
+      stores: [eventsStore, eventMaterielStore],
+      sessionStorage: true,
+    });
+    await eventsStore.loadCache();
+    const record = makeEvent({
+      id: EVENT_ID,
+      name: "Fête du village",
+      status: "confirmed",
+      createdBy: USER_ID,
+      // Deux jours avant l'horloge figée (2026-12-10) : édition clôturée.
+      dateEnd: "2026-12-02",
+    } as never);
+    currentFakePb().seed("events", [record]);
+    await db.events.put(record);
+    await waitForTick(3);
+    currentFakePb().seed("event_materiel", [
+      makeEventMaterielRecord({
+        id: HEADER_ID,
+        eventId: EVENT_ID,
+        name: "Ampoule",
+        type: "electronic",
+        quantity: 3,
+      }),
+    ]);
+  });
+
+  afterEach(() => {
+    cleanupSvelte();
+    vi.useRealTimers();
+  });
+
+  it("bandeau de clôture, aucune porte d'écriture, la lecture reste disponible", async () => {
+    const target = await mountPage();
+
+    expect(target.querySelector("#info-closed-event")).not.toBeNull();
+    expect(target.textContent).toContain("Événement clôturé");
+    // La rangée d'action « Ajouter du matériel » (bouton superposé de
+    // l'ActionRow) n'est plus rendue.
+    const actionTitles = Array.from(
+      target.querySelectorAll<HTMLButtonElement>("button[aria-labelledby]"),
+    ).map(
+      (button) =>
+        document.getElementById(button.getAttribute("aria-labelledby") ?? "")
+          ?.textContent ?? "",
+    );
+    expect(actionTitles).not.toContain("Ajouter du matériel");
+    expect(headerNames(target)).toEqual(["Ampoule"]);
+
+    const dock = mountSvelte(PageActionDock);
+    const bar = dock.querySelector<HTMLElement>('[role="toolbar"]');
+    if (!bar) throw new Error("Barre d'actions introuvable");
+    const details = bar.querySelector<HTMLDetailsElement>("details.dropdown");
+    if (!details) throw new Error("Menu d'overflow introuvable");
+    const entries = [
+      ...details.querySelectorAll<HTMLButtonElement>(
+        ".dropdown-content button",
+      ),
+    ].map((button) => button.textContent?.trim());
+    expect(entries).toEqual([
+      "Exporter en Markdown",
+      "Exporter en CSV (Excel)",
+      "Imprimer",
+    ]);
   });
 });

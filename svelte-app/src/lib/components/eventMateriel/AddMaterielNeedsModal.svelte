@@ -1093,10 +1093,24 @@
         }
         for (const line of deferredDeletions) {
           if (!line.headerId) continue;
-          const allocations = fresh
-            ? eventMaterielStore.getAllocationsForHeader(line.headerId)
-            : null;
-          if (!allocations || allocations.some((a) => !!a.loanId)) {
+          if (!fresh) {
+            skippedDeletions.push(line.name);
+            continue;
+          }
+          // Header disparu de la relecture fraîche : le planificateur serveur
+          // l'a retiré dans la transaction du prêt (header auto-créé vidé). Le
+          // retrait est acquis, rien à supprimer côté client.
+          const headerPresent = eventMaterielStore.headers.some(
+            (header) => header.id === line.headerId,
+          );
+          if (!headerPresent) {
+            removed++;
+            continue;
+          }
+          const allocations = eventMaterielStore.getAllocationsForHeader(
+            line.headerId,
+          );
+          if (allocations.some((a) => !!a.loanId)) {
             skippedDeletions.push(line.name);
             continue;
           }

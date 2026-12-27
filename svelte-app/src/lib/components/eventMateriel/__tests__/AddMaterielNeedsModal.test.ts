@@ -1512,6 +1512,78 @@ describe("AddMaterielNeedsModal — cascade du 0", () => {
     expect(cancelSpy).not.toHaveBeenCalled();
   });
 
+  it("0 sur un header auto-créé : le serveur le retire, le bilan compte le retrait sans erreur", async () => {
+    const loan = makeLoanRecord({
+      eventId: TEST_EVENT_ID,
+      eventName: "T12 Harness Event",
+      borrowerUser: USER_ID,
+      responsibleId: USER_ID,
+      responsibleName: "test-user",
+      materiels: [
+        {
+          materielId: TEST_MATERIEL_ID,
+          materielName: MATERIEL_NAME,
+          quantity: 2,
+        },
+      ],
+    });
+    const deleteSpy = vi.spyOn(
+      eventMaterielStore,
+      "deleteItemAndRemoveFromLoan",
+    );
+    await seedAndInit({
+      loans: [loan],
+      items: [
+        // Header auto-créé (marqueur loanId) et son allocation de prêt.
+        makeEventMaterielRecord({
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          loanId: TEST_LOAN_ID,
+        }),
+        makeEventMaterielRecord({
+          id: TEST_EM_ALLOC_ID,
+          name: MATERIEL_NAME,
+          quantity: 2,
+          type: "cooking",
+          groupId: TEST_EM_HEADER_ID,
+          status: "confirmed",
+          loanId: TEST_LOAN_ID,
+          sourceMaterielId: TEST_MATERIEL_ID,
+          fromTeamName: "Team One",
+          who: "test-user",
+        }),
+      ],
+    });
+    installLoanProjectionHook();
+    const { target } = mountModal();
+
+    setInputValue(needInput(target, MATERIEL_NAME), "0");
+    getByText(target, "button", "Enregistrer").click();
+    flushSync();
+
+    const dialog = confirmDialog(target);
+    expect(dialog.textContent).toContain(
+      "L'élément dont le besoin est passé à 0 sera retiré de la liste du matériel requis pour l'événement.",
+    );
+    getByText(dialog, "button", "Confirmer").click();
+    await expectModalClosed(target);
+
+    await waitForCondition(
+      () => eventMaterielStore.count === 0,
+      "le header auto-créé est retiré par le planificateur serveur",
+      100,
+      flushSync,
+    );
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(toastStub.error).not.toHaveBeenCalled();
+    expect(
+      toastStub.success.mock.calls.some((call) =>
+        String(call[0]).includes("1 retiré"),
+      ),
+    ).toBe(true);
+  });
+
   it("0 + mon prêt figé : plancher à la baseline", async () => {
     const loan = makeLoanRecord({
       eventId: TEST_EVENT_ID,

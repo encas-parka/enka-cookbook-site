@@ -114,7 +114,7 @@
     bind:this={menuEl}
     popover={topLayer ? "manual" : undefined}
     class={[
-      `menu dropdown-content bg-base-100 rounded-box z-10 ${menuClass} p-2 shadow-sm`,
+      `menu dropdown-content bg-base-100 rounded-box z-10 ${menuClass} border-neutral/20 border p-2 shadow-lg`,
       { "is-open": topLayer && open },
     ]}
     data-dock-anchor={anchor === "trigger" ? "trigger" : undefined}

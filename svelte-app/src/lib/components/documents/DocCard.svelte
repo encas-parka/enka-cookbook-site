@@ -90,19 +90,16 @@
 
       <!-- Metadata -->
       <div class="text-base-content/50 me-4 flex items-center gap-3 text-xs">
-        <!-- Created date -->
-        {#if !doc.updated}
-          <div class="flex items-center gap-1">
-            <Calendar class="h-3 w-3" />
-            <span>Crée {formatDateRelative(doc.created)}</span>
-          </div>
-        {/if}
-
-        <!-- Updated date (if different from created) -->
+        <!-- Date de dernière mise à jour, ou de création si jamais modifié -->
         {#if doc.updated && doc.updated !== doc.created}
           <div class="flex items-center gap-1">
             <Clock class="h-3 w-3" />
             <span>Modifié {formatDateRelative(doc.updated)}</span>
+          </div>
+        {:else}
+          <div class="flex items-center gap-1">
+            <Calendar class="h-3 w-3" />
+            <span>Crée {formatDateRelative(doc.created)}</span>
           </div>
         {/if}
       </div>

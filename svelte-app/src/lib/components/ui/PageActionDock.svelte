@@ -206,6 +206,8 @@
      déjà ; ici seule la respiration interne de la barre l'ajoute. */
   .page-action-dock {
     padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 8px -2px
+      color-mix(in oklch, var(--color-base-content) 10%, transparent);
   }
 
   /* Recherche intégrée : le contenu du dock est remplacé par `[←][input]`, à
@@ -382,7 +384,6 @@
   .page-action-dock :global(.dropdown .dropdown-content) {
     max-width: calc(100vw - 1rem);
     margin: 0;
-    border: 0;
     color: inherit;
     z-index: 50;
   }

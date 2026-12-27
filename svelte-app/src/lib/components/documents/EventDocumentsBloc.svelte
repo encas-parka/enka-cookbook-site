@@ -136,7 +136,7 @@
         >
           {#each sortedDocs as doc (doc.id)}
             <a
-              class="hover:bg-base-200 flex shrink-0 items-center gap-2 rounded-lg px-2 py-1 text-sm transition-colors"
+              class="hover:bg-base-200 border-primary/40 flex shrink-0 items-center gap-2 rounded-lg border px-2 py-1 text-sm transition-colors"
               data-doc-id={doc.id}
               href={`/event/${eventId}/document/${doc.id}`}
               onclick={(event) => {
@@ -202,25 +202,25 @@
     </div>
 
     <div class="flex shrink-0 items-center gap-2">
+      {#if eventDocCount > 0}
+        <a
+          class="btn btn-soft btn-sm shrink-0"
+          href={`/event/${eventId}/documents`}
+          aria-label={`Voir les ${eventDocCount} documents de l'événement`}
+        >
+          <span class="hidden sm:inline">Tout voir</span>
+          <span class="badge badge-sm">{eventDocCount}</span>
+        </a>
+      {/if}
       {#if canEdit}
         <a
-          class="btn btn-soft btn-primary btn-sm shrink-0"
+          class="btn btn-soft btn-primary border-primary/30 btn-sm shrink-0"
           data-action="create-document"
           href={`/event/${eventId}/document/create?tag=${tag}`}
           aria-label={`Nouveau document ${tagLabel}`}
         >
           <Plus class="size-3 shrink-0" />
           <span class="hidden sm:inline">Nouveau</span>
-        </a>
-      {/if}
-      {#if eventDocCount > 0}
-        <a
-          class="btn btn-ghost btn-sm shrink-0"
-          href={`/event/${eventId}/documents`}
-          aria-label={`Voir les ${eventDocCount} documents de l'événement`}
-        >
-          <span class="hidden sm:inline">Tout voir</span>
-          <span class="badge badge-sm">{eventDocCount}</span>
         </a>
       {/if}
     </div>

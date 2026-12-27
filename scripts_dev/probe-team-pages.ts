@@ -1264,7 +1264,6 @@ async function main(): Promise<void> {
       failures,
       "preview-assets-absolus",
       previewHtml.includes(`href="${baseUrlEnv}/team-pages.css"`) &&
-        previewHtml.includes(`href="${baseUrlEnv}/fonts/fredoka.css"`) &&
         previewHtml.includes(`href="${baseUrlEnv}/fonts/sora.css"`) &&
         previewHtml.includes(`href="${baseUrlEnv}/images/favicon.png"`) &&
         previewHtml.includes(`content="${baseUrlEnv}/images/og-default.png"`) &&

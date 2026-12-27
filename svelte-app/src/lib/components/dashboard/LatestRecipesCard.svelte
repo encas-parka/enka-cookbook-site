@@ -66,7 +66,9 @@
   >
     <div class="min-w-0 flex-1">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div class="text-primary flex flex-wrap items-center gap-x-2">
+        <div
+          class="text-primary flex -translate-y-0.5 flex-wrap items-center gap-x-2"
+        >
           <svg class="text-primary h-4 w-4 shrink-0">
             <use href={`/icons/sprite.svg#${iconInfo.iconId}`} />
           </svg>

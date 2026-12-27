@@ -117,7 +117,7 @@
             <div
               class="text-base-content/90 flex min-w-0 items-center gap-1 font-medium"
             >
-              <Users class="h-3 w-3 shrink-0 stroke-3" />
+              <Users size={14} class="shrink-0 -translate-y-0.5 stroke-3" />
               <span class="truncate" title={teamLabel}>{teamLabel}</span>
             </div>
           {/if}
@@ -127,7 +127,7 @@
               event.contributors.filter((c) => c.status === "accepted").length,
             )}
             <div class="text-base-content/90 flex items-center gap-1">
-              <UserCheck class="h-3 w-3 shrink-0" />
+              <UserCheck size={14} class="shrink-0 -translate-y-0.5" />
               <span
                 >{acceptedCount} participant{acceptedCount > 1 ? "s" : ""}</span
               >
@@ -138,8 +138,8 @@
           {/if}
 
           <div class="text-base-content/70 flex items-center gap-1">
-            <ChefHat class="h-3 w-3 shrink-0" />
-            <span>{getMealsCount(event)} repas</span>
+            <ChefHat size={14} class="shrink-0 -translate-y-0.5" />
+            <span> {getMealsCount(event)} repas</span>
           </div>
         </div>
       {/if}

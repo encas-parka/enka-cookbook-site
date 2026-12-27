@@ -29,9 +29,9 @@
 {{range .events}}
 <li class="event">
 <h3>{{.name}}</h3>
-{{if .datesText}}<p class="event-dates">{{.datesText}}</p>{{end}}
+{{if .datesText}}<p class="event-dates"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>{{.datesText}}</p>{{end}}
 {{if .description}}<p class="event-description">{{.description}}</p>{{end}}
-{{if .location}}<p class="event-location">{{.location}}</p>{{end}}
+{{if .location}}<p class="event-location"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>{{.location}}</p>{{end}}
 </li>
 {{end}}
 </ul>
@@ -41,7 +41,7 @@
 
 {{if .contactFormEnabled}}
 <section class="section" aria-labelledby="nous-contacter">
-<h2 id="nous-contacter">Nous contacter</h2>
+<h2 id="nous-contacter"><svg class="icon icon-heading" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg> Nous contacter</h2>
 <p class="form-intro">Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.</p>
 {{if .contactErrorList}}
 <div class="error-summary" role="alert" tabindex="-1">

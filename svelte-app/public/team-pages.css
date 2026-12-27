@@ -12,7 +12,8 @@
   --tp-shadow-dark: rgba(0, 0, 0, 0.55);
   --tp-shadow-primary: rgba(142, 18, 59, 0.68);
   --tp-surface: #f8f2eb;
-  --tp-surface-strong: #f0e6db;
+  --tp-surface-strong: #e7d9c8;
+  --tp-blush: #f5e8ea;
   --tp-footer-bg: rgba(31, 41, 55, 1);
   --tp-footer-text: rgba(229, 231, 235, 1);
   --tp-footer-link: rgba(248, 165, 194, 1);
@@ -21,13 +22,14 @@
   --tp-line: rgba(227, 217, 207, 1);
   --tp-primary: rgba(142, 18, 59, 1);
   --tp-primary-dark: rgba(111, 13, 45, 1);
-  --tp-accent: rgba(184, 23, 66, 1);
-  --tp-focus: rgba(26, 95, 180, 1);
+  --tp-accent: #c2410c;
+  --tp-error: #b91c1c;
+  --tp-focus: rgba(111, 13, 45, 1);
   --tp-radius: 0.75rem;
   --tp-gap: 1rem;
   --tp-reading: 65ch;
   --tp-font-body: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --tp-font-display: "Fredoka", "Sora", system-ui, sans-serif;
+  --tp-font-display: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 *,
@@ -115,6 +117,28 @@ h3 {
   margin: 0 0 0.5rem;
 }
 
+h1,
+h2 {
+  font-weight: 800;
+  width: fit-content;
+  max-width: 100%;
+  background-image: linear-gradient(
+    transparent 0%,
+    transparent 56%,
+    rgba(142, 18, 59, 0.28) 56%,
+    rgba(142, 18, 59, 0.28) 100%
+  );
+  background-size: 100% 1.1em;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+h3 {
+  font-weight: 600;
+}
+
 h1 {
   font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
   color: var(--tp-primary-dark);
@@ -188,11 +212,35 @@ p {
   border-radius: var(--tp-radius);
 }
 
+.event {
+  background: var(--tp-blush);
+  border-color: var(--tp-accent);
+}
+
 .event-dates,
 .event-location,
 .card-meta {
   color: var(--tp-muted);
   font-size: 0.925rem;
+}
+
+.event-dates,
+.event-location {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.icon {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}
+
+.icon-heading {
+  width: 1.1em;
+  height: 1.1em;
+  vertical-align: -0.2em;
 }
 
 /* Annuaire : filtre region + cartes */
@@ -393,10 +441,10 @@ p {
 .privacy-note {
   font-size: 0.9rem;
   color: var(--tp-muted);
-  background: var(--tp-surface);
-  border-left: 4px solid var(--tp-accent);
+  background: var(--tp-blush);
+  border: 1px solid var(--tp-accent);
   padding: 0.75rem 0.9rem;
-  border-radius: 0.35rem;
+  border-radius: var(--tp-radius);
   margin: 0;
 }
 
@@ -405,8 +453,8 @@ p {
   max-width: var(--tp-reading);
   margin: 0 0 1rem;
   padding: 0.9rem 1rem;
-  background: #fdf0f3;
-  border: 1px solid var(--tp-accent);
+  background: var(--tp-blush);
+  border: 1px solid var(--tp-error);
   border-left-width: 4px;
   border-radius: var(--tp-radius);
 }
@@ -430,7 +478,7 @@ p {
 
 .field input[aria-invalid="true"],
 .field textarea[aria-invalid="true"] {
-  border-color: var(--tp-accent);
+  border-color: var(--tp-error);
   border-width: 2px;
 }
 
@@ -542,14 +590,63 @@ p {
 
   .team-page {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 0 2rem;
     align-items: start;
   }
 
   .team-page > .page-header,
-  .team-page > .section[aria-labelledby="a-propos"] {
+  .team-page > .section[aria-labelledby="a-propos"],
+  .team-page > .section[aria-labelledby="annonces"] {
     grid-column: 1 / -1;
+  }
+}
+
+.hero-footer {
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  color: var(--tp-neutral);
+  font-family: var(--tp-font-display);
+  font-weight: 700;
+  font-size: clamp(0.8rem, 0.75rem + 0.35vw, 1rem);
+  letter-spacing: 0.32em;
+  word-spacing: 0.4em;
+  background: rgba(31, 41, 55, 0.06);
+  border-top: 1px solid var(--tp-line);
+  border-bottom: 1px solid var(--tp-line);
+}
+
+.hero-footer-arrow {
+  display: inline-block;
+  animation: tp-arrow-bounce 1.8s ease-in-out infinite;
+}
+
+.hero-footer-arrow + .hero-footer-text {
+  /* espacement supplementaire gere par word-spacing */
+}
+
+.hero-footer-arrow:nth-of-type(2) {
+  animation-delay: 0.45s;
+}
+
+@keyframes tp-arrow-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(0.4em);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-footer-arrow {
+    animation: none;
   }
 }
 
@@ -691,7 +788,6 @@ p {
   min-width: 8rem;
   height: auto;
   flex-shrink: 0;
-  filter: drop-shadow(0 4px 10px rgba(184, 23, 66, 0.48));
 }
 
 .hero-text {
@@ -717,8 +813,13 @@ p {
 }
 
 .animated-text text {
-  font-family: "Fredoka", "Sora", system-ui, sans-serif;
-  font-weight: 700;
+  font-family:
+    "Sora",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-weight: 800;
   font-size: 96px;
   letter-spacing: 4px;
   fill: var(--tp-primary);
@@ -948,12 +1049,17 @@ p {
     animation: none;
   }
   .filters {
+    animation: none;
     opacity: 1;
     transform: none;
   }
   .keyword::after {
-    transform: scaleX(1);
     animation: none;
+    transform: scaleX(1);
+  }
+  .card-title a::after,
+  .card-link a::after {
+    transition: none;
   }
 }
 
@@ -1016,7 +1122,7 @@ p {
   top: -3rem;
   width: 20rem;
   height: auto;
-  opacity: 0.57;
+  opacity: 0.2;
   pointer-events: none;
   user-select: none;
 }
@@ -1027,11 +1133,33 @@ p {
 }
 
 .card-title a {
-  text-decoration: underline;
-  text-decoration-thickness: 0.4em;
-  text-underline-offset: 0.2em;
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
   color: var(--tp-primary-dark);
   font-weight: 700;
+}
+
+.card-title a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0.12em;
+  width: 100%;
+  height: 0.4em;
+  background: currentColor;
+  border-radius: 999px;
+  transform-origin: center;
+  transform: scaleX(1);
+  transition:
+    transform 0.22s ease,
+    height 0.22s ease;
+}
+
+.card-title a:hover::after,
+.card-title a:focus-visible::after {
+  transform: scaleX(0.72);
+  height: 0.52em;
 }
 
 .card-meta,
@@ -1051,14 +1179,36 @@ p {
 }
 
 .card-link a {
-  text-decoration: underline;
-  text-decoration-thickness: 0.6em;
-  text-underline-offset: 0.5em;
+  position: relative;
+  display: inline-block;
+  text-decoration: none;
   color: var(--tp-primary);
   font-weight: 900;
   padding: 0.25rem 1.2rem;
   background: rgba(255, 255, 255, 0.65);
   border-radius: 0.35rem;
+}
+
+.card-link a::after {
+  content: "";
+  position: absolute;
+  left: 1.2rem;
+  right: 1.2rem;
+  bottom: 0.35em;
+  height: 0.6em;
+  background: currentColor;
+  border-radius: 999px;
+  transform-origin: center;
+  transform: scaleX(1);
+  transition:
+    transform 0.22s ease,
+    height 0.22s ease;
+}
+
+.card-link a:hover::after,
+.card-link a:focus-visible::after {
+  transform: scaleX(0.72);
+  height: 0.78em;
 }
 
 .card:hover {

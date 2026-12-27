@@ -17,6 +17,7 @@
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
+  import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route, searchParams } from "$lib/router";
   import {
@@ -200,21 +201,19 @@
         <legend class="fieldset-legend">Lier aux pages</legend>
         <div class="flex flex-wrap gap-2">
           {#each PAGE_TAGS as tag (tag)}
-            <button
-              type="button"
-              class="btn btn-sm {selectedTags.includes(tag)
-                ? 'btn-primary'
-                : 'btn-outline'}"
-              onclick={() => {
+            <CheckboxBadge
+              checked={selectedTags.includes(tag)}
+              label={PAGE_TAG_LABELS[tag]}
+              value={tag}
+              color="primary"
+              onchange={() => {
                 if (selectedTags.includes(tag)) {
                   selectedTags = selectedTags.filter((t) => t !== tag);
                 } else {
                   selectedTags = [...selectedTags, tag];
                 }
               }}
-            >
-              {PAGE_TAG_LABELS[tag]}
-            </button>
+            />
           {/each}
         </div>
         <p class="text-base-content/60 text-xs">

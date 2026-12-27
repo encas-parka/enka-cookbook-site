@@ -126,3 +126,40 @@ sitemap. Toggle vrai sans événement : la section reste rendue avec la phrase
 publique et fin effective ≥ jour courant Europe/Paris) et les champs publics
 distincts restent inchangés ; le toggle ne filtre aucun événement, il masque le
 bloc entier.
+
+## Amendement 27-12-2026 — opt-in par équipe
+
+L'opt-in public d'un événement passe d'un booléen global à une liste
+d'équipes : `events.publicTeams`, snapshot JSON `[{ id, name }]` (migration
+`1797801100_events_public_teams.js`). Une page publique n'affiche l'événement
+que si l'`id` de son équipe figure dans `publicTeams`
+(`lib/team-page-events.js::isPublicTeam`) — l'intersection avec `events.teams`
+ne suffit plus. `publicTeams` n'est pas borné à `events.teams` : un membre
+publie un événement sur la page de son équipe sans qu'elle soit invitée à
+l'événement.
+
+- **Éligibilité UI** : une case par équipe de l'utilisateur actif dont la page
+  publique est activée (`published && publicEventsEnabled`). `team_pages`
+  devient lisible par les **membres** de l'équipe (`listRule`/`viewRule` =
+  `team.members ~ @request.auth.id`, migration
+  `1797801200_team_pages_members_can_read.js`), l'édition reste aux owners.
+- **Pourquoi un snapshot** : le badge « Page publique : <nom> » s'affiche pour
+  tous les participants de l'événement, y compris les non-membres de l'équipe ;
+  `teams.listRule` ne rend une équipe qu'à ses membres, donc le nom doit être
+  porté par l'événement.
+- **Durcissement serveur** (`events-public-fields.pb.js`, étendu) : le hook
+  normalise `publicTeams` (entrées `{ id }` texte dédoublonnées, `name` forcé
+  depuis le record `teams`, équipe inconnue retirée, 50 entrées max), puis
+  force `listedPublicly = publicTeams.length > 0` (la valeur client est
+  ignorée). Les bornes des textes publics restent portées par le schéma
+  (`max` 2000 / 200), pas par le hook.
+- **Miroir `listedPublicly`** : conservé comme booléen dérivé côté serveur, il
+  porte le filtre grossier `PUBLISHED_EVENTS_FILTER` (un filtre PocketBase sur
+  JSON n'est pas fiable) ; le rendu filtre ensuite par `id` présent dans
+  `publicTeams`.
+- **Rendu** : `/cantines/{slug}`, le sitemap (`<lastmod>`), l'aperçu et le
+  re-rendu du formulaire de contact listent l'événement pour une équipe dont
+  l'`id` est dans `publicTeams` seulement.
+- **Backfill** : les événements `listedPublicly = true` reçoivent une entrée par
+  équipe de leurs `events.teams` (l'intersection qui pilotait le rendu ; une
+  équipe introuvable est ignorée ; sans équipe, le miroir retombe à faux).

@@ -61,7 +61,7 @@ requête posés par le snapshot (delta sync `updated`, composites
 | `share_links`      | pb-invitations.ts              | strictement `createdBy =`                                                                                                                                                        |
 | `deletions`        | canal `deletions`              | lecture par grant ; écriture `null`                                                                                                                                              |
 | `mailings`         | console superuser (hors sync)  | 5 règles `null` — lecture/écriture superuser uniquement ; envoi par hook sur transition de statut                                                                                |
-| `team_pages`       | service `pb-team-pages` (hors sync) | lecture/écriture owners seuls (`team.owners ~`) ; `delete: null` ; aucune règle anonyme — lecture publique par routes HTML serveur                                          |
+| `team_pages`       | service `pb-team-pages` (hors sync) | lecture membres de l'équipe (`team.members ~`), écriture owners seuls (`team.owners ~`) ; `delete: null` ; aucune règle anonyme — lecture publique par routes HTML serveur |
 | `team_contact_requests` | service `pb-contact-requests` (hors sync) | lecture/statut membres (`team.members ~`) ; `create: null` (route POST publique) ; `messages` et champs visiteur figés ; `replyToken` caché unique ; `delete` owners |
 | `team_borrowers`   | services `pb-borrowers-owner` / `pb-borrowers-space` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (routes et hooks serveur) ; unique `(team, user)`                                                      |
 | `team_borrower_settings` | service `pb-borrowers-owner` (hors sync) | lecture owners seuls (`team.owners ~`) ; écritures `null` (route serveur) ; unique `team`, unique `token`                                                 |
@@ -88,7 +88,7 @@ famille.
   multi → LIKE). C'est la **garde serveur grossière de visibilité** (ADR 0002) ;
   le droit d'édition produit est côté client
   `EventsStore.svelte.ts::canUserEditEvent` (créateur + participants
-  confirmés), appliqué à la modale d'édition, au partage et à `listedPublicly`
+  confirmés), appliqué à la modale d'édition, au partage et à `publicTeams`
   (ADR 0028 § Conséquences) ; `eventIsEditableByUser` (`recipe-share-view.ts`)
   gouverne le grant de recette par audience, pas l'édition d'un événement.
 - **Garde d'identité au create** : le client revendique sa propre identité
@@ -147,6 +147,11 @@ recipe.draft != true` (les brouillons restent réservés aux connectés) ;
 - **`categories`** — lecture publique ; `create` = authentifié ; `update`/
   `delete` = `null` (superuser/migrations).
 - **`teams`** — voir § Collection `teams` — autorité `owners`.
+- **`team_pages`** — `list`/`view` = `@request.auth.id != "" && team.members
+~ @request.auth.id` (les membres lisent la configuration pour l'opt-in public
+d'un événement) ; `create`/`update` = owners seuls (`team.owners ~`,
+`slug`/`team` figés en update) ; `delete: null`. Migration
+`1797801200_team_pages_members_can_read.js` (seul changement de règle).
 - **`materiel`** — `list`/`view`/`update` = `ownerUser = auth || teamId.members
 ~ auth` ; `create` = `@request.body.teamId.members ~ auth ||
 @request.body.ownerUser = auth`, plus la garde `@request.body.createdBy =
@@ -525,9 +530,11 @@ Arbitrage complet (règle des trois questions, matrice descendante) :
 Une ligne au plus par équipe (index unique `idx_team_pages_team`), un slug
 public unique et immuable (index unique `idx_team_pages_slug`, pattern
 `^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migrations `1797800000_team_pages.js`,
-`1797800400_team_pages_public_identity.js` et
-`1797800600_team_pages_summary_events_toggle.js` et
-`1797800900_team_contact_conversation.js` (`replyViaContactEmail`). **Hors moteur de sync**
+`1797800400_team_pages_public_identity.js`,
+`1797800600_team_pages_summary_events_toggle.js`,
+`1797800900_team_contact_conversation.js` (`replyViaContactEmail`) et
+`1797801200_team_pages_members_can_read.js` (lecture ouverte aux membres).
+**Hors moteur de sync**
 (ADR 0027) : ni registre, ni tombstone, ni table
 Dexie ; service direct `svelte-app/src/lib/services/pb-team-pages.ts` + store
 mémoire TTL 60 s (`TeamPageStore.svelte.ts`, vidé au changement d'identité).
@@ -564,12 +571,19 @@ Régions (`region`) : `auvergne-rhone-alpes`, `bourgogne-franche-comte`,
 `pays-de-la-loire`, `provence-alpes-cote-d-azur`, `guadeloupe`, `guyane`,
 `martinique`, `mayotte`, `la-reunion`.
 
-Règles API (owners seuls — aucune règle anonyme, la lecture publique passe par
-les routes HTML serveur qui contournent les règles via `$app`) :
+Règles API (lecture par les **membres** de l'équipe, écriture **owners**
+seuls — aucune règle anonyme, la lecture publique passe par les routes HTML
+serveur qui contournent les règles via `$app`). Un membre non owner doit
+pouvoir savoir si la page de son équipe est publiée et affiche les
+événements (`published && publicEventsEnabled`) pour que l'édition
+d'événement lui propose l'opt-in public de son équipe ; `members` contient
+les owners (création : les deux ; promotion : pas de retrait ; départ :
+retrait des deux). Migration `1797801200_team_pages_members_can_read.js` :
+seule la lecture change.
 
 | Règle    | Valeur                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------ |
-| `list`   | `@request.auth.id != "" && team.owners ~ @request.auth.id`                                 |
+| `list`   | `@request.auth.id != "" && team.members ~ @request.auth.id`                                |
 | `view`   | idem `list`                                                                                |
 | `create` | `@request.auth.id != "" && @request.body.team.owners ~ @request.auth.id`                   |
 | `update` | `@request.auth.id != "" && team.owners ~ @request.auth.id && @request.body.slug:changed = false && @request.body.team:changed = false` |
@@ -674,26 +688,32 @@ v1).
 
 ### Champs publics des événements (`events`)
 
-Migration `1797800300_events_public_fields.js` : delta sur la collection
-existante, cinq champs, **aucune règle API modifiée** — les champs publics
-suivent `events.updateRule` (créateur, `guestUsers`, membres d'une équipe
-rattachée ; le registre RSVP `contributors` n'entre pas), garde serveur
-grossière ; l'opt-in `listedPublicly` est gouverné côté client par le gate
-produit `canUserEditEvent` (créateur + participants confirmés), comme la
-modale d'édition (ADR 0028 § Conséquences).
+Migrations `1797800300_events_public_fields.js` (cinq champs) et
+`1797801100_events_public_teams.js` (`publicTeams` + backfill), **aucune règle
+API modifiée** — les champs publics suivent `events.updateRule` (créateur,
+`guestUsers`, membres d'une équipe rattachée ; le registre RSVP `contributors`
+n'entre pas), garde serveur grossière ; l'opt-in est gouverné côté client par
+le gate produit `canUserEditEvent` (créateur + participants confirmés), comme
+la modale d'édition (ADR 0028 § Conséquences).
 
 | Champ              | Type   | Contrainte / rôle                                                                |
 | ------------------ | ------ | ---------------------------------------------------------------------------------- |
-| `listedPublicly`   | bool   | opt-in par événement ; défaut effectif faux                                       |
-| `publicDescription`| text   | max 2000                                                                          |
-| `publicDateStart`  | date   | requis quand `listedPublicly = true`                                              |
+| `listedPublicly`   | bool   | **miroir serveur** de `publicTeams` non vide (valeur client ignorée) ; défaut effectif faux |
+| `publicTeams`      | json   | snapshot `[{ id, name }]` des équipes dont la page publique affiche l'événement ; nom forcé serveur, 50 entrées max |
+| `publicDescription`| text   | max 2000 (borné par le schéma)                                                    |
+| `publicDateStart`  | date   | requis quand `publicTeams` est non vide                                           |
 | `publicDateEnd`    | date   | optionnel ; doit être ≥ `publicDateStart` si renseigné                            |
-| `publicLocation`   | text   | max 200                                                                           |
+| `publicLocation`   | text   | max 200 (borné par le schéma)                                                     |
 
 Hook `pocketbase/pb_hooks/events-public-fields.pb.js` (`onRecordValidate`, tag
-`events`) : bornes des textes publics dans tous les cas ; `listedPublicly =
-true` exige `publicDateStart` non vide et `publicDateEnd ≥ publicDateStart`
-(`BadRequestError` → 400). Décocher `listedPublicly` conserve les champs
+`events`) : normalise `publicTeams` — entrées `{ id }` texte dédoublonnées,
+`name` **forcé depuis le record `teams`** (équipe inconnue retirée), borne 50
+(`BadRequestError` → 400) — puis force `listedPublicly = publicTeams.length >
+0` ; `listedPublicly = true` exige `publicDateStart` non vide et `publicDateEnd
+≥ publicDateStart`. `publicTeams` n'est pas borné à `events.teams` : un membre
+publie un événement sur la page de son équipe sans qu'elle soit invitée à
+l'événement. Les bornes des textes publics vivent dans le schéma (`max`), le
+hook ne les duplique pas. Retirer une équipe du public conserve les champs
 publics. La page publique ne lit que le nom + ces quatre champs (jamais
 `description`, `location`, `dateStart`, `dateEnd`, `meals`, `contributors`,
 `guestUsers`, etc.) ; prédicat public et rendu :
@@ -1005,7 +1025,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné, planificateur `event-materiel-projection.js` en mode `reduce` dans la transaction (allocation mise à jour ou retirée, header auto vide supprimé, header manuel intact) — voir § Route `event-loan-reduce` |
 | `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire et prochaines cantines par défaut), validation de publication (nom public, email si formulaire actif ; région facultative), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
 | `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, GET/POST `/cantines/{slug}/conversation/{token}`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation dont objet et type/date d'événement, stockage `new` avec `messages: []`, `subject` et `replyToken` serveur, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, conversation par lien à jeton (page minimale date/canal, réponse visiteur appendue, notification équipe, 303 `?envoye=1`), réponse par email transactionnelle (sujet construit, bouton/lien ou opt-out `Reply-To` contactEmail), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
-| `events-public-fields.pb.js`               | events, `onRecordValidate`                      | `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` ; bornes `publicDescription`/`publicLocation` (400 + message)                                                                                                      |
+| `events-public-fields.pb.js`               | events, `onRecordValidate`                      | Normalise `publicTeams` (dédoublonné, `name` forcé depuis `teams`, équipe inconnue retirée, 50 max), force `listedPublicly = publicTeams` non vide ; `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` (400 + message) ; bornes des textes publics portées par le schéma (`max`) |
 | `borrower-loan-create.pb.js`               | materiel_loan, `onRecordCreateRequest`          | Autorité de la création d'une Demande d'emprunt par un non-membre : emprunteur actif exigé (403), champs forcés, `eventId` accepté sous prédicat participant (`eventName` forcé serveur), validation (dates, items, stock exploitable, notes ≤ 500, plafond 5 `asked`), projection planifiée dans la transaction — § Collection `materiel_loan` |
 | `team-borrowers-invariant.pb.js`           | `team_borrowers` create/update, `teams` update   | Invariant membre ≠ emprunteur à ligne : refuse une ligne de membre ; supprime les lignes des membres nouvellement ajoutés à `teams.members` (comparaison `original()`) — § Collections `team_borrowers` et `team_borrower_settings` |
 | `borrower-settings.pb.js`                  | POST `/api/enka/borrower-settings`              | Owner-only : `ensure` / `update` / `rotate` des réglages (`team_borrower_settings`, jeton 48 alphanumérique unique, unicité rattrapée en transaction) — § Routes emprunteur et gestion des emprunteurs |
@@ -1208,8 +1228,8 @@ HTML, aucune redirection en v1.
 | Route | Contrat |
 | --- | --- |
 | `GET /cantines` | 200 HTML annuaire des pages publiées (nom, ville, département, région, résumé ; tri nom) ; `?region=<slug>` connu filtre (`noindex, follow` + canonical auto-référent, titre dédié) ; région absente/inconnue = liste complète indexable ; états vides explicites ; `Cache-Control: public, max-age=60, s-maxage=300` |
-| `GET /cantines/{slug}` | 200 HTML page publiée (title, meta — ville · département · région, canonical absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et `addressRegion`, sections À propos / Annonces / Nos prochaines cantines (conditionnelle à `publicEventsEnabled`) / Nous contacter, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
-| `GET /sitemap.xml` | 200 `application/xml; charset=utf-8` ; URLs absolues échappées ; `<lastmod>` = max réel (`team_pages.updated`, `teams.updated`, `events.updated` des événements publiés visibles de la page seulement si `publicEventsEnabled` est vrai ; `/cantines` = max des pages publiées, omis sans donnée) |
+| `GET /cantines/{slug}` | 200 HTML page publiée (title, meta — ville · département · région, canonical absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et `addressRegion`, sections À propos / Annonces / Nos prochaines cantines (conditionnelle à `publicEventsEnabled` ; événements dont `events.publicTeams` contient l'`id` de l'équipe et publiés au sens d'`isPublishedEvent`) / Nous contacter, aucun `contactEmail`) ; 404 HTML `no-store` + `X-Robots-Tag: noindex` si inconnu/non publié |
+| `GET /sitemap.xml` | 200 `application/xml; charset=utf-8` ; URLs absolues échappées ; `<lastmod>` = max réel (`team_pages.updated`, `teams.updated`, `events.updated` des événements publiés pour cette page — `id` de l'équipe dans `events.publicTeams` — seulement si `publicEventsEnabled` est vrai ; `/cantines` = max des pages publiées, omis sans donnée) |
 | `POST /cantines/{slug}/contact` | middlewares `$apis.bodyLimit(16 * 1024)` (413 JSON au-delà, avant handler) ; page publiée avec formulaire sinon 404 HTML ; corps urlencodé lu par `e.request.postFormValue(nom)` ; honeypot `website` non vide → 303 `/merci` sans écriture ; validation (`lib/team-contact.js`) : `subject` requis ≤ 150 une ligne, `requestType` `event` exige `eventDate` calendaire (`YYYY-MM-DD`), `eventCovers` entier 1..10000 optionnel (0/vide = non renseigné), `eventLocation` ≤ 200 optionnel ; `other` (ou type inconnu/vide) jette les champs événement (valeurs vidées, aucune écriture) ; erreurs : 200 HTML `no-store` + `noindex` (résumé `role="alert"`, messages `aria-describedby`, valeurs conservées, champ date marqué `aria-required="true"` sans `required` HTML, n'exige pas `ENKA_BASE_URL` mais exige `ENKA_PUBLIC_CONTACT_EMAIL`) ; valide : `$app.save` du record `status: "new"`, `subject`, `messages: []`, `replyToken` (`$security.randomStringWithAlphabet` 32 alphanumériques), `requestType` puis, pour `event` seulement, `eventDate`, `eventCovers` si > 0 et `eventLocation` si non vide, notification best-effort (dry-run `ENKA_CONTACT_MAIL_DRY_RUN=1` loggé `[contact][dry-run]`), `e.redirect(303, "/cantines/{slug}/merci")` (`Location` relatif, `no-store`, `noindex`) — base URL absente : demande enregistrée, notification sautée avec log |
 | `GET /cantines/{slug}/conversation/{token}` | 200 HTML `conversation.html` (`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, CSP) si `replyToken` connu et `team_pages.slug`/`team` concordants — page **non publiée acceptée** (capacité établie) ; 404 HTML identique pour jeton inconnu/vide, page absente ou slug discordant ; exige `ENKA_PUBLIC_CONTACT_EMAIL` (500 fermé) ; chronologie minimale `{ dateText, authorText }` : première entrée `created` (« Votre message »), puis `messages[].at` par auteur (« Réponse de l'équipe (envoyée par email) », « Votre message (envoyé depuis cette page) »), dates en journée Europe/Paris, **aucun corps/nom/email** ; formulaire `body` 1..2000 ; `?envoye=1` → bannière `role="status"` |
 | `POST /cantines/{slug}/conversation/{token}` | `$apis.bodyLimit(16 * 1024)` ; même résolution/404 que GET ; `body` 1..2000 (LF + trim, `lib/team-conversation.js::validateVisitorReply`) ; invalide → 200 HTML `no-store`/`noindex`/`no-referrer` re-rendu avec résumé `role="alert"`, valeur conservée, `aria-invalid`/`aria-describedby` ; valide → entrée `{ at, author: "visitor", byName: "", body, emailOk: false }` appendue à `messages`, `status = "new"` (rouvre `archived`), notification best-effort `notifyContactVisitorReply`, 303 relatif vers `/cantines/{slug}/conversation/{token}?envoye=1` ; pas de honeypot ni de rate-limit dédié (préfixe `/cantines/` hérité) |

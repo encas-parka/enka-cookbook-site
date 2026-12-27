@@ -760,7 +760,7 @@ reste posé par `teams`.
   d'équipe) ; modèle de confiance documenté dans l'ADR.
 - **Le droit d'édition produit n'est pas la garde serveur** : le client
   applique `EventsStore.svelte.ts::canUserEditEvent` (créateur + participants
-  confirmés) pour l'édition, le partage, `listedPublicly` et les champs
+  confirmés) pour l'édition, le partage, `publicTeams` et les champs
   publics ; `events.updateRule` (créateur, `guestUsers`, membres d'une équipe
   rattachée) reste la garde serveur grossière de visibilité (ADR 0002,
   ADR 0028 § Conséquences). `eventIsEditableByUser` (`recipe-share-view.ts`)
@@ -1070,7 +1070,8 @@ facultative, utilisée par le filtre de l'annuaire).
   « Annonces » (juste après, si `annonces` non vide), « Nos prochaines
   cantines » (conditionnelle au toggle `team_pages.publicEventsEnabled`,
   défaut vrai ; absente quand faux, phrase « Aucun événement confirmé à venir
-  pour le moment. » quand vrai sans événement), « Nous contacter » si
+  pour le moment. » quand vrai sans événement ; événements dont `publicTeams`
+  contient l'`id` de l'équipe seulement), « Nous contacter » si
   `contactFormEnabled`) ; slug inconnu, non
   publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`) → 404 HTML
   `no-store` + `noindex`. Jamais `contactEmail`, membres, owners, brouillons ni
@@ -1078,9 +1079,9 @@ facultative, utilisée par le filtre de l'annuaire).
   rien (aucun repli sur `teams`).
 - `/sitemap.xml` : URLs absolues échappées, `<lastmod>` = max réel des données
   visibles (page = max `team_pages.updated`, `teams.updated`, `events.updated`
-  des événements publiés visibles de la page quand `publicEventsEnabled` est
-  vrai ; `/cantines` = max des pages publiées, omis sans donnée ; omis quand
-  aucune donnée).
+  des événements publiés pour la page — `id` de l'équipe dans
+  `events.publicTeams` — quand `publicEventsEnabled` est vrai ; `/cantines` =
+  max des pages publiées, omis sans donnée ; omis quand aucune donnée).
 - **Échec fermé** : `ENKA_BASE_URL` (origine canonique de la SPA, sans slash
   final) ou `ENKA_PUBLIC_CONTACT_EMAIL` absente/invalide → 500 + log serveur
   sur les pages HTML publiques et l'aperçu (le sitemap ne dépend que de
@@ -1284,21 +1285,34 @@ reste joignable).
 
 ### Événements publiés sur les pages d'équipe
 
-- `events.listedPublicly` + quatre champs publics (`publicDescription`,
-  `publicDateStart`, `publicDateEnd`, `publicLocation`) ; validation par
-  `events-public-fields.pb.js` (date de début publique requise, fin ≥ début,
-  bornes). Décocher retire du public **sans vider** les champs publics ;
-  recocher rouvre la modale avec les valeurs publiques déjà saisies ; au
-  premier remplissage la modale copie les valeurs internes (instantané sans
-  lien).
-- **Prédicat pur** (`lib/team-page-events.js`) : visible si `status ===
-  "confirmed"` **et** `listedPublicly === true` **et** `publicDateStart` non
-  vide **et** fin effective publique (`publicDateEnd` si renseigné, sinon
-  `publicDateStart`) ≥ jour courant à **Europe/Paris** (arithmétique CET/CEST
-  pure, indépendante du fuseau du processus ; couverte sous `TZ=UTC`,
-  `Pacific/Kiritimati`, `Pacific/Pago_Pago`). Requête PocketBase grossière
-  `status = "confirmed" && listedPublicly = true && publicDateStart != ""`
-  puis filtre JS.
+- **Opt-in par équipe** : `events.publicTeams` (JSON `[{ id, name }]`, snapshot
+  des équipes dont la page publique affiche l'événement) + les quatre champs
+  publics (`publicDescription`, `publicDateStart`, `publicDateEnd`,
+  `publicLocation`). Le snapshot existe pour le badge « Page publique : <nom> »
+  affiché à tous les participants : `teams.listRule` ne rend une équipe qu'à
+  ses membres. `listedPublicly` est un **miroir serveur** (`publicTeams` non
+  vide), recalculé par `events-public-fields.pb.js` — qui force aussi le nom
+  depuis le record `teams`, dédoublonne, retire une équipe inconnue et borne
+  la liste à 50 ; les bornes des textes publics restent portées par le schéma
+  (`max`). Décocher une équipe retire son entrée **sans vider** les champs
+  publics ; au premier passage dans le public, la modale copie les valeurs
+  internes (instantané sans lien) puis vit sa vie.
+- **Éligibilité UI** : les équipes proposées sont celles de l'utilisateur actif
+  (`teamsStore.myTeams`) dont la page publique est activée (`published &&
+  publicEventsEnabled`) ; `team_pages` est lisible par les membres
+  (`team.members ~ @request.auth.id`), l'édition reste aux owners. Aucune
+  intersection avec `events.teams` : un membre publie sur la page de son
+  équipe, invitée ou non à l'événement.
+- **Prédicat pur** (`lib/team-page-events.js`) : visible sur une page si
+  `status === "confirmed"` **et** `listedPublicly === true` **et**
+  `publicDateStart` non vide **et** fin effective publique (`publicDateEnd` si
+  renseigné, sinon `publicDateStart`) ≥ jour courant à **Europe/Paris**
+  (arithmétique CET/CEST pure, indépendante du fuseau du processus ; couverte
+  sous `TZ=UTC`, `Pacific/Kiritimati`, `Pacific/Pago_Pago`) **et** l'`id` de
+  l'équipe figure dans `publicTeams` (`isPublicTeam` — l'appartenance à
+  `events.teams` ne suffit plus). Requête PocketBase grossière `status =
+  "confirmed" && listedPublicly = true && publicDateStart != ""` puis filtre
+  JS par équipe.
 - La page n'affiche que le **nom** + `publicDescription` + **dates publiques**
   formatées (journées locales Paris) + `publicLocation` ; un champ public vide
   n'affiche rien (aucun repli sur l'interne) ; jamais de lien `/event/:id`.
@@ -1306,16 +1320,14 @@ reste joignable).
   `team_pages.publicEventsEnabled` (défaut vrai, backfill vrai sur les pages
   existantes ; faux = section entièrement absente et événements non chargés) :
   quand le toggle est vrai, il rend les cartes ou, sans événement, la phrase
-  « Aucun événement confirmé à venir pour le moment » ; un événement
-  multi-équipes apparaît sur chaque page
-  d'équipe publiée rattachée et reste sur les autres si une équipe est
-  dépubliée ; sans aucune page publiée il n'apparaît nulle part. Le `<lastmod>`
-  de la page inclut `events.updated` des événements publiés visibles seulement
-  quand `publicEventsEnabled` est vrai. Le prédicat par événement reste
-  inchangé (ADR 0028, amendement 24-12-2026).
+  « Aucun événement confirmé à venir pour le moment » ; un événement coché
+  pour plusieurs équipes apparaît sur chaque page publiée concernée et reste
+  sur les autres si une équipe est dépubliée ; une équipe non publiée ne rend
+  rien. Le `<lastmod>` de la page inclut `events.updated` des événements
+  publiés pour elle seulement quand `publicEventsEnabled` est vrai.
 - Droit d'écriture inchangé : le gate produit d'édition (`canUserEditEvent` :
   créateur + participants confirmés, `EventsStore.svelte.ts`) gouverne la
-  modale d'édition et l'opt-in `listedPublicly` ; `events.updateRule`
+  modale d'édition et l'opt-in `publicTeams` ; `events.updateRule`
   (créateur, `guestUsers`, membres d'une équipe rattachée ; le registre RSVP
   `contributors` n'entre pas) reste la garde serveur grossière commune aux
-  champs publics (ADR 0002, ADR 0028).
+  champs publics (ADR 0002, ADR 0028, amendement 27-12-2026).

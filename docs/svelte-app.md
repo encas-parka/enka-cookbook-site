@@ -265,10 +265,12 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
 - **Page publique d'équipe** : la configuration est une **page drill-in**
   `/dashboard/teams/:teamId/page-publique` (`TeamPublicPageEditRoute.svelte`
   keyé sur `teamId`, `TeamPublicPageEdit.svelte`), pas un onglet de modale —
-  elle ne porte que des informations publiques. Garde owner (règle serveur
-  `team_pages` owners seuls) : un non-owner voit « La page publique est
-  réservée aux responsables de l'équipe. », une équipe inconnue « Équipe
-  introuvable. » ; aucune lecture n'est déclenchée sans droit. Structure :
+  elle ne porte que des informations publiques. Garde owner (édition `team_pages`
+  réservée aux owners par les règles serveur ; la lecture est ouverte aux
+  membres de l'équipe pour l'opt-in public d'un événement) : un non-owner voit
+  « La page publique est réservée aux responsables de l'équipe. », une équipe
+  inconnue « Équipe introuvable. » ; aucune lecture n'est déclenchée sans
+  droit. Structure :
   `PageContent width="reading"`, `PageBack` → `/dashboard`, `PageHeader`
   « Page publique » avec le nom de l'équipe en `meta`, le badge d'état
   (`Publiée` / `Brouillon`) et deux actions L3 (boutons `btn` pleine taille) :
@@ -376,26 +378,36 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   geste, rollback en échec, `allowWrite()` avant mutation ;
   `UserPage.svelte` passe `globalState.user?.notifyContactRequests ?? false` ;
   service `pb-auth.ts::updateContactNotifications` (`users.notifyContactRequests`).
-- **Événement publié** : dans `EventEditPage.svelte`, case « Afficher cet
-  événement sur les pages publiques des équipes » (`listedPublicly`) et
-  avertissement inline « Seront publics : le nom de l'événement et ces quatre
-  champs — rien d'autre » ; à la coche, `EventPublicFieldsModal.svelte`
-  pré-remplit **en copie** (au premier remplissage seulement, si les champs
+- **Événement publié par équipe** : le bloc « Pages publiques » vit dans le
+  `LeftPanel` de `EventEditPage.svelte`, sous « Lien de partage »
+  (`PermissionsManager.svelte` expose un snippet `publicPages` rendu entre le
+  lien de partage et les participants), en `bg-base-100`, et n'apparaît qu'avec
+  au moins une équipe éligible : une case par équipe de l'utilisateur actif
+  dont la page publique est activée (`published && publicEventsEnabled`, lue
+  par `teamPageStore` depuis `team_pages`, lisible par les membres), libellée
+  avec le nom de l'équipe, précédée d'une `alert-info alert-soft` expliquant ce
+  qui sera public. Cocher pose une entrée `{ id, name }` dans `publicTeams`
+  (nom forcé serveur) ; la première coche (aucune équipe cochée avant) ouvre
+  `EventPublicFieldsModal.svelte` pré-remplie **en copie** (si les champs
   publics sont vides) description, dates internes et lieu interne, avec mention
   que les valeurs copiées ne suivront plus l'événement interne ; champs
   `publicDescription` (≤ 2000), `publicDateStart` (requis), `publicDateEnd`
   (optionnel, ≥ début), `publicLocation` (≤ 200, aide « le lieu du service, qui
-  n'est pas forcément le lieu de cuisine »). Décocher retire du public sans
+  n'est pas forcément le lieu de cuisine »). Décocher retire l'entrée sans
   vider les champs publics ; recocher rouvre la modale avec les valeurs
-  publiques. Les cinq champs font partie du formulaire et du save de
-  l'événement (`isDirty`, `draftSignature`, `applyPersistedToDraft`,
-  `validateEventData`, `saveEventData`, `UpdateEventData`, `EventsStore`),
-  sous le bail d'édition existant (`withLeaseForGesture`). Bornes et règles
-  des champs publics partagées côté client par
+  publiques. Le brouillon dérive `listedPublicly = publicTeams.length > 0`
+  (miroir recalculé serveur au save). Les champs font partie du formulaire et
+  du save de l'événement (`isDirty`, `draftSignature`,
+  `applyPersistedToDraft`, `validateEventData`, `saveEventData`,
+  `UpdateEventData`, `EventsStore`), sous le bail d'édition existant
+  (`withLeaseForGesture`). Badge « Page publique : <nom> » dans l'en-tête
+  (`PageHeader`, `data-role="public-team-badge"`) depuis
+  `currentEvent.publicTeams`, visible par **tous** les participants grâce au
+  snapshot. Bornes et règles des champs publics partagées côté client par
   `utils/event-public-fields.ts` (`EVENT_PUBLIC_DESCRIPTION_MAX`,
   `EVENT_PUBLIC_LOCATION_MAX`, validation des dates publiques) entre la page
   et la modale ; le hook serveur `events-public-fields.pb.js` reste
-  autoritaire.
+  autoritaire sur `publicTeams` et la règle de dates.
 - **Stores hors sync** : `TeamPageStore.svelte.ts`, `ContactRequestsStore.svelte.ts`
   et `TeamBorrowersStore.svelte.ts` — cache mémoire par clé porté par la
   primitive `utils/keyed-cache.svelte.ts::createKeyedCache` (ADR 0032 : TTL

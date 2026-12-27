@@ -87,16 +87,16 @@
   // ============================================================================
 
   const INGREDIENT_TYPES = [
-    { value: "frais", label: "Produits Frais (beurre, fromage, yahourt..." },
     {
       value: "legumes",
       label: "Fruits et Légumes (frais, concerves, surgelés, etc.",
     },
-    { value: "lof", label: "LOF : Laits, oeuf, farines, huiles..." },
-    { value: "sucres", label: "Sucrés (jus, sirop, confiture ...)" },
-    { value: "epices", label: "Assaisonnements (épices, herbes, sauces...)" },
-    { value: "sec", label: "Sec (riz, pâtes, lentilles...)" },
     { value: "animaux", label: "Viandes et Poissons" },
+    { value: "lof", label: "LOF : Laits, oeuf, farines, huiles..." },
+    { value: "frais", label: "Produits Frais (beurre, fromage, yahourt..." },
+    { value: "sec", label: "Sec (riz, pâtes, lentilles...)" },
+    { value: "epices", label: "Assaisonnements (épices, herbes, sauces...)" },
+    { value: "sucres", label: "Sucrés (jus, sirop, confiture ...)" },
     { value: "autres", label: "Autres" },
     {
       value: "non-alimentaire",

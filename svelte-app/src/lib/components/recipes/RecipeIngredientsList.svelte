@@ -2,7 +2,10 @@
   import type { RecipeIngredient } from "$lib/types/recipes.types";
   import { ingredientIdentityKey } from "$lib/recipes/recipe-diff";
   import { scaleAndFormatIngredient } from "$lib/utils/QuantityFormatter";
-  import { getProductTypeInfo } from "$lib/utils/products-display";
+  import {
+    getProductTypeInfo,
+    groupIngredientsByType,
+  } from "$lib/utils/products-display";
   import { TriangleAlert } from "@lucide/svelte";
   import { SvelteMap } from "svelte/reactivity";
   import Fieldset from "../ui/Fieldset.svelte";
@@ -38,20 +41,8 @@
   // Calculer le facteur de scaling
   const scaleFactor = $derived(servings / defaultServings);
 
-  // Grouper les ingrédients par type
-  const groupedIngredients = $derived.by(() => {
-    const groups = new Map<string, RecipeIngredient[]>();
-
-    ingredients.forEach((ingredient) => {
-      const type = ingredient.type || "Autres";
-      if (!groups.has(type)) {
-        groups.set(type, []);
-      }
-      groups.get(type)!.push(ingredient);
-    });
-
-    return groups;
-  });
+  // Grouper les ingrédients par rayon dans l'ordre canonique
+  const groupedIngredients = $derived(groupIngredientsByType(ingredients));
 
   // Fonction pour scaler un ingrédient
   function getScaledIngredient(ingredient: RecipeIngredient) {
@@ -92,6 +83,7 @@
       iconComponent={typeInfo.icon}
       legendFont="font-light"
       legendSize="text-sm"
+      section={type}
       {shadow}
     >
       <ul class="print-xs space-y-2 print:space-y-1">

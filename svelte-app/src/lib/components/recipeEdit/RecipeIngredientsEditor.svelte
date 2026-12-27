@@ -2,7 +2,10 @@
   import type { RecipeIngredient, Ingredient } from "$lib/types/recipes.types";
   import type { FuzzyIngredientResult } from "$lib/types/recipes.types";
   import { recipeDataStore } from "$lib/stores/RecipeDataStore.svelte";
-  import { getProductTypeInfo } from "$lib/utils/products-display";
+  import {
+    getProductTypeInfo,
+    groupIngredientsByType,
+  } from "$lib/utils/products-display";
   import {
     Plus,
     Trash2,
@@ -82,25 +85,15 @@
     return recipeDataStore.searchIngredientsFuzzy(searchQuery);
   });
 
-  // Grouper les ingrédients par type
+  // Grouper par rayon dans l'ordre canonique, puis trier alphabétiquement
+  // les lignes dans chaque groupe
   let groupedIngredients = $derived.by(() => {
     const groups: Record<string, RecipeIngredient[]> = {};
-
-    ingredients.forEach((ingredient) => {
-      const type = ingredient.type || "autres";
-      if (!groups[type]) {
-        groups[type] = [];
-      }
-      groups[type].push(ingredient);
-    });
-
-    // Trier alphabétiquement dans chaque groupe
-    Object.keys(groups).forEach((type) => {
-      groups[type].sort((a, b) =>
+    for (const [type, lines] of groupIngredientsByType(ingredients)) {
+      groups[type] = [...lines].sort((a, b) =>
         a.name.localeCompare(b.name, "fr", { sensitivity: "base" }),
       );
-    });
-
+    }
     return groups;
   });
 

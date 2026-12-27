@@ -647,7 +647,15 @@ describe("RecipeIngredientsEditor — lignes et retrait", () => {
     );
     expect(removeButtons).toHaveLength(2);
 
-    removeButtons[1].dispatchEvent(new Event("click", { bubbles: true }));
+    // Cibler la ligne « Farine T55 » plutôt qu'un index dépendant de l'ordre
+    // des rayons, pour rester robuste à un changement d'ordre d'affichage.
+    const farineButton = [...removeButtons].find((btn) =>
+      btn
+        .closest(".card")
+        ?.textContent?.includes("Farine T55"),
+    );
+    if (!farineButton) throw new Error("Bouton Farine introuvable");
+    farineButton.dispatchEvent(new Event("click", { bubbles: true }));
     flushSync();
 
     expect(holder.ingredients).toHaveLength(1);

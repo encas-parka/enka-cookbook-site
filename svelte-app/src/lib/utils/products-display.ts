@@ -9,6 +9,67 @@ import {
   Refrigerator,
   Package,
 } from "@lucide/svelte";
+import type { RecipeIngredient } from "$lib/types/recipes.types";
+
+/**
+ * Ordre canonique d'affichage des rayons d'ingrédients : source unique pour
+ * la lecture des recettes, l'éditeur et le formulaire de création. Les types
+ * hors liste suivent en ordre alphabétique de leur libellé affiché.
+ */
+export const INGREDIENT_TYPE_ORDER: readonly string[] = [
+  "legumes",
+  "animaux",
+  "lof",
+  "frais",
+  "sec",
+  "epices",
+  "sucres",
+  "autres",
+  "non-alimentaire",
+];
+
+/** Normalise un type : vide → `autres`, rayon connu → clé canonique. */
+function normalizeIngredientType(type: string | null | undefined): string {
+  const raw = type?.trim() ?? "";
+  const key = raw.toLowerCase();
+  return INGREDIENT_TYPE_ORDER.includes(key) ? key : raw || "autres";
+}
+
+/** Ordonne des types selon `INGREDIENT_TYPE_ORDER`, inconnus à la fin. */
+export function orderIngredientTypes(types: Iterable<string>): string[] {
+  const present = new Set(types);
+  const known = INGREDIENT_TYPE_ORDER.filter((type) => present.has(type));
+  const unknown = [...present]
+    .filter((type) => !INGREDIENT_TYPE_ORDER.includes(type))
+    .sort(
+      (a, b) =>
+        getProductTypeInfo(a).displayName.localeCompare(
+          getProductTypeInfo(b).displayName,
+          "fr",
+        ) || a.localeCompare(b, "fr"),
+    );
+  return [...known, ...unknown];
+}
+
+/**
+ * Regroupe les lignes par rayon dans l'ordre canonique, en conservant l'ordre
+ * des lignes à l'intérieur de chaque groupe. Ne mute ni les lignes ni l'entrée.
+ */
+export function groupIngredientsByType(
+  ingredients: readonly RecipeIngredient[],
+): [string, RecipeIngredient[]][] {
+  const byType = new Map<string, RecipeIngredient[]>();
+  for (const ingredient of ingredients) {
+    const type = normalizeIngredientType(ingredient.type);
+    const lines = byType.get(type) ?? [];
+    lines.push(ingredient);
+    byType.set(type, lines);
+  }
+  return orderIngredientTypes(byType.keys()).map((type) => [
+    type,
+    byType.get(type)!,
+  ]);
+}
 
 // Fonction pour obtenir le nom d'affichage et l'icône d'un type de produit
 export function getProductTypeInfo(type: string) {

@@ -18,7 +18,26 @@ import {
   formatPurchasesWithBadges,
   getProductTypeInfo,
   getProductTypeRawKey,
+  groupIngredientsByType,
 } from "../products-display";
+import type { RecipeIngredient } from "$lib/types/recipes.types";
+
+function ingredient(
+  overrides: Partial<RecipeIngredient> = {},
+): RecipeIngredient {
+  return {
+    ref: "farine",
+    name: "Farine",
+    originalQuantity: 100,
+    originalUnit: "gr.",
+    normalizedQuantity: 100,
+    normalizedUnit: "gr.",
+    comment: "",
+    allergens: [],
+    type: "sec",
+    ...overrides,
+  };
+}
 
 // Les badges consommés par ProductCard / ProductCardCompact : prouve que la
 // date de livraison y est affichée formatée, jamais au format brut PocketBase
@@ -56,5 +75,56 @@ describe("formatPurchasesWithBadges", () => {
     ]);
 
     expect(badge.deliveryDate).toBeUndefined();
+  });
+});
+
+describe("groupIngredientsByType", () => {
+  it("regroupe par rayon dans l'ordre canonique, indépendamment de l'ordre des lignes", () => {
+    const lines = [
+      ingredient({ ref: "sel", name: "Sel", type: "epices" }),
+      ingredient({ ref: "poulet", name: "Poulet", type: "animaux" }),
+      ingredient({ ref: "carotte", name: "Carotte", type: "legumes" }),
+      ingredient({ ref: "beurre", name: "Beurre", type: "frais" }),
+    ];
+
+    const groups = groupIngredientsByType(lines);
+    expect(groups.map(([type]) => type)).toEqual([
+      "legumes",
+      "animaux",
+      "frais",
+      "epices",
+    ]);
+    expect(groups.map(([, items]) => items.map((i) => i.ref))).toEqual([
+      ["carotte"],
+      ["poulet"],
+      ["beurre"],
+      ["sel"],
+    ]);
+
+    const reordered = groupIngredientsByType([...lines].reverse());
+    expect(reordered.map(([type]) => type)).toEqual(
+      groups.map(([type]) => type),
+    );
+  });
+
+  it("conserve l'ordre des lignes dans un rayon et rabat les types vides sur « autres »", () => {
+    const groups = groupIngredientsByType([
+      ingredient({ ref: "a", name: "A", type: "" }),
+      ingredient({ ref: "b", name: "B", type: "sec" }),
+      ingredient({ ref: "c", name: "C", type: "sec" }),
+    ]);
+
+    expect(groups.map(([type]) => type)).toEqual(["sec", "autres"]);
+    expect(groups[0]![1].map((i) => i.ref)).toEqual(["b", "c"]);
+  });
+
+  it("rejette les types inconnus en fin, par ordre alphabétique de libellé", () => {
+    const groups = groupIngredientsByType([
+      ingredient({ ref: "z", name: "Z", type: "zebra" }),
+      ingredient({ ref: "a", name: "A", type: "alpha" }),
+      ingredient({ ref: "l", name: "L", type: "legumes" }),
+    ]);
+
+    expect(groups.map(([type]) => type)).toEqual(["legumes", "alpha", "zebra"]);
   });
 });

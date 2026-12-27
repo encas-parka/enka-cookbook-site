@@ -1298,7 +1298,7 @@
                             data-team-id={team.id}
                           />
                           <span class="label-text"
-                            >Afficher sur la page publique de
+                            >Publier sur
                             <strong>{team.name}</strong></span
                           >
                         </label>

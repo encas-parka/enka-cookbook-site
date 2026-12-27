@@ -330,8 +330,10 @@ _Avoid_: équipe publique (ambigu avec `teams.isPublic`, dormant)
 
 **Annuaire**:
 `/cantines`, liste des équipes publiées (nom, ville, région, résumé, lien vers
-la page), filtrable par région sans JavaScript (`?region=<slug>`). La vue
-filtrée n'est pas indexable (`noindex, follow`).
+la page), filtrable par région sans JavaScript (`?region=<slug>`) et,
+sur `/cantines`, instantanément via CSS (`:has` sur les radios de région,
+toutes les cartes étant présentes dans la page). La vue filtrée reste non
+indexable (`noindex, follow`).
 _Avoid_: répertoire
 
 **Demande de contact**:

@@ -5,16 +5,24 @@
  */
 
 :root {
-  --tp-bg: #fffdf9;
+  --tp-bg: oklch(96.5% 0.002 9.5);
+  --tp-primary-light: rgba(142, 18, 59, 0.22);
+  --tp-neutral: #1f2937;
+  --tp-neutral-light: rgba(31, 41, 55, 0.18);
+  --tp-shadow-dark: rgba(0, 0, 0, 0.55);
+  --tp-shadow-primary: rgba(142, 18, 59, 0.68);
   --tp-surface: #f8f2eb;
   --tp-surface-strong: #f0e6db;
-  --tp-text: #1f1a17;
-  --tp-muted: #5c534d;
-  --tp-line: #e3d9cf;
-  --tp-primary: #8e123b;
-  --tp-primary-dark: #6f0d2d;
-  --tp-accent: #b81742;
-  --tp-focus: #1a5fb4;
+  --tp-footer-bg: rgba(31, 41, 55, 1);
+  --tp-footer-text: rgba(229, 231, 235, 1);
+  --tp-footer-link: rgba(248, 165, 194, 1);
+  --tp-text: rgba(31, 26, 23, 1);
+  --tp-muted: rgba(92, 83, 77, 1);
+  --tp-line: rgba(227, 217, 207, 1);
+  --tp-primary: rgba(142, 18, 59, 1);
+  --tp-primary-dark: rgba(111, 13, 45, 1);
+  --tp-accent: rgba(184, 23, 66, 1);
+  --tp-focus: rgba(26, 95, 180, 1);
   --tp-radius: 0.75rem;
   --tp-gap: 1rem;
   --tp-reading: 65ch;
@@ -26,6 +34,11 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html,
+body {
+  overflow-x: hidden;
 }
 
 html {
@@ -87,6 +100,7 @@ a:hover {
 
 .page {
   flex: 1 0 auto;
+  min-height: 100vh;
   width: min(100% - 2rem, 78rem);
   margin-inline: auto;
   padding-block: clamp(1.25rem, 1rem + 2vw, 2.5rem);
@@ -188,6 +202,19 @@ p {
   align-items: end;
   gap: 0.75rem;
   margin-bottom: 1rem;
+  opacity: 0;
+  transform: scale(0.96);
+  transform-origin: center;
+  animation: tp-fade-zoom 0.6s ease-out both;
+  animation-delay: 0.7s;
+}
+
+.cards {
+  opacity: 1;
+  transform-origin: top;
+  transform: scaleY(0.2);
+  animation: tp-cards-unfold 0.4s cubic-bezier(1, 0.05, 0.48, 0.7) both;
+  animation-delay: 0.1s;
 }
 
 .filter-field {
@@ -459,9 +486,20 @@ p {
 
 .site-footer {
   margin-top: auto;
-  border-top: 1px solid var(--tp-line);
-  background: var(--tp-surface-strong);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--tp-footer-bg);
+  color: var(--tp-footer-text);
   padding: 1.25rem 1rem 1.75rem;
+}
+
+.site-footer a,
+.site-footer .footer-nav a {
+  color: var(--tp-footer-link);
+  text-decoration: none;
+}
+
+.site-footer a:hover {
+  color: #fff;
 }
 
 .footer-nav {
@@ -473,6 +511,12 @@ p {
   align-items: center;
 }
 
+@media (min-width: 48rem) {
+  .footer-nav {
+    flex-wrap: nowrap;
+  }
+}
+
 .footer-nav a {
   display: inline-flex;
   align-items: center;
@@ -482,8 +526,9 @@ p {
 .footer-brand {
   width: min(100%, 78rem);
   margin: 0.5rem auto 0;
-  color: var(--tp-muted);
+  color: var(--tp-footer-text);
   font-size: 0.9rem;
+  opacity: 0.75;
 }
 
 @media (min-width: 48rem) {
@@ -529,5 +574,648 @@ p {
   a {
     color: #000;
     text-decoration: underline;
+  }
+}
+
+.intro-stage {
+  min-height: 0;
+  margin-bottom: clamp(1.25rem, 1rem + 1vw, 2rem);
+}
+
+@media (min-width: 48rem) {
+  .intro-stage {
+    min-height: 50dvh;
+  }
+}
+
+.hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(1rem, 0.8rem + 1vw, 1.5rem);
+  align-items: stretch;
+  margin-bottom: 0;
+}
+
+@media (min-width: 48rem) {
+  .hero-row {
+    min-height: 0;
+    align-items: stretch;
+  }
+  .hero-banner {
+    text-align: left;
+  }
+  .hero-title,
+  .hero-subtitle {
+    text-align: right;
+  }
+  .hero-brand {
+    justify-content: flex-start;
+  }
+  .hero-actions {
+    justify-content: flex-end;
+  }
+}
+
+.hero-row > * {
+  flex: 1 1 22rem;
+  min-width: min(100%, 20rem);
+}
+
+.hero-banner,
+.info-card {
+  align-self: stretch;
+  transform-origin: top;
+  transform: scaleY(0.1);
+  animation: tp-unfold 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.hero-banner {
+  border: 8px solid var(--tp-primary-dark);
+  border-radius: calc(var(--tp-radius) + 0.25rem);
+  background: #fff;
+  box-shadow: 12px 12px 0 0 var(--tp-shadow-primary);
+  text-align: center;
+  animation-delay: 0s;
+}
+
+.info-card {
+  animation-delay: 0.2s;
+}
+
+.hero-banner .tp-fold {
+  flex: 1;
+  justify-content: center;
+}
+
+.info-card {
+  align-self: stretch;
+}
+
+.tp-fold {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+  min-height: 0;
+  animation: tp-landing 0.18s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.hero-banner .tp-fold {
+  animation-delay: 0.4s;
+}
+
+.info-card .tp-fold {
+  animation-delay: 0.6s;
+}
+
+.hero-brand {
+  justify-content: center;
+}
+
+.hero-actions {
+  justify-content: center;
+}
+
+.hero-brand {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.hero-logo {
+  width: 30vw;
+  max-width: 16rem;
+  min-width: 8rem;
+  height: auto;
+  flex-shrink: 0;
+  filter: drop-shadow(0 4px 10px rgba(184, 23, 66, 0.48));
+}
+
+.hero-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+}
+
+/* Delire "stroke-draw" pour le titre et le sous-titre du hero (texte SVG). */
+.animated-text {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  background: transparent;
+}
+
+.animated-text svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.animated-text text {
+  font-family: "Fredoka", "Sora", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 96px;
+  letter-spacing: 4px;
+  fill: var(--tp-primary);
+  stroke: var(--tp-primary-dark);
+  stroke-width: 5.5;
+  animation: stroke-draw 2.5s ease-in-out forwards;
+}
+
+.animated-text text.hero-title-svg {
+  font-size: 124px;
+}
+
+/* Ombre neutral du titre, apparait apres le dessin (translation bas-droite). */
+.animated-text text.hero-title-shadow {
+  font-size: 124px;
+  fill: var(--tp-neutral);
+  stroke: none;
+  opacity: 0;
+  transform: translate(0, 0);
+  animation: tp-shadow-appear 0.6s ease-out 2.5s forwards;
+}
+
+.animated-text text.hero-subtitle-svg {
+  font-size: 40px;
+  letter-spacing: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-text text {
+    animation: none;
+    fill: var(--tp-primary);
+    stroke: none;
+  }
+  .animated-text text.hero-title-shadow {
+    animation: none;
+    opacity: 1;
+    transform: translate(8px, 8px);
+  }
+}
+
+.hero-title {
+  margin: 0;
+  font-size: clamp(2.25rem, 1.9rem + 1.8vw, 3.25rem);
+  line-height: 1;
+}
+
+.hero-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: clamp(1.1rem, 1rem + 0.5vw, 1.4rem);
+  font-weight: 600;
+  color: var(--tp-muted);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: right;
+  margin-top: 3rem;
+}
+
+.button {
+  text-decoration: none;
+  box-shadow: 4px 4px 0 0 var(--tp-shadow-dark);
+}
+
+.button:hover {
+  transform: translate(1px, 1px);
+  box-shadow: 3px 3px 0 0 rgba(0, 0, 0, 0.3);
+}
+
+.button-primary {
+  background: var(--tp-primary);
+  color: #fff;
+  border-color: var(--tp-primary);
+}
+
+.button-primary:hover {
+  background: var(--tp-primary-dark);
+  border-color: var(--tp-primary-dark);
+  color: #fff;
+}
+
+.button-secondary {
+  background: #fff;
+  color: var(--tp-primary);
+  border: 2px solid var(--tp-primary);
+}
+
+.button-secondary:hover {
+  background: var(--tp-surface);
+  color: var(--tp-primary-dark);
+  border-color: var(--tp-primary-dark);
+}
+
+/* Encart / pep, sans titre ni liste, ombre epaisse bas-droite. */
+.info-card {
+  margin-bottom: clamp(1.25rem, 1rem + 1vw, 2rem);
+  border: 8px solid var(--tp-neutral);
+  border-radius: var(--tp-radius);
+  background: #fff;
+  box-shadow: 12px 12px 0 0 var(--tp-shadow-dark);
+  overflow: hidden;
+  transform-origin: top;
+}
+
+.info-card .tp-fold {
+  flex: 1;
+  justify-content: center;
+  padding: clamp(1.1rem, 0.95rem + 0.75vw, 1.5rem);
+}
+
+.info-card p {
+  margin: 0 0 0.85rem;
+  line-height: 1.65;
+}
+
+.info-card p:last-child {
+  margin-bottom: 0;
+}
+
+.keyword {
+  font-weight: 900;
+  font-size: 1.2rem;
+  position: relative;
+  display: inline-block;
+}
+
+/* Soulignement de la card info : traits qui se dessinent de droite a gauche,
+   un apres l'autre, apres le depliage de la carte. */
+.keyword::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0.15em;
+  width: 100%;
+  height: 8px;
+  background: currentColor;
+  transform-origin: right center;
+  transform: scaleX(0);
+  animation: tp-underline-rtl 0.55s ease-in-out both;
+}
+
+.info-card .keyword:nth-of-type(1)::after {
+  animation-delay: 0.85s;
+}
+.info-card .keyword:nth-of-type(2)::after {
+  animation-delay: 1s;
+}
+.info-card .keyword:nth-of-type(3)::after {
+  animation-delay: 1.15s;
+}
+.info-card .keyword:nth-of-type(4)::after {
+  animation-delay: 1.3s;
+}
+
+@keyframes tp-underline-rtl {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes stroke-draw {
+  0% {
+    fill: rgba(142, 18, 59, 0);
+    stroke: rgba(111, 13, 45, 1);
+    stroke-dasharray: 0 50%;
+    stroke-dashoffset: 25%;
+    stroke-width: 5.5;
+  }
+  70% {
+    fill: rgba(142, 18, 59, 0);
+    stroke: rgba(111, 13, 45, 1);
+  }
+  80% {
+    fill: rgba(142, 18, 59, 0);
+    stroke: rgba(111, 13, 45, 1);
+    stroke-width: 6.5;
+  }
+  100% {
+    fill: rgba(142, 18, 59, 1);
+    stroke: rgba(111, 13, 45, 0);
+    stroke-dasharray: 50% 0;
+    stroke-dashoffset: -25%;
+    stroke-width: 0;
+  }
+}
+
+@keyframes tp-shadow-appear {
+  from {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate(8px, 8px);
+  }
+}
+
+/* Dépliage vertical en cascade des deux blocs d'intro (rideau qui tombe).
+   On anime max-height (longueur interpolee lineairement par l'easing) plutot
+   que grid-template-rows: ce dernier souffre d'une resolution circulaire du
+   free space en container auto-sized, ce qui produit un palier au milieu. */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-banner {
+    animation: tp-unfold 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-delay: 0s;
+  }
+  .info-card {
+    animation: tp-unfold 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation-delay: 0.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-banner,
+  .info-card,
+  .cards,
+  .tp-fold,
+  .card {
+    transform: none;
+    opacity: 1;
+    overflow: visible;
+    animation: none;
+  }
+  .filters {
+    opacity: 1;
+    transform: none;
+  }
+  .keyword::after {
+    transform: scaleX(1);
+    animation: none;
+  }
+}
+
+@keyframes tp-unfold {
+  from {
+    transform: scaleY(0.02);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes tp-cards-unfold {
+  from {
+    transform: scaleY(0.02);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes tp-landing {
+  0% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes tp-fade-zoom {
+  from {
+    opacity: 0;
+    transform: scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.card {
+  position: relative;
+  overflow: hidden;
+  border: 0;
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: blur(2px);
+  box-shadow: 12px 12px 0 0 var(--tp-neutral);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.card-watermark {
+  position: absolute;
+  right: -3rem;
+  top: -3rem;
+  width: 20rem;
+  height: auto;
+  opacity: 0.57;
+  pointer-events: none;
+  user-select: none;
+}
+
+.card-title {
+  position: relative;
+  z-index: 1;
+}
+
+.card-title a {
+  text-decoration: underline;
+  text-decoration-thickness: 0.4em;
+  text-underline-offset: 0.2em;
+  color: var(--tp-primary-dark);
+  font-weight: 700;
+}
+
+.card-meta,
+.card-summary {
+  position: relative;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.65);
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.35rem;
+}
+
+.card-link {
+  position: relative;
+  z-index: 1;
+  text-align: right;
+  margin-top: 0.5rem;
+}
+
+.card-link a {
+  text-decoration: underline;
+  text-decoration-thickness: 0.6em;
+  text-underline-offset: 0.5em;
+  color: var(--tp-primary);
+  font-weight: 900;
+  padding: 0.25rem 1.2rem;
+  background: rgba(255, 255, 255, 0.65);
+  border-radius: 0.35rem;
+}
+
+.card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 14px 14px 0 0 var(--tp-neutral);
+}
+
+/* Filtre regions — radios stylises + filtrage CSS pur (sans JS). */
+.region-filter {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.region-radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.region-radios input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.region-radios label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--tp-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--tp-text);
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  box-shadow: 3px 3px 0 0 var(--tp-shadow-dark);
+}
+
+.region-radios input:checked + label {
+  background: oklch(40.7% 0.161 339.5);
+  color: #fff;
+  border-color: oklch(40.7% 0.161 339.5);
+}
+
+.region-radios input:focus-visible + label {
+  outline: 3px solid var(--tp-focus);
+  outline-offset: 2px;
+}
+
+/* Masquage CSS des cartes dont la region ne correspond pas. */
+.directory:has(#region-auvergne-rhone-alpes:checked)
+  .cards
+  .card:not([data-region="auvergne-rhone-alpes"]) {
+  display: none;
+}
+.directory:has(#region-bourgogne-franche-comte:checked)
+  .cards
+  .card:not([data-region="bourgogne-franche-comte"]) {
+  display: none;
+}
+.directory:has(#region-bretagne:checked)
+  .cards
+  .card:not([data-region="bretagne"]) {
+  display: none;
+}
+.directory:has(#region-centre-val-de-loire:checked)
+  .cards
+  .card:not([data-region="centre-val-de-loire"]) {
+  display: none;
+}
+.directory:has(#region-corse:checked) .cards .card:not([data-region="corse"]) {
+  display: none;
+}
+.directory:has(#region-grand-est:checked)
+  .cards
+  .card:not([data-region="grand-est"]) {
+  display: none;
+}
+.directory:has(#region-hauts-de-france:checked)
+  .cards
+  .card:not([data-region="hauts-de-france"]) {
+  display: none;
+}
+.directory:has(#region-ile-de-france:checked)
+  .cards
+  .card:not([data-region="ile-de-france"]) {
+  display: none;
+}
+.directory:has(#region-normandie:checked)
+  .cards
+  .card:not([data-region="normandie"]) {
+  display: none;
+}
+.directory:has(#region-nouvelle-aquitaine:checked)
+  .cards
+  .card:not([data-region="nouvelle-aquitaine"]) {
+  display: none;
+}
+.directory:has(#region-occitanie:checked)
+  .cards
+  .card:not([data-region="occitanie"]) {
+  display: none;
+}
+.directory:has(#region-pays-de-la-loire:checked)
+  .cards
+  .card:not([data-region="pays-de-la-loire"]) {
+  display: none;
+}
+.directory:has(#region-provence-alpes-cote-d-azur:checked)
+  .cards
+  .card:not([data-region="provence-alpes-cote-d-azur"]) {
+  display: none;
+}
+.directory:has(#region-guadeloupe:checked)
+  .cards
+  .card:not([data-region="guadeloupe"]) {
+  display: none;
+}
+.directory:has(#region-guyane:checked)
+  .cards
+  .card:not([data-region="guyane"]) {
+  display: none;
+}
+.directory:has(#region-martinique:checked)
+  .cards
+  .card:not([data-region="martinique"]) {
+  display: none;
+}
+.directory:has(#region-mayotte:checked)
+  .cards
+  .card:not([data-region="mayotte"]) {
+  display: none;
+}
+.directory:has(#region-la-reunion:checked)
+  .cards
+  .card:not([data-region="la-reunion"]) {
+  display: none;
+}
+
+/* Le bouton n'est utile qu'en repli (navigateur sans `:has()`). */
+.filters .button {
+  display: none;
+  background: #fff;
+  color: var(--tp-primary);
+  border: 2px solid var(--tp-primary);
+}
+
+@supports not (selector(:has(*))) {
+  .filters .button {
+    display: inline-flex;
   }
 }

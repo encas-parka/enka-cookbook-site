@@ -1,37 +1,86 @@
 {{define "body"}}
 <section class="directory">
-<header class="page-header">
-<h1>{{.heading}}</h1>
-<p class="page-meta">Les cantines solidaires publiées sur Enka Cookbook.</p>
-</header>
+  <div class="intro-stage">
+    <div class="hero-row">
+      <header class="hero-banner">
+        <div class="tp-fold">
+          <div class="hero-brand">
+            <img src="{{.assetBase}}/images/logo.svg" alt="Enka Cookbook" class="hero-logo">
+            <div class="hero-text">
+              <div class="animated-text" role="img" aria-label="Enka Cookbook — L'annuaire des cantines">
+                <svg viewBox="0 0 620 320" xmlns="http://www.w3.org/2000/svg">
+                  <title>Enka Cookbook</title>
+                  <text x="0" y="110" class="hero-title-shadow" aria-hidden="true">
+                    <tspan x="0" dy="0">Enka</tspan>
+                    <tspan x="0" dy="0.85em">Cookbook</tspan>
+                  </text>
+                  <text x="0" y="110" class="hero-title-svg">
+                    <tspan x="0" dy="0">Enka</tspan>
+                    <tspan x="0" dy="0.85em">Cookbook</tspan>
+                  </text>
+                  <text x="0" y="272" class="hero-subtitle-svg">L'annuaire des cantines</text>
+                </svg>
+              </div>
+              <div class="hero-actions">
+                <a class="button button-primary" href="{{.assetBase}}/recipe">Voir les recettes</a>
+                <a class="button button-secondary" href="{{.assetBase}}/">Créer votre compte</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
 
-<form class="filters" method="get" action="/cantines">
-<div class="filter-field">
-<label for="region">Région</label>
-<select id="region" name="region">
-<option value="">Toutes les régions</option>
-{{range .regionOptions}}
-<option value="{{.slug}}"{{if eq .slug $.selectedRegion}} selected{{end}}>{{.label}}</option>
-{{end}}
-</select>
-</div>
-<button type="submit" class="button">Filtrer</button>
-</form>
-{{if .showAllLink}}<p class="all-link"><a href="/cantines">Toutes les cantines</a></p>{{end}}
+      <aside class="info-card">
+        <div class="tp-fold">
+          <p>
+            <strong class="keyword">Enka Cookbook</strong>, c'est l'outil que se refile de cantine en cantine pour
+            planifier sans prise de tête. Tu organises tes menus sur plusieurs jours, tu calcules
+            <strong class="keyword">vos listes de course</strong> à partir des menus, tu
+            <strong class="keyword">gères le matos</strong> avec les potes, et ça s'imprime proprement
+            pour le tableau de la cuisine. Tout ça pensé pour des équipes
+            <strong class="keyword">autogérées</strong>, où personne n'a envie de passer ses soirées sur un
+            tableur.
+          </p>
+          <p>
+            Cette page répertorie les cantines qui ont décidé d'y partager les événements auxquels elles
+            participent. Fouille, pique des idées, et si le courant passe, passe-leur un coucou.
+          </p>
+        </div>
+      </aside>
+    </div>
+  </div>
 
-{{if .emptyMessage}}
-<p class="empty">{{.emptyMessage}}</p>
-{{else}}
-<ul class="cards">
-{{range .cards}}
-<li class="card">
-<h2 class="card-title"><a href="{{.pageUrl}}">{{.name}}</a></h2>
-{{if .meta}}<p class="card-meta">{{.meta}}</p>{{end}}
-{{if .summary}}<p class="card-summary">{{.summary}}</p>{{end}}
-<p class="card-link"><a href="{{.pageUrl}}">Voir la page de l'équipe</a></p>
-</li>
-{{end}}
-</ul>
-{{end}}
+  <form class="filters" method="get" action="/cantines">
+    <fieldset class="filter-field region-filter">
+      <legend>Région</legend>
+      <div class="region-radios">
+        <input type="radio" id="region-all" name="region" value="" {{if not .selectedRegion}} checked{{end}}>
+        <label for="region-all">Toutes les régions</label>
+        {{range .regionOptions}}
+        <input type="radio" id="region-{{.slug}}" name="region" value="{{.slug}}" {{if eq .slug $.selectedRegion}}
+          checked{{end}}>
+        <label for="region-{{.slug}}">{{.label}}</label>
+        {{end}}
+      </div>
+    </fieldset>
+    <button type="submit" class="button">Filtrer</button>
+  </form>
+  {{if .showAllLink}}<p class="all-link"><a href="/cantines">Toutes les cantines</a></p>{{end}}
+
+  {{if .emptyMessage}}
+  <p class="empty">{{.emptyMessage}}</p>
+  {{else}}
+  <ul class="cards">
+    {{range .cards}}
+    <li class="card" data-region="{{.region}}">
+      <img class="card-watermark" src="{{.assetBase}}/images/logo.svg" alt="" aria-hidden="true">
+      <h2 class="card-title"><a href="{{.pageUrl}}">{{.name}}</a></h2>
+      {{if .meta}}<p class="card-meta">{{.meta}}</p>{{end}}
+      {{if .summary}}<p class="card-summary">{{.summary}}</p>{{end}}
+      <p class="card-link"><a href="{{.pageUrl}}">Voir la page</a></p>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
 </section>
 {{end}}

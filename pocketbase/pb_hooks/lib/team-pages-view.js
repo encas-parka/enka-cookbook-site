@@ -178,10 +178,20 @@ function getRegionLabel(slug) {
   return "";
 }
 
-function regionOptions() {
-  return REGIONS.map(function (region) {
-    return { slug: region.slug, label: region.label };
-  });
+function regionOptions(pages) {
+  var present = {};
+  var source = Array.isArray(pages) ? pages : [];
+  for (var i = 0; i < source.length; i++) {
+    var region = String((source[i] && source[i].region) || "").trim();
+    if (isKnownRegion(region)) present[region] = true;
+  }
+  var result = [];
+  for (var j = 0; j < REGIONS.length; j++) {
+    if (present[REGIONS[j].slug]) {
+      result.push({ slug: REGIONS[j].slug, label: REGIONS[j].label });
+    }
+  }
+  return result;
 }
 
 function buildSocialMeta(title, description, canonical, baseUrl) {
@@ -503,7 +513,7 @@ function buildDirectoryModel(options) {
   model.cards = cards;
   model.filtered = Boolean(filteredRegion);
   model.selectedRegion = filteredRegion;
-  model.regionOptions = regionOptions();
+  model.regionOptions = regionOptions(sourcePages);
   model.showAllLink = Boolean(filteredRegion);
   model.emptyMessage =
     cards.length > 0

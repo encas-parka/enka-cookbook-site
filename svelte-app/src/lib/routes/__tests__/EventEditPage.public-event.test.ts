@@ -196,10 +196,17 @@ function publicBlock(target: HTMLElement): HTMLElement | null {
   return target.querySelector<HTMLElement>('[data-section="public-pages"]');
 }
 
-function teamToggle(target: HTMLElement, teamId: string): HTMLInputElement {
-  const input = target.querySelector<HTMLInputElement>(
+function teamToggleInput(
+  target: HTMLElement,
+  teamId: string,
+): HTMLInputElement | null {
+  return target.querySelector<HTMLInputElement>(
     `input[data-action="toggle-public-team"][data-team-id="${teamId}"]`,
   );
+}
+
+function teamToggle(target: HTMLElement, teamId: string): HTMLInputElement {
+  const input = teamToggleInput(target, teamId);
   if (!input) throw new Error(`Case de l'équipe ${teamId} introuvable`);
   return input;
 }
@@ -226,7 +233,7 @@ async function waitForToggleActionable(
 ): Promise<HTMLInputElement> {
   const input = await waitForTeamToggle(target, teamId);
   await waitForCondition(
-    () => teamToggle(target, teamId).disabled === false,
+    () => teamToggleInput(target, teamId)?.disabled === false,
     "case actionnable",
     400,
     flushSync,
@@ -518,7 +525,7 @@ describe("EventEditPage — événement publié par équipe", () => {
     const { target, actions } = await mountPage();
 
     await waitForCondition(
-      () => teamToggle(target, TEAM_A.id).checked === true,
+      () => teamToggleInput(target, TEAM_A.id)?.checked === true,
       "case cochée depuis l'événement persisté",
       400,
       flushSync,
@@ -528,7 +535,7 @@ describe("EventEditPage — événement publié par équipe", () => {
     teamToggle(target, TEAM_A.id).click();
     flushSync();
     await waitForCondition(
-      () => teamToggle(target, TEAM_A.id).checked === false,
+      () => teamToggleInput(target, TEAM_A.id)?.checked === false,
       "case décochée",
       400,
       flushSync,

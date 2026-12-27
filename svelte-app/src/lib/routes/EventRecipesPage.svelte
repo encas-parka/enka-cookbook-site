@@ -186,6 +186,12 @@
   let currentPage = $state(1);
   let sentinel = $state<HTMLElement | undefined>();
 
+  // Impression : `window.print()` n'imprime que le DOM monté, donc seule la
+  // tranche paginée. Le geste d'impression monte tout le périmètre filtré le
+  // temps du dialogue, puis replie à `afterprint` (docs/ui-conventions.md
+  // § Impression).
+  let printExpanded = $state(false);
+
   // État pour la recherche par ingrédient (un seul à la fois)
   let ingredientSearch = $state("");
 
@@ -342,6 +348,12 @@
   // Meals paginés pour le lazy loading
   const paginatedMeals = $derived(
     mealsToPaginate.slice(0, currentPage * pageSize),
+  );
+
+  // Meals réellement rendus : la tranche paginée, ou tout le périmètre filtré
+  // pendant une impression (voir `printRecipes`).
+  const visibleMeals = $derived(
+    printExpanded ? mealsToPaginate : paginatedMeals,
   );
 
   // Occurrences exportées : même périmètre filtré que l'affichage et l'impression.
@@ -628,10 +640,27 @@
   // NAVBAR CONFIGURATION
   // ============================================================================
 
-  /** Impression des recettes : même geste pour le header et l'overflow mobile. */
-  function printRecipes() {
+  /**
+   * Impression des recettes : même geste pour le header et l'overflow mobile.
+   *
+   * La pagination progressive ne rend qu'une tranche de repas : on monte
+   * d'abord tout le périmètre filtré, sinon la preview n'imprime que le repas
+   * chargé. Le repli se fait à `afterprint`, quand le dialogue est clos.
+   */
+  async function printRecipes() {
+    printExpanded = true;
+    await tick();
     window.print();
   }
+
+  // Retour à la tranche paginée une fois le dialogue d'impression clos.
+  $effect(() => {
+    if (!printExpanded) return;
+
+    const collapse = () => (printExpanded = false);
+    window.addEventListener("afterprint", collapse);
+    return () => window.removeEventListener("afterprint", collapse);
+  });
 
   /** Export Markdown des recettes visibles : même périmètre que l'impression. */
   function exportRecipes() {
@@ -1238,7 +1267,7 @@
                 </div>
               {:else}
                 <div class="space-y-8 print:space-y-0">
-                  {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
+                  {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
                     {const recipesMatchingSearch = $derived(
                       meal.recipes.filter((mr: any) =>
                         filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
@@ -1318,7 +1347,7 @@
                 </div>
               {:else}
                 <div class="space-y-10 print:space-y-0">
-                  {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
+                  {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
                     {const mealRecipesToDisplay = $derived(
                       urlFilter.recipeUuid
                         ? meal.recipes.filter(
@@ -1763,7 +1792,7 @@
                   </div>
                 {:else}
                   <div class="space-y-8 print:space-y-0">
-                    {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
+                    {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
                       {const recipesMatchingSearch = $derived(
                         meal.recipes.filter((mr: any) =>
                           filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
@@ -1845,7 +1874,7 @@
                   </div>
                 {:else}
                   <div class="space-y-10 print:space-y-0">
-                    {#each paginatedMeals as meal, mealIndex (meal.id || mealIndex)}
+                    {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
                       {const mealRecipesToDisplay = $derived(
                         urlFilter.recipeUuid
                           ? meal.recipes.filter(

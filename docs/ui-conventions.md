@@ -523,6 +523,14 @@ Conséquences pour une mise en page imprimée :
 - `print:hidden` retire ce qui n'a pas de sens sur papier (chrome, actions,
   surfaces interactives) ; `print-only` fait l'inverse. `print-xs`,
   `print-xxs`, `print-sm` réduisent un sous-arbre par `zoom`.
+- **Le papier n'imprime que le DOM monté.** Une liste en pagination
+  progressive (lazy loading par sentinelle, `slice(0, currentPage * pageSize)`)
+  ne livre à `window.print()` que la tranche visible à l'écran : un geste
+  d'impression doit d'abord monter tout le périmètre filtré, puis replier.
+  Motif : `EventRecipesPage` — un drapeau `printExpanded` qui élargit la
+  dérivation rendue, `await tick()` avant `window.print()`, repli sur
+  `afterprint`. Le périmètre imprimé égale alors celui de l'export Markdown
+  (même sélection filtrée).
 
 ## Icône + texte (alignement optique)
 

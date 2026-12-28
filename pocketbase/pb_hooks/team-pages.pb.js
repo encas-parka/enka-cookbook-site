@@ -4,7 +4,8 @@
  * Pages publiques d'equipes — hooks de `team_pages` et routes HTML publiques.
  *
  * Hooks (toute sauvegarde, API ou interne) :
- *   - `onRecordCreateRequest` : force `published = false`, `contactFormEnabled`
+ *   - `onRecordCreateRequest` : `published` vaut vrai seulement si le corps
+ *     l'envoie explicitement vrai (un brouillon par defaut), `contactFormEnabled`
  *     et `publicEventsEnabled` a vrai sauf envoi explicite de faux, et
  *     `slug = slugify(teams.name)` (slug client ignore, reserves suffixes,
  *     collisions `-2`, `-3`...) ;
@@ -41,7 +42,8 @@ onRecordCreateRequest(function (e) {
     body = {};
   }
 
-  record.set("published", false);
+  var publishedExplicit = body.published === true || body.published === "true";
+  record.set("published", publishedExplicit);
 
   var explicitFalse =
     body.contactFormEnabled === false || body.contactFormEnabled === "false";

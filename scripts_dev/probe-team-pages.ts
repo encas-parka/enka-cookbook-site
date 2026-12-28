@@ -7,7 +7,8 @@
  *   - migration `team_pages` appliquee (champs, regles, index uniques) ;
  *   - `onRecordCreateRequest` : slug force serveur (slug client ignore,
  *     reserves suffixes, collisions `-2`/`-3`, repli `equipe`, troncature 60,
- *     stable apres renommage), `published = false` force,
+ *     stable apres renommage), `published` faux par defaut et honore seulement
+ *     s'il est envoye explicitement vrai (publie sans nom refuse),
  *     `contactFormEnabled` par defaut vrai sauf faux explicite ;
  *   - `onRecordValidate` : publication sans region acceptee (region
  *     facultative), formulaire actif sans reponses par email et sans
@@ -579,6 +580,16 @@ async function main(): Promise<void> {
       [owner.id],
       [owner.id],
     );
+    const teamPublished = await createTeam(
+      "Publiee Directe",
+      [owner.id],
+      [owner.id],
+    );
+    const teamPublishedNoName = await createTeam(
+      "Publiee Sans Nom",
+      [owner.id],
+      [owner.id],
+    );
 
     async function createPageRaw(
       body: Record<string, unknown>,
@@ -612,7 +623,6 @@ async function main(): Promise<void> {
       department: "Ille-et-Vilaine",
       annonces: "Nous cherchons des bénévoles.\n\nVenez nombreux !",
       slug: "slug-client-ignore",
-      published: true,
     });
     const pageA = createdRecord(pageARes, "create-page-a");
     check(
@@ -623,9 +633,9 @@ async function main(): Promise<void> {
     );
     check(
       failures,
-      "create-published-force-false",
+      "create-published-default-false",
       !!pageA && pageA.published === false,
-      `published=${pageA?.published} (attendu false)`,
+      `published=${pageA?.published} (attendu false sans published explicite)`,
     );
     check(
       failures,
@@ -724,6 +734,33 @@ async function main(): Promise<void> {
       "create-page-draft",
       pageDraft?.slug === "brouillon-secret" && pageDraft?.published === false,
       `slug=${pageDraft?.slug} published=${pageDraft?.published}`,
+    );
+
+    const pagePublishedRes = await createPageRaw({
+      team: teamPublished.id,
+      name: "Cantine Publique",
+      published: true,
+    });
+    const pagePublished = createdRecord(
+      pagePublishedRes,
+      "create-page-published",
+    );
+    check(
+      failures,
+      "create-published-explicite-honore",
+      !!pagePublished && pagePublished.published === true,
+      `published=${pagePublished?.published} (attendu true avec published explicite)`,
+    );
+
+    const pagePublishedNoNameRes = await createPageRaw({
+      team: teamPublishedNoName.id,
+      published: true,
+    });
+    check(
+      failures,
+      "reject-create-published-sans-nom",
+      pagePublishedNoNameRes.status === 400,
+      `creation publiee sans nom public -> ${pagePublishedNoNameRes.status} ${pagePublishedNoNameRes.text.slice(0, 140)}`,
     );
 
     const pageRenameRes = await createPageRaw({ team: teamRename.id });

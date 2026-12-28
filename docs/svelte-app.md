@@ -292,19 +292,24 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   à l'équipe. **Carte de publication en tête**
   (`card bg-base-100 shadow-xl`, `data-role="public-page-publish-toggle"`) :
   titre `card-title` « Page publique » avec l'icône `Globe` et un vrai
-  interrupteur (`input.toggle.toggle-lg` adossé à `published`, libellé
-  `.toggle-row` « Page visible publiquement »), toujours rendu, désactivé avec
-  sa raison affichée (`data-role="publish-block-reason"`) quand le visiteur
-  n'est pas owner (hint des responsables), pendant un enregistrement ou une
-  bascule, quand le formulaire est sale (« Enregistrez vos modifications avant
-  de publier »), avant la fin du chargement, sans brouillon enregistré
-  (« Enregistrez la page pour pouvoir la publier »), si le nom public manque
-  ou si l'email de contact des réponses par email manque ; la publication reste confirmée par
-  `ConfirmModal` warning, et le switch revient à la valeur serveur si la
-  confirmation est annulée ou si l'écriture échoue (l'état serveur est la
-  source de vérité) ; le hint « Les changements sont visibles publiquement
-  d'ici 5 minutes. » vit dans la carte et se retrouve dans le toast de succès
-  d'enregistrement (cache edge `max-age=60, s-maxage=300`).
+  interrupteur (`input.toggle.toggle-lg` lié à `published`, libellé
+  `.toggle-row` « Page visible publiquement ») — **champ du formulaire** :
+  la bascule ne fait que modifier un champ, l'écriture de la publication est
+  l'enregistrement lui-même (contenu + `published` dans le même payload, à la
+  création comme à la mise à jour). Seuls le rôle, le chargement et l'écriture
+  en vol la désactivent (`data-role="publish-disabled-reason"` : non-owner,
+  « Chargement de la page… », « Enregistrement en cours… ») — jamais le
+  brouillon sale ni une validation. `ConfirmModal` warning « Publier la page
+  publique » seulement quand l'enregistrement fait passer la page de brouillon
+  à publiée (annuler ne touche à rien, le formulaire reste sale) ; masquer
+  n'est ni confirmé ni bloqué, même au formulaire invalide. Le badge et « Voir
+  la page publique » suivent l'état serveur (publié effectif), la bascule
+  porte l'intention non enregistrée. Le hint de la carte
+  (`data-role="publish-hint"`) suit l'état visé — publié : « La page deviendra
+  publique à l'enregistrement ; les changements sont visibles d'ici 5
+  minutes. » ; brouillon : « La page reste un brouillon, invisible
+  publiquement, jusqu'à sa publication. » — et le toast de succès suit l'état
+  enregistré (cache edge `max-age=60, s-maxage=300`).
   **Deux onglets sur la route** — `tablist`/`tab`/`tabpanel` `Contenu` et
   `Apparence` (`tabs tabs-border sm:tabs-lg font-bold`, icône `FileText` /
   `Palette` avant le libellé), flèches et Home/End, `tabindex` itinérant — un
@@ -353,8 +358,8 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   désactivé avec un hint quand le formulaire de contact est coupé, aucune
   réponse n'étant possible ; le champ `contactEmail` vit **sous** ce toggle et
   n'est rendu que lorsqu'il est coché et le formulaire actif — il n'est requis
-  pour publier que dans ce cas, `contactEmailValid` et `publishBlockReason`
-  suivant la même règle), **Textes des sections** (quatre titres une ligne —
+  pour publier que dans ce cas, `contactEmailValid` et la validation locale
+  d'enregistrement suivant la même règle), **Textes des sections** (quatre titres une ligne —
   `sectionAboutTitle`, `sectionAnnoncesTitle`, `sectionCantinesTitle`,
   `sectionContactTitle` ≤ 40 avec compteur — et l'intro du formulaire
   `contactFormIntro` en textarea ≤ 300, pré-remplis avec le texte par défaut
@@ -396,30 +401,33 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `pocketbase/pb_hooks/lib/team-pages-view.js` pour que les défauts et slugs
   client et serveur restent identiques.
   `Enregistrer` vit dans les actions navbar (« Page publique ») et s'active
-  **dès que le formulaire est sale** (`!dirty || saving || publishBusy ||
-  !loaded`) ; un seul envoi couvre les deux onglets et porte le payload
-  `TeamPageInput` (jamais `slug`, `team` ni `published`), bascule en multipart
+  **dès que le formulaire est sale** (`!dirty || saving || !loaded`, la
+  bascule de publication rend le formulaire sale) ; un seul envoi couvre les
+  deux onglets et porte le payload `TeamPageInput` (jamais `slug` ni `team` ;
+  `published` en fait partie), bascule en multipart
   quand un fichier est choisi ou retiré (un « Retirer » envoie le champ à
   chaîne vide) ; l'enregistrement relit le record rendu et recapture la
   baseline (URLs d'image résolues du serveur).
   **Validation réactive** : l'erreur d'un champ n'apparaît qu'après la
   première interaction avec ce champ (sortie ou modification) ou le premier
-  essai d'enregistrement, jamais au chargement ; au clic, une validation locale
-  ordonnée (nom public vide, puis email invalide si formulaire actif ; région
-  non validée) bloque l'écriture en cas d'échec : `fieldError` passe
+  essai d'enregistrement d'une page publiée, jamais au chargement ; au clic,
+  une validation locale ordonnée (nom public vide, puis email invalide si
+  formulaire actif et réponses par email ; région non validée) ne joue que
+  pour une page envoyée publiée (`published`, miroir d'`onRecordValidate`) —
+  un brouillon incomplet s'enregistre, masquer n'est jamais bloqué — et
+  bloque l'écriture en cas d'échec : `fieldError` passe
   `aria-invalid` et un message `role="alert"` sur le champ fautif, toast
   `toastService.error`, aucune écriture ; un champ bloquant situé dans l'autre
   onglet fait basculer sur cet onglet puis donner le focus au champ ; un échec
   serveur (mime ou taille d'image refusés) remonte au champ concerné et active
   l'onglet Apparence. Les autres échecs serveur/réseau passent par
-  `reportActionError`. `UnsavedChangesGuard` protège le dirty.
-  `pageValid` (nom non vide, email valide si formulaire activé) gouverne la
-  bascule de publication, pas l'enregistrement du brouillon. Publication
-  (record `team_pages` créé au premier enregistrement, brouillon, slug
-  serveur, états chargement / erreur + relance / absence « Pas encore de page
-  publique ») : `ConfirmModal` warning, raisons de blocage listées plus haut ;
-  la région n'est pas un motif de blocage ; le serveur reste autoritaire
-  (mêmes règles à la publication). Le modal `TeamDetailModal.svelte` garde **Membres**,
+  `reportActionError`. `UnsavedChangesGuard` protège le dirty, bascule
+  comprise. Publication : le record `team_pages` est créé au premier
+  enregistrement (brouillon par défaut, publié si la bascule est cochée), slug
+  serveur ; états chargement / erreur + relance / absence « Pas encore de page
+  publique — enregistrez pour la créer. » ; la région n'est pas un motif de
+  blocage ; le serveur reste autoritaire (mêmes règles à l'enregistrement).
+  Le modal `TeamDetailModal.svelte` garde **Membres**,
   **Invitations** et **Paramètres** (nom et description internes : légendes
   « Nom (interne) » / « Description (interne) », sous-label « Visible
   uniquement par les membres de l'équipe — jamais publiée. » ; non-owner en

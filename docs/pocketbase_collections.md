@@ -553,7 +553,7 @@ sitemap et aux données internes (emails de contact).
 | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `team`              | relation mono `teams` | requis ; immuable sur update                                                                                                  |
 | `slug`              | text                | requis, unique, pattern ci-dessus, max 60 ; **généré côté serveur** à la création (`teams.name`), immuable ensuite           |
-| `published`         | bool                | défaut faux ; **forcé faux à la création** (la publication est une écriture explicite `published = true`)                      |
+| `published`         | bool                | défaut faux ; **honoré seulement s'il est envoyé explicitement vrai** — à la création comme à la mise à jour, la publication voyage avec l'enregistrement du formulaire |
 | `name`              | text                | max 50 ; nom public affiché (page, annuaire, titre, JSON-LD, merci) ; **requis pour publier**                                 |
 | `city`              | text                | max 50 ; ville publique (titre, meta, annuaire, JSON-LD `addressLocality`)                                                    |
 | `department`        | text                | max 60 ; libellé libre du département tel que saisi (ex. Gironde), aucune liste serveur ; omis des meta s'il est vide         |
@@ -607,9 +607,11 @@ Hooks (`pocketbase/pb_hooks/team-pages.pb.js`, tag `team_pages`) :
 - **`onRecordCreateRequest`** : force `slug = slugify(teams.name)` (patron
   `lib/team-page-slug.js` — NFD/diacritiques → ASCII minuscules, `-`, troncature
   ≤ 60, repli `equipe`, slugs réservés `contact`/`merci` suffixés, collision →
-  `-2`, `-3`… calculée sur la base unique), force `published = false` et pose
-  `contactFormEnabled = true` et `publicEventsEnabled = true` sauf envoi
-  explicite de `false`. Mesuré sur 0.41.1 : s'exécute avant la validation du
+  `-2`, `-3`… calculée sur la base unique), pose `published` à vrai seulement
+  si le corps l'envoie explicitement vrai (`true` JSON ou `"true"` en
+  multipart), faux sinon, et pose `contactFormEnabled = true` et
+  `publicEventsEnabled = true` sauf envoi explicite de `false`. Une création
+  publiée sans nom public est refusée par `onRecordValidate`. Mesuré sur 0.41.1 : s'exécute avant la validation du
   champ requis, tout `slug` client est ignoré ; le superuser passe aussi par le
   hook.
 - **`onRecordValidate`** (toute sauvegarde) : bornes `name` ≤ 50, `city` ≤ 50,

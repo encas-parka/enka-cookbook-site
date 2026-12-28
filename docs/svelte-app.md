@@ -242,7 +242,7 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   les variables absentes au démarrage) : `ENKA_BASE_URL` — origine du serveur
   Svelte de l'arbre (`http://localhost:5173` par défaut, le port dédié d'un
   arbre secondaire sinon), `ENKA_PUBLIC_CONTACT_EMAIL=contact@enka-cookbook.app`,
-  `ENKA_CONTACT_MAIL_DRY_RUN=1`. Sans les deux premières, pages et aperçu
+  `ENKA_CONTACT_MAIL_DRY_RUN=1`. Sans les deux premières, pages
   répondent 500 en échec fermé.
 - **Service worker** : `vite.config.ts::pwaConfig.workbox.navigateFallbackDenylist`
   = `[/^\/cantines(\/|$)/, /^\/(sitemap\.xml|confidentialite(\.html)?)$/]` — la
@@ -332,14 +332,7 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   public ou email de contact manquant/invalide ; la région n'est plus un motif
   de blocage ; le serveur reste autoritaire (mêmes règles à la publication).
   Lien public construit depuis
-  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`). **Aperçu**
-  (`TeamPagePreviewModal.svelte`) : état enregistré uniquement,
-  `fetchTeamPagePreview(slug)` (`pb-team-pages.ts`) — `fetch` brut
-  authentifié (`pb.baseURL`, `Authorization: <jeton brut>`, le SDK ne sait pas
-  lire du HTML), 401 convergé vers `notifyAuthRefusal`
-  (`$lib/db-sync/auth-refusal`), 403/404 en message dans la modale — posé en
-  `srcdoc` d'une `iframe sandbox="allow-same-origin"` sans `allow-scripts`,
-  pas de `blob:`. Le modal `TeamDetailModal.svelte` garde **Membres**,
+  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`). Le modal `TeamDetailModal.svelte` garde **Membres**,
   **Invitations** et **Paramètres** (nom et description internes : légendes
   « Nom (interne) » / « Description (interne) », sous-label « Visible
   uniquement par les membres de l'équipe — jamais publiée. » ; non-owner en

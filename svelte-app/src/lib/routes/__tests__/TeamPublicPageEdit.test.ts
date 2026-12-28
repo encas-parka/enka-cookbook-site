@@ -27,7 +27,6 @@
  *    contact manquant/invalide (formulaire actif), région facultative, permise
  *    sans email quand le formulaire est désactivé ;
  *  - bascule Publier/Masquer confirmée et badge ;
- *  - aperçu : fetch authentifié, iframe sandbox sans allow-scripts ;
  *  - garde de sortie si dirty (UnsavedChangesGuard).
  */
 
@@ -199,13 +198,6 @@ function action(target: HTMLElement, name: string): HTMLButtonElement {
   return el;
 }
 
-function mockFetch(response: Response) {
-  return vi.spyOn(globalThis, "fetch").mockResolvedValue(response);
-}
-
-const PREVIEW_HTML =
-  '<!doctype html><html lang="fr"><head><title>Aperçu enregistré</title></head><body><h1>Résumé enregistré</h1></body></html>';
-
 beforeEach(() => {
   const fake = currentFakePb();
   fake.reset();
@@ -293,9 +285,6 @@ describe("TeamPublicPageEdit — accès et états de lecture", () => {
     ).toContain("Pas encore de page publique");
     expect(
       target.querySelector('[data-section="public-page-link"]'),
-    ).toBeNull();
-    expect(
-      target.querySelector('[data-action="public-page-preview"]'),
     ).toBeNull();
     expect(target.querySelector('[data-action="toggle-publish"]')).toBeNull();
     expect(target.querySelector('[data-role="public-page-slug"]')).toBeNull();
@@ -828,66 +817,6 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
         target.querySelector('[data-action="open-public-page"]'),
       ).toBeNull();
     });
-  });
-});
-
-describe("TeamPublicPageEdit — aperçu", () => {
-  it("fetch authentifié, iframe sandbox sans allow-scripts, état enregistré", async () => {
-    const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord({ summary: "Résumé enregistré" })]);
-    const fetchSpy = mockFetch(new Response(PREVIEW_HTML, { status: 200 }));
-
-    const target = mountPage();
-    await waitForForm(target);
-
-    setInputValue(
-      field<HTMLTextAreaElement>(target, "public-page-summary"),
-      "Brouillon local non enregistré",
-    );
-
-    action(target, "public-page-preview").click();
-    flushSync();
-
-    await vi.waitFor(() => {
-      expect(
-        target.querySelector('[data-role="preview-frame"]'),
-      ).not.toBeNull();
-    });
-    flushSync();
-
-    const iframe = target.querySelector<HTMLIFrameElement>(
-      '[data-role="preview-frame"]',
-    )!;
-    const sandbox = iframe.getAttribute("sandbox") ?? "";
-    expect(sandbox).toContain("allow-same-origin");
-    expect(sandbox).not.toContain("allow-scripts");
-    const srcdoc = iframe.getAttribute("srcdoc") ?? iframe.srcdoc;
-    expect(srcdoc).toBe(PREVIEW_HTML);
-    expect(srcdoc).not.toContain("Brouillon local non enregistré");
-
-    const [url, init] = fetchSpy.mock.calls[0]!;
-    expect(String(url)).toContain(
-      "/api/enka/team-page-preview/cantine-du-port",
-    );
-    expect(init?.headers).toEqual({ Authorization: "test-token" });
-  });
-
-  it("403 : message dans la modale, aucun srcdoc", async () => {
-    const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord()]);
-    mockFetch(new Response("{}", { status: 403 }));
-
-    const target = mountPage();
-    await waitForForm(target);
-    action(target, "public-page-preview").click();
-    flushSync();
-
-    await vi.waitFor(() => {
-      expect(
-        target.querySelector('[data-role="preview-error"]'),
-      ).not.toBeNull();
-    });
-    expect(target.querySelector('[data-role="preview-frame"]')).toBeNull();
   });
 });
 

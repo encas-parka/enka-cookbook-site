@@ -17,14 +17,9 @@
  *    bouton de lien ;
  *  - `region` est facultative, y compris à la publication ; le résumé public
  *    est borné à 250 caractères ;
- *  - l'aperçu `GET /api/enka/team-page-preview/{slug}` rend du HTML : le SDK
- *    parse toujours la réponse en JSON (`Client.send`), d'où un `fetch`
- *    authentifié brut qui ne passe pas par `pb.afterSend` — le refus 401 est
- *    convergé vers le canal `auth-refusal` comme le fait `afterSend`.
  */
 
 import { pb } from "$lib/db-sync/pb-sync";
-import { notifyAuthRefusal } from "$lib/db-sync/auth-refusal";
 import type {
   TeamPagesRecord,
   TeamPagesRegionOptions,
@@ -92,20 +87,6 @@ export class TeamPageAuthRequiredError extends Error {
   constructor() {
     super("Authentification requise pour modifier la page publique");
     this.name = "TeamPageAuthRequiredError";
-  }
-}
-
-/**
- * Échec de lecture de l'aperçu. `status` vaut le statut HTTP (401/403/404/…)
- * ou `0` pour une panne de transport — l'UI traduit en message lisible.
- */
-export class TeamPagePreviewError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "TeamPagePreviewError";
-    this.status = status;
   }
 }
 
@@ -232,75 +213,4 @@ export async function setTeamPagePublished(
 ): Promise<TeamPage> {
   requireUserId();
   return pb.collection(COLLECTION).update<TeamPage>(pageId, { published });
-}
-
-// ===========================================================================
-//  APERÇU (HTML brut authentifié)
-// ===========================================================================
-
-/**
- * Lit le HTML d'aperçu de la page publique (état enregistré, owner seul).
- *
- * `fetch` authentifié brut, base `pb.baseURL`, en-tête `Authorization` = jeton
- * brut comme le SDK : `pb.send` parse la réponse en JSON et rendrait `{}` sur
- * du HTML. Sur 401, le refus est annoncé par le canal `auth-refusal` (même
- * canal que `pb.afterSend`) ; 403/404/réseau lèvent `TeamPagePreviewError`.
- */
-export async function fetchTeamPagePreview(slug: string): Promise<string> {
-  const base = (pb.baseURL as string | undefined) ?? "";
-  const token = pb.authStore.token;
-  const headers: Record<string, string> = {};
-  if (token) headers.Authorization = token;
-
-  let response: Response;
-  try {
-    response = await fetch(
-      `${base}/api/enka/team-page-preview/${encodeURIComponent(slug)}`,
-      { method: "GET", headers },
-    );
-  } catch {
-    throw new TeamPagePreviewError(
-      0,
-      "Impossible de charger l'aperçu : serveur injoignable.",
-    );
-  }
-
-  if (response.status === 401) {
-    if (token === pb.authStore.token && pb.authStore.record) {
-      notifyAuthRefusal(
-        Object.assign(new Error("401 Unauthorized"), { status: 401 }),
-      );
-    }
-    throw new TeamPagePreviewError(
-      401,
-      "Session expirée : reconnectez-vous pour voir l'aperçu.",
-    );
-  }
-  if (response.status === 403) {
-    throw new TeamPagePreviewError(
-      403,
-      "L'aperçu est réservé aux responsables de l'équipe.",
-    );
-  }
-  if (response.status === 404) {
-    throw new TeamPagePreviewError(
-      404,
-      "Aperçu introuvable : enregistrez d'abord la page publique.",
-    );
-  }
-  if (!response.ok) {
-    throw new TeamPagePreviewError(
-      response.status,
-      "Impossible de charger l'aperçu de la page publique.",
-    );
-  }
-
-  try {
-    return await response.text();
-  } catch {
-    throw new TeamPagePreviewError(
-      0,
-      "Impossible de charger l'aperçu : réponse illisible.",
-    );
-  }
 }

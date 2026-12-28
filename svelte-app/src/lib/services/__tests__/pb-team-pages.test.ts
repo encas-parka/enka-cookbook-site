@@ -27,14 +27,12 @@ import { db } from "$lib/db-sync/pb-sync";
 import { setAuthRefusalListener } from "$lib/db-sync/auth-refusal";
 import {
   createTeamPage,
-  fetchTeamPagePreview,
   getTeamPage,
   isTeamPageRegion,
   isValidTeamPageContactEmail,
   setTeamPagePublished,
   TEAM_PAGE_REGIONS,
   TeamPageAuthRequiredError,
-  TeamPagePreviewError,
   updateTeamPage,
   type TeamPageInput,
 } from "$lib/services/pb-team-pages";
@@ -310,70 +308,5 @@ describe("pb-team-pages — validations partagées", () => {
     expect(isValidTeamPageContactEmail("a@b.test\r\nBcc: x@y.test")).toBe(
       false,
     );
-  });
-});
-
-describe("fetchTeamPagePreview", () => {
-  function mockFetch(response: Response | (() => Promise<never>)) {
-    const spy = vi.spyOn(globalThis, "fetch");
-    if (typeof response === "function") {
-      spy.mockImplementation(response);
-    } else {
-      spy.mockResolvedValue(response);
-    }
-    return spy;
-  }
-
-  it("lit le HTML brut avec l'en-tête Authorization brut et rend le texte", async () => {
-    const spy = mockFetch(
-      new Response("<!doctype html><html><body>aperçu</body></html>", {
-        status: 200,
-        headers: { "Content-Type": "text/html; charset=utf-8" },
-      }),
-    );
-
-    const html = await fetchTeamPagePreview("cantine-du-port");
-
-    expect(html).toContain("aperçu");
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [url, init] = spy.mock.calls[0]!;
-    expect(String(url)).toBe("/api/enka/team-page-preview/cantine-du-port");
-    expect(init?.method).toBe("GET");
-    expect(init?.headers).toEqual({ Authorization: "test-token" });
-  });
-
-  it("401 : erreur typée et refus annoncé sur le canal auth-refusal", async () => {
-    const listener = vi.fn();
-    setAuthRefusalListener(listener);
-    mockFetch(new Response("{}", { status: 401 }));
-
-    const err = await fetchTeamPagePreview("cantine-du-port").catch((e) => e);
-
-    expect(err).toBeInstanceOf(TeamPagePreviewError);
-    expect((err as TeamPagePreviewError).status).toBe(401);
-    expect(listener).toHaveBeenCalledTimes(1);
-  });
-
-  it("403 / 404 / 500 : erreur typée avec le statut, sans refus d'auth", async () => {
-    const listener = vi.fn();
-    setAuthRefusalListener(listener);
-
-    for (const status of [403, 404, 500]) {
-      vi.restoreAllMocks();
-      mockFetch(new Response("{}", { status }));
-      const err = await fetchTeamPagePreview("cantine-du-port").catch((e) => e);
-      expect(err).toBeInstanceOf(TeamPagePreviewError);
-      expect((err as TeamPagePreviewError).status).toBe(status);
-    }
-    expect(listener).not.toHaveBeenCalled();
-  });
-
-  it("panne de transport : status 0", async () => {
-    mockFetch(() => Promise.reject(new TypeError("Failed to fetch")));
-
-    const err = await fetchTeamPagePreview("cantine-du-port").catch((e) => e);
-
-    expect(err).toBeInstanceOf(TeamPagePreviewError);
-    expect((err as TeamPagePreviewError).status).toBe(0);
   });
 });

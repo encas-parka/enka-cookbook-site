@@ -157,9 +157,11 @@ l'événement.
   porte le filtre grossier `PUBLISHED_EVENTS_FILTER` (un filtre PocketBase sur
   JSON n'est pas fiable) ; le rendu filtre ensuite par `id` présent dans
   `publicTeams`.
-- **Rendu** : `/cantines/{slug}`, le sitemap (`<lastmod>`), l'aperçu et le
+- **Rendu** : `/cantines/{slug}`, le sitemap (`<lastmod>`) et le
   re-rendu du formulaire de contact listent l'événement pour une équipe dont
   l'`id` est dans `publicTeams` seulement.
 - **Backfill** : les événements `listedPublicly = true` reçoivent une entrée par
   équipe de leurs `events.teams` (l'intersection qui pilotait le rendu ; une
   équipe introuvable est ignorée ; sans équipe, le miroir retombe à faux).
+
+Amendement — aperçu retiré le 28-12-2026.

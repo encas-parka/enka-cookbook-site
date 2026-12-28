@@ -70,8 +70,6 @@ interface ViewModel {
     eventCovers: string;
     eventLocation: string;
   };
-  preview?: boolean;
-  metaCsp?: string;
   assetBase?: string;
   filtered?: boolean;
   selectedRegion?: string;
@@ -247,35 +245,6 @@ describe("buildTeamPageModel", () => {
     expect(serialized).not.toContain("secret-page@enka.test");
     expect(serialized).not.toContain("user-secret");
     expect(serialized).not.toContain("owner-secret");
-  });
-
-  it("apercu : non indexable, sans canonical ni action, assets absolus et CSP meta", () => {
-    const preview = pageModel({ preview: true });
-
-    expect(preview.preview).toBe(true);
-    expect(preview.robots).toBe("noindex");
-    expect(preview.canonical).toBe("");
-    expect(preview.contactAction).toBe("");
-    expect(preview.assetBase).toBe(BASE);
-    expect(preview.metaCsp).toContain("default-src 'none'");
-    expect(preview.metaCsp).toContain("style-src 'self'");
-    expect(preview.metaCsp).not.toContain("frame-ancestors");
-    // Contenu et metadonnees sociales restent ceux de la page enregistree.
-    expect(preview.title).toBe("Cantine du Port — Rennes | Enka Cookbook");
-    expect(preview.og).toMatchObject({
-      url: "https://enka.test/cantines/cantine-du-port",
-      image: "https://enka.test/images/og-default.png",
-    });
-
-    const publicPage = pageModel();
-    expect(publicPage.preview).toBe(false);
-    expect(publicPage.robots).toBe("");
-    expect(publicPage.canonical).toBe(
-      "https://enka.test/cantines/cantine-du-port",
-    );
-    expect(publicPage.contactAction).toBe("/cantines/cantine-du-port/contact");
-    expect(publicPage.assetBase).toBe("");
-    expect(publicPage.metaCsp).toBe("");
   });
 
   it("pilote la section Nous contacter par contactFormEnabled", () => {

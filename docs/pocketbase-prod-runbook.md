@@ -171,7 +171,7 @@ one-off bâti sur l'image PB.
 | Délivrabilité email         | DNS + `_params`     | SPF/DKIM/DMARC du domaine d'envoi, expéditeur surveillé ; tester Proton, GMX et Riseup avant l'annonce |
 | Clés legacy navigateur      | app               | `appwrite-user-*`, `cookieFallback`, `enka-cutover-resolved` conservées pendant la fenêtre de stabilité |
 | `ENKA_REVIEW_DIGEST_ENABLED`| env du service      | `1` pour activer le cron du digest                                                     |
-| `ENKA_PUBLIC_CONTACT_EMAIL` | env du service      | adresse de contact de l'association (pied de page public, page de confidentialité) ; échec fermé 500 des pages HTML publiques et de l'aperçu si absente/invalide ; doit être égale aux `mailto:` de `svelte-app/public/confidentialite.html` (§ 10) |
+| `ENKA_PUBLIC_CONTACT_EMAIL` | env du service      | adresse de contact de l'association (pied de page public, page de confidentialité) ; échec fermé 500 des pages HTML publiques si absente/invalide ; doit être égale aux `mailto:` de `svelte-app/public/confidentialite.html` (§ 10) |
 | `ENKA_CONTACT_MAIL_DRY_RUN` | env de dev seulement | `1` : aucun SMTP, succès simulé loggé pour la notification et la réponse à une demande de contact ; jamais en prod |
 | `TZ`                        | env du service      | `Europe/Paris` (heure murale des crons serveur : digest `0 7 * * *`, purge des demandes `30 3 * * *` ; le prédicat des dates publiques d'événements est indépendant du fuseau du processus) |
 | Backups                     | `_params`           | S3/R2 activé, rétention, alerte d'échec (SMTP requis)                                  |
@@ -381,7 +381,7 @@ configure pas.
   n'emmènent jamais par sv-router sur ces chemins.
 - `robots.txt` et `confidentialite.html` restent servis par Nginx depuis les
   assets SPA (`svelte-app/public/`).
-- `/api/*` (aperçu `GET /api/enka/team-page-preview/{slug}`, réponse `POST
+- `/api/*` (réponse `POST
   /api/enka/contact-reply`, crons) reste routé vers PocketBase, hors cache
   edge.
 - La conversation à jeton et son POST ne sont jamais cachés : leurs réponses
@@ -394,12 +394,12 @@ configure pas.
   et `Path(/sitemap.xml)` : *Eligible*, *Edge TTL* suit l'origine
   (`Cache-Control: public, max-age=60, s-maxage=300` ; `s-maxage` pilote le
   cache edge, la fraîcheur d'un changement publié est bornée à ≤ 5 min).
-- `404`, erreurs, `303`, `405` et l'aperçu portent `Cache-Control: no-store`.
+- `404`, erreurs, `303`, `405` portent `Cache-Control: no-store`.
   Le 429 porte un `Cache-Control` vide côté PocketBase : vérifier au smoke que
   POST, 404 et 429 ne sont **pas** servis depuis le cache (`cf-cache-status`
   différent de `HIT`). Un 404 non caché rend une première publication visible
   immédiatement.
-- `/api/*` reste hors de l'allowlist de cache (aperçu et réponse).
+- `/api/*` reste hors de l'allowlist de cache (réponse).
 - `robots.txt` (ligne `Sitemap: https://<domaine-prod>/sitemap.xml` — valeur
   actuelle de repli `https://enka-cookbook.app/sitemap.xml`, à figer au
   déploiement) est cachable par défaut : purger `/robots.txt` après toute
@@ -414,7 +414,7 @@ configure pas.
   sert aux URLs absolues (canonical, Open Graph, sitemap, liens des emails) et
   le lien public affiché côté SPA est construit depuis `window.location.origin`.
   Absente ou invalide → 500 + log sur `/cantines`, `/cantines/{slug}`,
-  `/sitemap.xml` et l'aperçu, et sur `POST /api/enka/contact-reply` en mode
+  `/sitemap.xml`, et sur `POST /api/enka/contact-reply` en mode
   défaut (bouton/lien vers `/cantines/{slug}/conversation/{token}` requis —
   échec fermé 500, transaction avortée). Exceptions : `POST
   /cantines/{slug}/contact` valide enregistre la demande et redirige en
@@ -424,7 +424,7 @@ configure pas.
   l'association, portée par le pied de page public (liens Annuaire,
   Confidentialité, email) et le canal de droits. Absente ou invalide → 500 +
   log sur les pages HTML publiques (annuaire, page, 404 attrape-tout, `/merci`,
-  re-rendu d'erreurs du POST) et l'aperçu ; le sitemap XML ne rend pas le pied
+  re-rendu d'erreurs du POST) ; le sitemap XML ne rend pas le pied
   de page et n'en dépend pas. Le pied de page ne l'omet jamais silencieusement.
   Elle doit être **égale** à l'adresse recopiée à la main dans
   `svelte-app/public/confidentialite.html` (voir § 10.5).

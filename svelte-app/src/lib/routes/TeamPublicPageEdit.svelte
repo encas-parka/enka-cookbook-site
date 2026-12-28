@@ -10,7 +10,7 @@
    * bascule explicite confirmée par `ConfirmModal`.
    */
   import { untrack } from "svelte";
-  import { Copy, ExternalLink, Eye, Globe, Save, Store } from "@lucide/svelte";
+  import { Copy, ExternalLink, Globe, Save, Store } from "@lucide/svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -34,7 +34,6 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import TeamPublicPageFields from "$lib/components/teams/TeamPublicPageFields.svelte";
-  import TeamPagePreviewModal from "$lib/components/teams/TeamPagePreviewModal.svelte";
 
   const teamId = $derived(String(route.params.teamId ?? ""));
   const team = $derived(teamId ? teamsStore.getTeamById(teamId) : undefined);
@@ -60,8 +59,6 @@
   let saving = $state(false);
   let publishBusy = $state(false);
   let confirmPublishToggle = $state(false);
-  let previewOpen = $state(false);
-  let previewSlug = $state<string | null>(null);
   let validationError = $state<{
     role: string;
     text: string;
@@ -269,16 +266,6 @@
     } finally {
       publishBusy = false;
     }
-  }
-
-  function openPreview() {
-    if (!page) return;
-    previewSlug = page.slug;
-    previewOpen = true;
-  }
-
-  function closePreview() {
-    previewOpen = false;
   }
 
   function retryLoad() {
@@ -496,15 +483,6 @@
               <Copy size={16} />
               Copier le lien public
             </button>
-            <button
-              type="button"
-              class="btn btn-sm btn-outline"
-              data-action="public-page-preview"
-              onclick={openPreview}
-            >
-              <Eye size={16} />
-              Aperçu
-            </button>
           </div>
         </section>
       {/if}
@@ -534,9 +512,3 @@
     onCancel={() => (confirmPublishToggle = false)}
   />
 {/if}
-
-<TeamPagePreviewModal
-  isOpen={previewOpen}
-  slug={previewSlug}
-  onClose={closePreview}
-/>

@@ -1,5 +1,5 @@
 /**
- * Sonde runtime — pages publiques d'equipes : lecture, edition/apercu,
+ * Sonde runtime — pages publiques d'equipes : lecture, edition,
  * formulaire de contact, stockage et RGPD.
  *
  * Prouve le branchement reel des hooks, gabarits, routes, cron et regles
@@ -55,7 +55,7 @@
  *     bornes de dates publiques (jour meme, veille, fin, interne ignore,
  *     minuit Paris/UTC), statuts annule/proposition/archive, decoche qui
  *     conserve les champs publics, equipe non publiee, sitemap `<lastmod>`
- *     (evenements publies inclus, retires exclus), apercu owner.
+ *     (evenements publies inclus, retires exclus).
  *
  * SÉCURITÉ DES DONNÉES : la sonde copie `pb_data` ET `pb_migrations` (et
  * `pb_hooks`) dans un répertoire jetable, pointe `--migrationsDir` sur la
@@ -1205,151 +1205,6 @@ async function main(): Promise<void> {
         !pageHtml.includes("alert("),
       `${scriptTags.length} balise(s) script, uniquement JSON-LD`,
     );
-
-    // --- 6b. Apercu owner -------------------------------------------------
-    const previewPath = `/api/enka/team-page-preview/${pageSlug}`;
-    const previewAnon = await request(previewPath);
-    check(
-      failures,
-      "preview-401-anonyme",
-      previewAnon.status === 401,
-      `anonyme -> ${previewAnon.status}`,
-    );
-
-    const previewMember = await request(previewPath, {
-      token: member.token,
-    });
-    const previewOther = await request(previewPath, { token: other.token });
-    check(
-      failures,
-      "preview-403-non-owner",
-      previewMember.status === 403 && previewOther.status === 403,
-      `membre -> ${previewMember.status}, tiers -> ${previewOther.status}`,
-    );
-
-    const previewOwner = await request(previewPath, { token: owner.token });
-    const previewHtml = previewOwner.text;
-    check(
-      failures,
-      "preview-200-owner-headers",
-      previewOwner.status === 200 &&
-        header(previewOwner, "content-type") === "text/html; charset=utf-8" &&
-        header(previewOwner, "cache-control") === "no-store" &&
-        header(previewOwner, "x-robots-tag") === "noindex" &&
-        header(previewOwner, "content-security-policy") === CSP &&
-        header(previewOwner, "x-content-type-options") === "nosniff" &&
-        header(previewOwner, "referrer-policy") ===
-          "strict-origin-when-cross-origin" &&
-        !previewOwner.headers.has("set-cookie"),
-      `status=${previewOwner.status}, content-type="${header(previewOwner, "content-type")}", cache="${header(previewOwner, "cache-control")}", x-robots="${header(previewOwner, "x-robots-tag")}", csp=${header(previewOwner, "content-security-policy") === CSP}, set-cookie=${previewOwner.headers.has("set-cookie")}`,
-    );
-    const previewCspMatch =
-      /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(
-        previewHtml,
-      );
-    const previewCspContent = (previewCspMatch?.[1] ?? "").replace(
-      /&#39;/g,
-      "'",
-    );
-    check(
-      failures,
-      "preview-meta-csp-noindex",
-      previewCspContent ===
-        "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'" &&
-        previewHtml.includes('<meta name="robots" content="noindex">') &&
-        !previewHtml.includes('rel="canonical"'),
-      `meta CSP="${previewCspContent}", meta robots noindex=${previewHtml.includes('content="noindex"')}, canonical absent=${!previewHtml.includes('rel="canonical"')}`,
-    );
-    check(
-      failures,
-      "preview-assets-absolus",
-      previewHtml.includes(`href="${baseUrlEnv}/team-pages.css"`) &&
-        previewHtml.includes(`href="${baseUrlEnv}/fonts/sora.css"`) &&
-        previewHtml.includes(`href="${baseUrlEnv}/images/favicon.png"`) &&
-        previewHtml.includes(`content="${baseUrlEnv}/images/og-default.png"`) &&
-        previewHtml.includes(`href="${baseUrlEnv}/cantines"`) &&
-        previewHtml.includes(`href="${baseUrlEnv}/confidentialite.html"`),
-      `css=${previewHtml.includes(`href="${baseUrlEnv}/team-pages.css"`)}, polices=${previewHtml.includes(`href="${baseUrlEnv}/fonts/sora.css"`)}, favicon=${previewHtml.includes(`href="${baseUrlEnv}/images/favicon.png"`)}, og=${previewHtml.includes(`content="${baseUrlEnv}/images/og-default.png"`)}`,
-    );
-    check(
-      failures,
-      "preview-formulaire-neutralise",
-      previewHtml.includes('class="contact-form"') &&
-        !/<form[^>]*\saction=/.test(previewHtml) &&
-        !previewHtml.includes('action="/cantines/'),
-      `form present=${previewHtml.includes('class="contact-form"')}, action absent=${!/<form[^>]*\saction=/.test(previewHtml)}`,
-    );
-    check(
-      failures,
-      "preview-contenu-enregistre",
-      previewHtml.includes("<h1>Cantine du Port Élégance</h1>") &&
-        previewHtml.includes("Cuisine solidaire chaque jeudi.") &&
-        previewHtml.includes("Nous cuisinons ensemble.") &&
-        previewHtml.includes("Nous contacter") &&
-        !previewHtml.includes("equipe-a@example.test") &&
-        !previewHtml.includes(owner.email),
-      `titre=${previewHtml.includes("<h1>Cantine du Port Élégance</h1>")}, resume=${previewHtml.includes("Cuisine solidaire chaque jeudi.")}, email equipe absent=${!previewHtml.includes("equipe-a@example.test")}`,
-    );
-
-    const previewUnknown = await request(
-      "/api/enka/team-page-preview/slug-inconnu",
-      { token: owner.token },
-    );
-    check(
-      failures,
-      "preview-slug-inconnu-404",
-      previewUnknown.status === 404,
-      `inconnu -> ${previewUnknown.status}`,
-    );
-
-    if (pageDraft) {
-      const draftV1 = await patchPage(pageDraft.id, {
-        summary: "Brouillon v1",
-        body: "Texte brouillon",
-        region: "bretagne",
-        contactEmail: "brouillon@example.test",
-      });
-      const draftPreviewV1 = await request(
-        "/api/enka/team-page-preview/brouillon-secret",
-        { token: owner.token },
-      );
-      const draftPublic = await request("/cantines/brouillon-secret");
-      const draftMember = await request(
-        "/api/enka/team-page-preview/brouillon-secret",
-        { token: member.token },
-      );
-      check(
-        failures,
-        "preview-brouillon-owner-200",
-        draftV1.status === 200 &&
-          draftPreviewV1.status === 200 &&
-          draftPreviewV1.text.includes("Brouillon v1") &&
-          draftPreviewV1.text.includes("Texte brouillon") &&
-          draftPreviewV1.text.includes(
-            '<meta name="robots" content="noindex">',
-          ) &&
-          draftPublic.status === 404 &&
-          draftMember.status === 403,
-        `patch=${draftV1.status}, apercu brouillon=${draftPreviewV1.status}, page publique=${draftPublic.status}, apercu membre=${draftMember.status}`,
-      );
-
-      const draftV2 = await patchPage(pageDraft.id, {
-        summary: "Brouillon v2",
-      });
-      const draftPreviewV2 = await request(
-        "/api/enka/team-page-preview/brouillon-secret",
-        { token: owner.token },
-      );
-      check(
-        failures,
-        "preview-etat-enregistre",
-        draftV2.status === 200 &&
-          draftPreviewV2.status === 200 &&
-          draftPreviewV2.text.includes("Brouillon v2") &&
-          !draftPreviewV2.text.includes("Brouillon v1"),
-        `patch=${draftV2.status}, apercu=${draftPreviewV2.status}, v2=${draftPreviewV2.text.includes("Brouillon v2")}, v1 absent=${!draftPreviewV2.text.includes("Brouillon v1")}`,
-      );
-    }
 
     // Page avec formulaire desactive
     const formOffSlug = "sans-formulaire";
@@ -2636,9 +2491,6 @@ async function main(): Promise<void> {
     if (pageA) {
       const hideRes = await patchPage(pageA.id, { published: false });
       const hiddenPublic = await request(`/cantines/${pageSlug}`);
-      const hiddenPreview = await request(previewPath, {
-        token: owner.token,
-      });
       check(
         failures,
         "masquer-page-404",
@@ -2646,9 +2498,8 @@ async function main(): Promise<void> {
           hideRes.json?.published === false &&
           hiddenPublic.status === 404 &&
           header(hiddenPublic, "cache-control") === "no-store" &&
-          header(hiddenPublic, "x-robots-tag") === "noindex" &&
-          hiddenPreview.status === 200,
-        `patch published=false -> ${hideRes.status}, page publique -> ${hiddenPublic.status}, apercu owner d'une page masquee -> ${hiddenPreview.status}`,
+          header(hiddenPublic, "x-robots-tag") === "noindex",
+        `patch published=false -> ${hideRes.status}, page publique -> ${hiddenPublic.status}`,
       );
     }
 
@@ -3175,21 +3026,6 @@ async function main(): Promise<void> {
       `page B=${publicBBeforeUnpublishRes.status}/${publicBBeforeUnpublishRes.text.includes(publicMultiName)}, page A=${publicAMultiRes.text.includes(publicMultiName)}`,
     );
 
-    const previewPublicRes = await request(
-      `/api/enka/team-page-preview/${slugPublicA}`,
-      { token: owner.token },
-    );
-    check(
-      failures,
-      "preview-evenement-publie-visible",
-      previewPublicRes.status === 200 &&
-        previewPublicRes.text.includes(publicMainName) &&
-        previewPublicRes.text.includes(publicDescV2) &&
-        previewPublicRes.text.includes(publicMainLocation) &&
-        !previewPublicRes.text.includes(internalMarker2),
-      `status=${previewPublicRes.status}, nom=${previewPublicRes.text.includes(publicMainName)}, interne=${previewPublicRes.text.includes(internalMarker2)}`,
-    );
-
     const todayEventName = "Cantine Publique Aujourdhui";
     const yesterdayEventName = "Cantine Publique Veille";
     const endTodayEventName = "Cantine Publique Fin Jour J";
@@ -3655,7 +3491,6 @@ async function main(): Promise<void> {
     const noBasePage = await request(`/cantines/${pageSlug}`);
     const noBaseSitemap = await request("/sitemap.xml");
     const noBaseNotFound = await request("/cantines/foo/bar");
-    const noBasePreview = await request(previewPath, { token: owner.token });
     const noBaseMerci = await request(merciPath);
     const noBaseErrorPost = await request(contactPath, {
       method: "POST",
@@ -3688,11 +3523,10 @@ async function main(): Promise<void> {
         noBasePage.status === 500 &&
         noBaseSitemap.status === 500 &&
         noBaseNotFound.status === 404 &&
-        noBasePreview.status === 500 &&
         noBaseMerci.status === 200 &&
         noBaseErrorPost.status === 200 &&
         header(noBaseErrorPost, "cache-control") === "no-store",
-      `/cantines=${noBaseDirectory.status}, page=${noBasePage.status}, sitemap=${noBaseSitemap.status}, 404=${noBaseNotFound.status}, apercu=${noBasePreview.status}, merci=${noBaseMerci.status}, erreurs POST=${noBaseErrorPost.status}`,
+      `/cantines=${noBaseDirectory.status}, page=${noBasePage.status}, sitemap=${noBaseSitemap.status}, 404=${noBaseNotFound.status}, merci=${noBaseMerci.status}, erreurs POST=${noBaseErrorPost.status}`,
     );
     check(
       failures,
@@ -3716,9 +3550,6 @@ async function main(): Promise<void> {
     const noContactPage = await request(`/cantines/${pageSlug}`);
     const noContactNotFound = await request("/cantines/foo/bar");
     const noContactSitemap = await request("/sitemap.xml");
-    const noContactPreview = await request(previewPath, {
-      token: owner.token,
-    });
     const noContactMerci = await request(merciPath);
     const noContactErrorPost = await request(contactPath, {
       method: "POST",
@@ -3749,10 +3580,9 @@ async function main(): Promise<void> {
         noContactPage.status === 500 &&
         noContactNotFound.status === 500 &&
         noContactSitemap.status === 200 &&
-        noContactPreview.status === 500 &&
         noContactMerci.status === 500 &&
         noContactErrorPost.status === 500,
-      `/cantines=${noContactDirectory.status}, page=${noContactPage.status}, 404=${noContactNotFound.status}, sitemap=${noContactSitemap.status} (sitemap non concerne), apercu=${noContactPreview.status}, merci=${noContactMerci.status}, erreurs POST=${noContactErrorPost.status}`,
+      `/cantines=${noContactDirectory.status}, page=${noContactPage.status}, 404=${noContactNotFound.status}, sitemap=${noContactSitemap.status} (sitemap non concerne), merci=${noContactMerci.status}, erreurs POST=${noContactErrorPost.status}`,
     );
     check(
       failures,

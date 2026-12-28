@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{block "title" .}}{{.title}}{{end}}</title>
-{{if .metaCsp}}<meta http-equiv="Content-Security-Policy" content="{{.metaCsp}}">{{end}}
 {{if .metaDescription}}<meta name="description" content="{{.metaDescription}}">{{end}}
 {{if .robots}}<meta name="robots" content="{{.robots}}">{{end}}
 {{if .canonical}}<link rel="canonical" href="{{.canonical}}">{{end}}

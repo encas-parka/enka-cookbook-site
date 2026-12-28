@@ -1084,7 +1084,7 @@ facultative, utilisée par le filtre de l'annuaire).
   max des pages publiées, omis sans donnée ; omis quand aucune donnée).
 - **Échec fermé** : `ENKA_BASE_URL` (origine canonique de la SPA, sans slash
   final) ou `ENKA_PUBLIC_CONTACT_EMAIL` absente/invalide → 500 + log serveur
-  sur les pages HTML publiques et l'aperçu (le sitemap ne dépend que de
+  sur les pages HTML publiques (le sitemap ne dépend que de
   `ENKA_BASE_URL`). Aucun repli silencieux vers un autre domaine ou l'omission
   du pied de page.
 - Découverte : lien « Cantines » dans `HeaderNav` vers la page rendue par
@@ -1093,14 +1093,6 @@ facultative, utilisée par le filtre de l'annuaire).
   une navigation SPA sans route (404) ; `target` impose la navigation document.
   Liens pied de page (annuaire, `confidentialite.html`, email association),
   liens croisés annuaire ↔ pages d'équipe.
-- Aperçu owner : `GET /api/enka/team-page-preview/{slug}` rend le même HTML
-  (`preview: true`, canonical omis, formulaire neutralisé sans `action`,
-  `noindex`, `no-store`, CSP en en-tête et en `<meta>`, assets absolus), affiché
-  par la SPA dans une `iframe sandbox="allow-same-origin"` en `srcdoc` (sans
-  `allow-scripts`). La SPA lit ce HTML par un `fetch` authentifié brut (base
-  `pb.baseURL`, `Authorization: <jeton brut>`), le SDK parsant les réponses en
-  JSON.
-
 ### Formulaire public et demande de contact
 
 - Champs : `senderName` (≤ 100), `senderEmail` (≤ 254), `subject` (objet

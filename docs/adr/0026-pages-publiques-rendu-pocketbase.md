@@ -38,8 +38,8 @@ Hugo legacy a été retiré ; aucune dépendance ajoutée au dépôt n'est souha
    les règles), ce qui garde brouillons, `contactEmail`, membres et owners hors
    des surfaces publiques. `teams.isPublic` reste dormant, sans réutilisation.
 3. **Cache edge et URL absolues.** Les réponses publiques portent
-   `Cache-Control: public, max-age=60, s-maxage=300` ; 404, erreurs, 303 et
-   aperçu sont `no-store` (+ `X-Robots-Tag: noindex` pour 404, merci, aperçu) ;
+   `Cache-Control: public, max-age=60, s-maxage=300` ; 404, erreurs et 303 sont
+   `no-store` (+ `X-Robots-Tag: noindex` pour 404, merci) ;
    aucun `Set-Cookie`. Une base publique `ENKA_BASE_URL` (URL canonique de la
    SPA, sans slash final) produit canonical, OG et sitemap ; échec fermé en
    500 + log quand elle manque ou est invalide, de même que
@@ -118,3 +118,5 @@ vers PocketBase. Le lien « Cantines » de `HeaderNav` porte désormais
 `target="_blank" rel="noopener noreferrer"` : la navigation document est réelle
 et la page publique s'ouvre à côté de l'app. La décision (pages publiques
 servies par PocketBase, hors coque SPA) est inchangée.
+
+Amendement — aperçu retiré le 28-12-2026.

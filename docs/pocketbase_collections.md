@@ -545,7 +545,7 @@ La page est un **objet public à part entière** : son rendu ne lit plus aucun
 champ de `teams` (`name`, `city`, `department`, `annonces`, `region`, `summary`,
 `body` viennent tous de la page) ; la relation `team` ne sert qu'à
 l'appartenance (règles API owners), au slug de création, au `lastmod` du
-sitemap et aux données internes (owners de l'aperçu, emails de contact).
+sitemap et aux données internes (emails de contact).
 
 | Champ               | Type                | Rôle / contrainte                                                                                                              |
 | ------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -1023,7 +1023,7 @@ catalogue pour le troisième) — périmètre de mesure, pas une règle universe
 | `materiel-loan-trace.pb.js`                | materiel_loan, onRecordUpdateRequest            | Journal `modifications` append-only **atomique** (transaction du hook, fusion par `entryId` sur le stocké frais, acteur + action dérivés côté serveur) + tampon de clôture `completedAt`/`completedBy*` — voir § Collection `materiel_loan` — traçabilité des acteurs |
 | `materiel-loan-projection.pb.js`           | materiel_loan, onRecordCreate/Update/DeleteRequest | Projection `event_materiel` des lignes de prêt (membres seulement, `ownerId.members ~ auth` ; superuser, auth hors `users` et non-membres ignorés) : garde `eventId` créé/changé sous prédicat participant avant `e.next()`, puis plan `upsert` (relecture fraîche) ou `remove` par `loanId` dans la transaction — voir § Projection serveur `event_materiel` |
 | `event-loan-reduce.pb.js`                  | POST `/api/enka/event-loan-reduce`              | Baisse seule (jamais de hausse) des items d'un prêt d'une autre équipe par un participant de l'événement lié, jour client borné, planificateur `event-materiel-projection.js` en mode `reduce` dans la transaction (allocation mise à jour ou retirée, header auto vide supprimé, header manuel intact) — voir § Route `event-loan-reduce` |
-| `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, `/api/enka/team-page-preview/{slug}`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire et prochaines cantines par défaut), validation de publication (nom public, email si formulaire actif ; région facultative), rendu HTML `$template` de l'annuaire, des pages publiées, du sitemap et de l'aperçu owner — voir § Routes des pages publiques d'équipes |
+| `team-pages.pb.js`                         | hooks `team_pages` + GET `/cantines`, `/cantines/{slug}`, `/sitemap.xml`, attrape-tout `/cantines/{path...}` | Création (slug serveur, brouillon, formulaire et prochaines cantines par défaut), validation de publication (nom public, email si formulaire actif ; région facultative), rendu HTML `$template` de l'annuaire, des pages publiées et du sitemap — voir § Routes des pages publiques d'équipes |
 | `team-contact.pb.js`                       | POST/GET `/cantines/{slug}/contact`, GET `/cantines/{slug}/merci`, GET/POST `/cantines/{slug}/conversation/{token}`, POST `/api/enka/contact-reply`, cron `purge_team_contact_requests` | Formulaire public (honeypot, validation dont objet et type/date d'événement, stockage `new` avec `messages: []`, `subject` et `replyToken` serveur, notification owners ∪ opt-in, 303), re-rendu d'erreurs 200, page merci, conversation par lien à jeton (page minimale date/canal, réponse visiteur appendue, notification équipe, 303 `?envoye=1`), réponse par email transactionnelle (sujet construit, bouton/lien ou opt-out `Reply-To` contactEmail), purge de rétention 12 mois — voir § Routes des pages publiques d'équipes |
 | `events-public-fields.pb.js`               | events, `onRecordValidate`                      | Normalise `publicTeams` (dédoublonné, `name` forcé depuis `teams`, équipe inconnue retirée, 50 max), force `listedPublicly = publicTeams` non vide ; `listedPublicly = true` exige `publicDateStart` et `publicDateEnd ≥ publicDateStart` (400 + message) ; bornes des textes publics portées par le schéma (`max`) |
 | `borrower-loan-create.pb.js`               | materiel_loan, `onRecordCreateRequest`          | Autorité de la création d'une Demande d'emprunt par un non-membre : emprunteur actif exigé (403), champs forcés, `eventId` accepté sous prédicat participant (`eventName` forcé serveur), validation (dates, items, stock exploitable, notes ≤ 500, plafond 5 `asked`), projection planifiée dans la transaction — § Collection `materiel_loan` |
@@ -1236,7 +1236,6 @@ HTML, aucune redirection en v1.
 | `GET /cantines/{slug}/contact` | 405 `text/plain` `no-store` + `noindex` + `Allow: POST` si page publiée avec formulaire ; 404 HTML sinon |
 | `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (titre sur le nom public `team_pages.name`, `no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
 | `GET /cantines/{path...}` | attrape-tout → 404 HTML autonome « Page introuvable » (`no-store`, `noindex`) |
-| `GET /api/enka/team-page-preview/{slug}` | auth requise (401) + owner (403) ; 404 si pas de record/équipe ; 200 HTML aperçu (`no-store`, `noindex`, formulaire sans `action`, `<meta http-equiv="Content-Security-Policy">` dans le document, URLs d'assets absolues via la base publique) ; échec fermé 500 sur `ENKA_BASE_URL`/`ENKA_PUBLIC_CONTACT_EMAIL` absentes |
 | `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis 1..2000 LF + trim via `lib/team-contact.js`) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, génère `replyToken` s'il manque (enregistrements antérieurs), email au visiteur (`From` = `getSenderAddress()`, sujet `Re : ` + `buildContactSubject` avec repli « Re : votre demande à {team.name} », corps échappé) ; défaut : `Reply-To` = `mailer.getSenderAddress()` (no-reply) + bouton « Répondre à l'équipe » vers `/cantines/{slug}/conversation/{token}` (`ENKA_BASE_URL` requis, échec fermé 500) ; opt-out `team_pages.replyViaContactEmail = true` : `Reply-To` = `contactEmail`, pas de bouton, phrase de réponse directe (`replyByEmail`) ; ajout `{ at, author: "team", byName, body, emailOk: true }` à `messages`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
 
 **En-têtes.** Pages publiques 200 : `Content-Type: text/html; charset=utf-8`,
@@ -1247,14 +1246,14 @@ frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`,
 max-age=60, s-maxage=300`. Route de conversation à jeton :
 `Referrer-Policy: no-referrer` (le jeton ne fuit pas par le `Referer`),
 `no-store` et `noindex` sur toutes ses réponses. 404, erreurs, 303, 405 et
-aperçu : `Cache-Control: no-store` ; `X-Robots-Tag: noindex` sur 404, merci,
-aperçu, 405 et conversation.
+conversation : `Cache-Control: no-store` ; `X-Robots-Tag: noindex` sur 404, merci,
+405 et conversation.
 
 **Échec fermé (`ENKA_BASE_URL`, `ENKA_PUBLIC_CONTACT_EMAIL`).**
 `ENKA_BASE_URL` absente/invalide → 500 JSON/HTML + log sur `/cantines`,
-`/cantines/{slug}`, `/sitemap.xml` et l'aperçu ; `ENKA_PUBLIC_CONTACT_EMAIL`
+`/cantines/{slug}`, `/sitemap.xml` ; `ENKA_PUBLIC_CONTACT_EMAIL`
 absente/invalide → 500 + log sur les pages HTML publiques (annuaire, page,
-404 attrape-tout) et l'aperçu ; `/sitemap.xml` ne rend pas le pied de page et
+404 attrape-tout) ; `/sitemap.xml` ne rend pas le pied de page et
 n'en dépend pas. Le `POST /contact` valide stocke et redirige en relatif même
 sans les deux (notification sautée avec log) ; son re-rendu d'erreurs 200
 exige `ENKA_PUBLIC_CONTACT_EMAIL` (mention CNIL et canal de droits). La

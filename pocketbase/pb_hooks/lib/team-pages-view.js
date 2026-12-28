@@ -29,15 +29,6 @@ var OG_IMAGE_ALT = "Enka Cookbook — cantines solidaires";
 var DIRECTORY_PATH = "/cantines";
 var PRIVACY_PATH = "/confidentialite.html";
 var META_DESCRIPTION_MAX = 160;
-/**
- * CSP portee par `<meta http-equiv="Content-Security-Policy">` dans le
- * document d'apercu (les en-tetes HTTP de la reponse API ne s'appliquent pas
- * au document `srcdoc`). `frame-ancestors` est ignore en meta : omis ici,
- * porte par l'en-tete HTTP de la route d'apercu.
- */
-var PREVIEW_CSP =
-  "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'";
-
 var REGIONS = [
   { slug: "auvergne-rhone-alpes", label: "Auvergne-Rhône-Alpes" },
   { slug: "bourgogne-franche-comte", label: "Bourgogne-Franche-Comté" },
@@ -230,8 +221,6 @@ function baseModel(associationEmail) {
     og: null,
     twitter: null,
     jsonLd: null,
-    preview: false,
-    metaCsp: "",
     /** Prefixe des URLs d'assets (vide en page publique = relatif). */
     assetBase: "",
   };
@@ -262,8 +251,6 @@ function genericMetaDescription(teamName, city) {
  *                 location }` (champs publics uniquement, dates deja
  *                 formatees par la lib)
  * @param {Date}   [options.now]
- * @param {boolean} [options.preview] apercu owner : non indexable, sans
- *                 canonical ni action de formulaire, assets absolus
  * @param {boolean} [options.errorPage] re-rendu 200 du formulaire en erreur :
  *                 non indexable, sans canonical/OG/Twitter/JSON-LD (aucune
  *                 URL absolue : la base publique peut manquer)
@@ -278,7 +265,6 @@ function buildTeamPageModel(options) {
   var pageInput = input.page || {};
   var baseUrl = String(input.baseUrl || "").replace(/\/+$/, "");
   var associationEmail = String(input.associationEmail || "");
-  var preview = input.preview === true;
   var errorPage = input.errorPage === true;
   var slug = String(pageInput.slug || "");
   var name = cleanText(pageInput.name);
@@ -302,8 +288,7 @@ function buildTeamPageModel(options) {
     summary || body || genericMetaDescription(name, city),
     META_DESCRIPTION_MAX,
   );
-  var canonical =
-    preview || errorPage ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
+  var canonical = errorPage ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
   var pageUrl = baseUrl + DIRECTORY_PATH + "/" + slug;
   var social = buildSocialMeta(title, metaDescription, pageUrl, baseUrl);
 
@@ -385,10 +370,8 @@ function buildTeamPageModel(options) {
   model.title = title;
   model.metaDescription = metaDescription;
   model.canonical = canonical;
-  model.robots = preview || errorPage ? "noindex" : "";
-  model.preview = preview;
-  model.metaCsp = preview ? PREVIEW_CSP : "";
-  model.assetBase = preview ? baseUrl : "";
+  model.robots = errorPage ? "noindex" : "";
+  model.assetBase = "";
   model.og = errorPage ? null : social.og;
   model.twitter = errorPage ? null : social.twitter;
   model.jsonLd = errorPage ? null : organization;
@@ -406,7 +389,7 @@ function buildTeamPageModel(options) {
     pageUrl: pageUrl,
   };
   model.contactFormEnabled = contactFormEnabled;
-  model.contactAction = preview ? "" : DIRECTORY_PATH + "/" + slug + "/contact";
+  model.contactAction = DIRECTORY_PATH + "/" + slug + "/contact";
   model.contactValues = contactValues;
   model.contactErrors = contactErrors;
   model.contactErrorList = contactErrorList;
@@ -650,7 +633,6 @@ module.exports = {
   isKnownRegion: isKnownRegion,
   getRegionLabel: getRegionLabel,
   truncateText: truncateText,
-  PREVIEW_CSP: PREVIEW_CSP,
   buildTeamPageModel: buildTeamPageModel,
   buildConversationModel: buildConversationModel,
   buildDirectoryModel: buildDirectoryModel,

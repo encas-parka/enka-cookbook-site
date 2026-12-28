@@ -238,6 +238,16 @@ Un composant, posé au-dessus du titre de la page :
   (écriture, toast, puis verrou rendu) ; en cas d'échec (hors ligne, validation,
   serveur), l'aperçu s'ouvre quand même avec le brouillon et le verrou
   conservés. Un autosave en vol diffère la demande (`pendingManualSave`).
+- **Création de document dans le panneau** (pages événement) : le bouton
+  Nouveau du panneau et celui du bloc de page ouvrent la surface en mode
+  création (`documentsAccess.startCreate()`), sans route. Le formulaire occupe
+  le corps (modale sur mobile), pré-coché sur le tag de la page ; le pied
+  partagé porte Annuler / Créer (`DocumentsEditActions.submitLabel`). Aucun
+  bail : le document n'existe pas encore ; `createEventDocument` sous une clé
+  d'intention par ouverture du formulaire. Toute sortie passe par la garde du
+  brouillon (`DocumentDraftConfirm`). En cas de succès, le nouveau document est
+  sélectionné et l'aperçu revient. La route `/event/:id/document/create` reste
+  pour la page de liste des documents.
 - **Guard sur toute surface d'édition** : `UnsavedChangesGuard` avec
   `shouldProtect` branché sur le `dirty` de l'onglet actif.
 - **Bail d'édition** : une page d'édition (recette, document d'équipe, document

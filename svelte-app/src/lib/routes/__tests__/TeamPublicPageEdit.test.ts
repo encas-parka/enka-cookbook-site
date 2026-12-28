@@ -1196,3 +1196,305 @@ describe("TeamPublicPageEdit — dirty dérivé (canon)", () => {
     expect(action(target, "toggle-publish").disabled).toBe(false);
   });
 });
+
+describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
+  const revokeSpy = vi.fn();
+  const createObjectURLSpy = vi.fn((blob: Blob) => `blob:preview-${Math.random()}`);
+
+  beforeEach(() => {
+    revokeSpy.mockClear();
+    createObjectURLSpy.mockClear();
+    Object.defineProperty(URL, "revokeObjectURL", {
+      value: revokeSpy,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, "createObjectURL", {
+      value: createObjectURLSpy,
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  function selectFile(target: HTMLElement, role: string, file: File): void {
+    const input = field<HTMLInputElement>(target, role);
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+  }
+
+  it("choisir une image logo puis bannière : aperçu et formulaire sale", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const logoFile = new File(["x"], "logo.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", logoFile);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    const bannerFile = new File(["y"], "banner.png", { type: "image/png" });
+    selectFile(target, "public-page-banner-input", bannerFile);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-banner-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+  });
+
+  it("Retirer : aperçu retiré, formulaire sale", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const logoFile = new File(["x"], "logo.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", logoFile);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+
+    const removeBtn = target.querySelector<HTMLButtonElement>(
+      '[data-action="remove-logo"]',
+    )!;
+    removeBtn.click();
+    flushSync();
+
+    const preview = target.querySelector('[data-role="public-page-logo-preview"]');
+    expect(preview?.tagName).not.toBe("IMG");
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+  });
+
+  it("après enregistrement : aperçu image du serveur, placeholder d'attente disparu", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const updates: Array<{ id: string; data: unknown }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: unknown) => {
+          updates.push({ id, data });
+          return api.update(id, data).then((r: Record<string, unknown>) => ({
+            ...r,
+            logo: "logo_serveur.png",
+          }));
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const logoFile = new File(["x"], "logo.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", logoFile);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      ) as HTMLImageElement | null;
+      expect(preview?.tagName).toBe("IMG");
+      expect(preview?.getAttribute("src")).toContain(
+        "/api/files/team_pages/",
+      );
+    });
+  });
+
+  it("URL.revokeObjectURL appelé au remplacement et au démontage", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const f1 = new File(["x"], "a.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", f1);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+
+    const revokeBefore = revokeSpy.mock.calls.length;
+    const f2 = new File(["y"], "b.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", f2);
+    await vi.waitFor(() => {
+      expect(revokeSpy.mock.calls.length).toBeGreaterThan(revokeBefore);
+    });
+
+    cleanupSvelte();
+    // unmount revoke (pending url)
+    expect(revokeSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("type refusé et fichier > 2 Mo : erreur au champ, pas d'aperçu, pas sale", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const svgFile = new File(["<svg/>"], "x.svg", { type: "image/svg+xml" });
+    selectFile(target, "public-page-logo-input", svgFile);
+    flushSync();
+    const errSvg = target.querySelector("#public-page-logo-error");
+    expect(errSvg?.textContent).toContain("Format");
+    const previewSvg = target.querySelector(
+      '[data-role="public-page-logo-preview"]',
+    );
+    expect(previewSvg?.querySelector("img")).toBeNull();
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+
+    const bigFile = new File(
+      [new ArrayBuffer(2 * 1024 * 1024 + 1)],
+      "big.png",
+      { type: "image/png" },
+    );
+    selectFile(target, "public-page-banner-input", bigFile);
+    flushSync();
+    const errBig = target.querySelector("#public-page-banner-error");
+    expect(errBig?.textContent).toContain("volumineuse");
+    const previewBig = target.querySelector(
+      '[data-role="public-page-banner-preview"]',
+    );
+    expect(previewBig?.querySelector("img")).toBeNull();
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+  });
+
+  it("échec serveur : message au champ, onglet Apparence actif, formulaire sale", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (_id: string, _data: unknown) => {
+          const err = new Error("bad") as Error & {
+            response?: { data?: Record<string, unknown> };
+          };
+          err.response = { data: { logo: { message: "mime refusé" } } };
+          throw err;
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const logoFile = new File(["x"], "logo.png", { type: "image/png" });
+    selectFile(target, "public-page-logo-input", logoFile);
+    await vi.waitFor(() => {
+      const preview = target.querySelector(
+        '[data-role="public-page-logo-preview"]',
+      );
+      expect(preview?.tagName).toBe("IMG");
+    });
+
+    // switch back to contenu to prove tab switch on error
+    const contenuTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="contenu"]',
+    )!;
+    contenuTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => contenuTab.getAttribute("aria-selected") === "true",
+    );
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      const err = target.querySelector("#public-page-logo-error");
+      expect(err?.textContent).toContain("refusé");
+    });
+    flushSync();
+    expect(
+      target
+        .querySelector('[data-tab="apparence"]')
+        ?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+  });
+});

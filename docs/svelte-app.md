@@ -230,11 +230,15 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
 [ADR 0028](adr/0028-evenements-publies-champs-publics.md).
 
 - **Assets servis par la SPA/Nginx** (`svelte-app/public/`) :
-  `team-pages.css` (mobile-first, une colonne par défaut, deux colonnes à
-  `@media (min-width: 48rem)`, cibles ≥ 44 px), `images/og-default.png`
-  (1200×630), `robots.txt` (ligne `Sitemap:` — domaine de repli à confirmer au
-  déploiement), `confidentialite.html` (page statique RGPD autonome, servie par
-  Nginx hors préfixe `/cantines`, `/team-pages.css`, sans placeholder).
+  `team-pages-themes.css` (palettes et variables des thèmes — `:root` Enka et
+  les huit blocs `.theme-*` —, **aucune règle d'élément**, partagée par le
+  gabarit public et l'onglet Apparence), `team-pages.css` (mobile-first, une
+  colonne par défaut, deux colonnes à `@media (min-width: 48rem)`, cibles
+  ≥ 44 px), `images/og-default.png` (1200×630), `robots.txt` (ligne
+  `Sitemap:` — domaine de repli à confirmer au déploiement),
+  `confidentialite.html` (page statique RGPD autonome, servie par Nginx hors
+  préfixe `/cantines`, styles `/team-pages-themes.css` + `/team-pages.css`,
+  sans placeholder).
 - **Dev local** : `vite.config.ts` `server.proxy` route `/cantines` et
   `/sitemap.xml` vers `http://localhost:8090` (PocketBase ne sert pas les
   assets de `public/`) ; dans `scripts_dev/.env.local` (sourcé par
@@ -265,12 +269,16 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
 - **Page publique d'équipe** : la configuration est une **page drill-in**
   `/dashboard/teams/:teamId/page-publique` (`TeamPublicPageEditRoute.svelte`
   keyé sur `teamId`, `TeamPublicPageEdit.svelte`), pas un onglet de modale —
-  elle ne porte que des informations publiques. Garde owner (édition `team_pages`
-  réservée aux owners par les règles serveur ; la lecture est ouverte aux
-  membres de l'équipe pour l'opt-in public d'un événement) : un non-owner voit
-  « La page publique est réservée aux responsables de l'équipe. », une équipe
-  inconnue « Équipe introuvable. » ; aucune lecture n'est déclenchée sans
-  droit. Structure :
+  elle ne porte que des informations publiques. Accès : un **owner** édite
+  (`team_pages` réservée aux owners par les règles serveur), un **membre non
+  owner** lit l'écran en lecture seule — tous les contrôles désactivés,
+  bascule comprise, hint « Seuls les responsables de l'équipe peuvent modifier
+  la page publique. » — et déclenche la lecture (seuls les membres chargent la
+  page, TTL du store), un **non-membre** garde le bandeau « La page publique
+  est réservée aux responsables de l'équipe. » sans aucune lecture ; une équipe
+  inconnue rend « Équipe introuvable. ». L'appartenance se déduit de l'équipe
+  en store (`members[].id`/`userId` comparé à `globalState.userId`), le rôle
+  owner de `globalState.isTeamOwner`. Structure :
   `PageContent width="reading"`, `PageBack` → `/dashboard`, `PageHeader`
   « Page publique » avec le nom de l'équipe en `meta`, le badge d'état
   (`Publiée` / `Brouillon`) et deux actions L3 (boutons `btn` pleine taille) :
@@ -279,8 +287,23 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `/cantines`, nouvel onglet, toujours visible) ; sous le header, un paragraphe
   explicatif permanent en langage non technique rappelle que la page est la
   vitrine publique de la cantine, distincte de la description interne réservée
-  à l'équipe. Puis formulaire et blocs publication / lien public.
-  Champs `TeamPublicPageFields.svelte`, sections `h3` en
+  à l'équipe. **Bascule de publication en tête** : un interrupteur
+  `role="switch"` « Page publique active » adossé à `published`, toujours
+  rendu, désactivé avec sa raison affichée
+  (`data-role="publish-block-reason"`) quand le visiteur n'est pas owner
+  (hint des responsables), pendant un enregistrement ou une bascule, quand le
+  formulaire est sale (« Enregistrez vos modifications avant de publier »),
+  avant la fin du chargement, sans brouillon enregistré (« Enregistrez la page
+  pour pouvoir la publier »), ou si le nom public / l'email de contact manque ;
+  la publication reste confirmée par `ConfirmModal` warning ; le hint « Les
+  changements sont visibles publiquement d'ici 5 minutes. » vit dans la ligne
+  et se retrouve dans le toast de succès d'enregistrement (cache edge
+  `max-age=60, s-maxage=300`).
+  **Deux onglets sur la route** — `tablist`/`tab`/`tabpanel` `Contenu` et
+  `Apparence`, flèches et Home/End, `tabindex` itinérant — un seul état de
+  formulaire, un seul `Enregistrer`, `dirty` global dérivé (signature vs
+  baseline) et garde de sortie couvrant les deux.
+  **Contenu** — `TeamPublicPageFields.svelte`, sections `h3` en
   `text-lg font-semibold` : **Identité publique** (`name` ≤ 50, préfillé
   depuis `teams.name` tronqué à 50 sur une page encore absente, sous-label nom
   affiché sur la page et dans l'annuaire, requis pour publier),
@@ -308,31 +331,67 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   réponses par email » — par défaut les visiteurs répondent par un lien vers
   une page dédiée et la conversation reste visible par toute l'équipe ;
   activé, leurs réponses arrivent à `contactEmail` et n'apparaissent plus dans
-  l'application ; hors `pageValid`/`publishBlockReason`), **Adresse de
-  la page** (slug généré serveur en lecture seule). Le bloc « Lien public »
-  (titre `text-base font-semibold`) garde « Copier le lien public » et
-  « Aperçu ». Bornes et `TeamPageInput` dans `pb-team-pages.ts`
-  (`TEAM_PAGE_NAME_MAX`, `TEAM_PAGE_CITY_MAX`, `TEAM_PAGE_DEPARTMENT_MAX`,
-  `TEAM_PAGE_ANNONCES_MAX`, `TEAM_PAGE_SUMMARY_MAX`, …).
+  l'application ; hors `pageValid`/`publishBlockReason`), **Textes des
+  sections** (quatre titres une ligne — `sectionAboutTitle`,
+  `sectionAnnoncesTitle`, `sectionCantinesTitle`, `sectionContactTitle` ≤ 40
+  avec compteur — et l'intro du formulaire `contactFormIntro` en textarea
+  ≤ 300, pré-remplis avec le texte par défaut quand la valeur en base est
+  vide, aide « Laissez un champ vide pour revenir au texte par défaut. »),
+  **Adresse de la page** (slug généré serveur en lecture seule). Le bloc
+  « Lien public » (titre `text-base font-semibold`) garde « Copier le lien
+  public » (copie via `copyLink`) ; le lien est construit depuis
+  `window.location.origin + "/cantines/" + slug`.
+  **Apparence** — `TeamPublicPageAppearance.svelte` : neuf **vignettes radio**
+  de thème (`TEAM_PAGE_THEMES` : Enka, Océan, Forêt, Ambre, Aubergine, Corail,
+  Ardoise, Nuit, Cave), sélectionnables au clavier, chacune montrant fond,
+  primaire, accent, soulignement et pied de page — construites par la classe
+  `.theme-<slug>` appliquée à la vignette et les variables de
+  `svelte-app/public/team-pages-themes.css` (feuille de variables seules, liée
+  par `layout.html` et par l'onglet via `<svelte:head>`, aucune palette
+  dupliquée en TS), puis les trois réglages de titre (taille
+  `compact`/`normal`/`large` en `<select>`, interrupteurs soulignement défaut
+  vrai et majuscules défaut faux) ; `TeamPublicPageMedia.svelte` : champs
+  fichier logo et bannière (accept jpeg/png/webp, refus local au champ hors
+  type ou > 2 Mo), image préparée dans le navigateur avant envoi
+  (`utils/prepare-image.ts` : plus grande dimension bornée — 512 logo,
+  1600 bannière —, sans agrandir, ratio conservé, ré-encodage jpeg/webp
+  qualité ~0,85, pipeline canvas derrière un seam injectable), aperçu immédiat
+  par URL d'objet (`URL.createObjectURL`, révoquée au remplacement, au
+  rechargement du formulaire et au démontage), « Retirer » rendu seulement
+  quand une image existe et effectif à l'enregistrement (champ à chaîne vide
+  en multipart), lien « Ouvrir la page publique » vers `/cantines/{slug}` dès
+  que la page existe. Bornes, slugs et textes par défaut dans
+  `pb-team-pages.ts` (`TEAM_PAGE_NAME_MAX`, `TEAM_PAGE_CITY_MAX`,
+  `TEAM_PAGE_DEPARTMENT_MAX`, `TEAM_PAGE_ANNONCES_MAX`,
+  `TEAM_PAGE_SUMMARY_MAX`, `TEAM_PAGE_SECTION_TITLE_MAX`,
+  `TEAM_PAGE_CONTACT_FORM_INTRO_MAX`, …) ; un test d'égalité importe
+  `pocketbase/pb_hooks/lib/team-pages-view.js` pour que les défauts et slugs
+  client et serveur restent identiques.
   `Enregistrer` vit dans les actions navbar (« Page publique ») et s'active
   **dès que le formulaire est sale** (`!dirty || saving || publishBusy ||
-  !loaded`) ; au clic, une **validation locale ordonnée** (nom public vide,
-  puis email invalide si formulaire actif ; région non validée) bloque
-  l'écriture en cas d'échec : `fieldError` passe `aria-invalid` et un message
-  `role="alert"` sur le champ fautif, toast `toastService.error`, focus et
-  défilement du champ, aucune écriture ; l'erreur disparaît dès que la saisie
-  change (dérivée de la signature). Les échecs serveur/réseau passent toujours
-  par `reportActionError`. `UnsavedChangesGuard` protège le dirty.
+  !loaded`) ; un seul envoi couvre les deux onglets et porte le payload
+  `TeamPageInput` (jamais `slug`, `team` ni `published`), bascule en multipart
+  quand un fichier est choisi ou retiré (un « Retirer » envoie le champ à
+  chaîne vide) ; l'enregistrement relit le record rendu et recapture la
+  baseline (URLs d'image résolues du serveur).
+  **Validation réactive** : l'erreur d'un champ n'apparaît qu'après la
+  première interaction avec ce champ (sortie ou modification) ou le premier
+  essai d'enregistrement, jamais au chargement ; au clic, une validation locale
+  ordonnée (nom public vide, puis email invalide si formulaire actif ; région
+  non validée) bloque l'écriture en cas d'échec : `fieldError` passe
+  `aria-invalid` et un message `role="alert"` sur le champ fautif, toast
+  `toastService.error`, aucune écriture ; un champ bloquant situé dans l'autre
+  onglet fait basculer sur cet onglet puis donner le focus au champ ; un échec
+  serveur (mime ou taille d'image refusés) remonte au champ concerné et active
+  l'onglet Apparence. Les autres échecs serveur/réseau passent par
+  `reportActionError`. `UnsavedChangesGuard` protège le dirty.
   `pageValid` (nom non vide, email valide si formulaire activé) gouverne la
   bascule de publication, pas l'enregistrement du brouillon. Publication
   (record `team_pages` créé au premier enregistrement, brouillon, slug
   serveur, états chargement / erreur + relance / absence « Pas encore de page
-  publique ») : `ConfirmModal` warning, bascule désactivée avec raison
-  affichée si dirty (« Enregistrez vos modifications avant de publier »), nom
-  public ou email de contact manquant/invalide ; la région n'est plus un motif
-  de blocage ; le serveur reste autoritaire (mêmes règles à la publication).
-  Lien public construit depuis
-  `window.location.origin + "/cantines/" + slug` (copie via `copyLink`). Le modal `TeamDetailModal.svelte` garde **Membres**,
+  publique ») : `ConfirmModal` warning, raisons de blocage listées plus haut ;
+  la région n'est pas un motif de blocage ; le serveur reste autoritaire
+  (mêmes règles à la publication). Le modal `TeamDetailModal.svelte` garde **Membres**,
   **Invitations** et **Paramètres** (nom et description internes : légendes
   « Nom (interne) » / « Description (interne) », sous-label « Visible
   uniquement par les membres de l'équipe — jamais publiée. » ; non-owner en

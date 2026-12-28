@@ -936,6 +936,15 @@ Flux complet, lots et rejeu : [`pocketbase-flux-metier.md`](pocketbase-flux-meti
     posé à l'import Appwrite, remis à faux à la confirmation de reset et par
     le script dev. Il signifie « l'utilisateur ne connaît pas de mot de passe
     valide ».
+11. **Champs fichier (`team_pages.logo`/`banner`) et relecture après
+    écriture.** PocketBase réassigne un suffixe aléatoire au nom stocké d'un
+    fichier téléversé (remplacer une image change donc son URL), et un record
+    relu dans le même handler après un `save` peut rendre l'état mis en cache
+    au premier accès — relire le record frais (`$app.findRecordById`) quand le
+    handler a besoin de la valeur écrite. Un fichier `protected: false` est
+    publiquement accessible par son URL
+    (`/api/files/{collection}/{id}/{fichier}`) sans passer par `viewRule`
+    (ADR 0034 — personnalisation de la page publique).
 
 ## Hooks et routes serveur
 

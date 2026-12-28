@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { cubicOut } from "svelte/easing";
   import { PersistedState } from "runed";
 
   /**
@@ -18,6 +19,12 @@
    * Mobile : le contenu principal est masqué, le panneau occupe la largeur et
    * garde son propre scroll — le bouton retour de son en-tête reste donc
    * toujours visible.
+   *
+   * Ouverture et fermeture glissent en largeur : la page se comprime et le
+   * panneau entre par le bord droit. Le contenu du panneau garde sa largeur
+   * finale pendant le glissement (`lg:w-[var(--panel-width)]` sur le scroll),
+   * donc il glisse sans se recomposer ; `prefers-reduced-motion` coupe le
+   * mouvement.
    *
    * `resetKey` remet le scroll du panneau au sommet quand il change (changer
    * de version comparée), sans démonter le contenu.
@@ -62,9 +69,35 @@
 
   const sideScrollClass = $derived(
     sideHeight === "fill"
-      ? "bg-base-100 sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain"
-      : "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg",
+      ? "bg-base-100 sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:w-[var(--panel-width)]"
+      : "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:w-[var(--panel-width)] lg:border lg:shadow-lg",
   );
+
+  // Glissement en largeur : la page se comprime pendant que le panneau entre
+  // par le bord droit (et l'inverse à la fermeture). Coupé quand
+  // l'utilisateur demande moins de mouvement : le panneau apparaît net.
+  const reduceMotion =
+    typeof window !== "undefined" &&
+    (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false);
+
+  /**
+   * Transition en largeur maison plutôt que `slide` : `slide` pose
+   * `overflow: hidden`, qui ferait du wrapper un conteneur de défilement et
+   * casserait le `sticky` du panneau pendant l'animation (le panneau
+   * décollerait du viewport puis reviendrait d'un coup). Les deux zones
+   * portent `overflow-x-clip` (pas un conteneur de défilement) : le contenu
+   * de largeur fixe est borné à la largeur animée sans perdre son `sticky`.
+   */
+  function widthSlide(node: HTMLElement) {
+    // Largeur de boîte (bordure comprise) : `getComputedStyle` rendrait la
+    // largeur hors bordure, et la poignée finirait 2 px trop courte.
+    const width = node.getBoundingClientRect().width;
+    return {
+      duration: reduceMotion ? 0 : 200,
+      easing: cubicOut,
+      css: (t: number) => `width: ${t * width}px;`,
+    };
+  }
 
   // svelte-ignore state_referenced_locally
   const persisted = persistKey
@@ -179,8 +212,8 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
-      class="group bg-primary/10 hover:bg-primary/20 focus-visible:bg-primary/30 border-line sticky top-12 hidden h-[calc(100dvh-3rem)] w-2 shrink-0 cursor-col-resize self-start border-x transition-colors lg:block {dragging
-        ? 'bg-primary/30'
+      class="group bg-primary/20 hover:bg-primary/30 focus-visible:bg-primary/30 border-line sticky top-12 hidden h-[calc(100dvh-3rem)] w-3 shrink-0 cursor-col-resize self-start overflow-x-clip border-x transition-colors lg:block {dragging
+        ? 'bg-primary/40'
         : ''}"
       role="separator"
       aria-orientation="vertical"
@@ -195,11 +228,12 @@
       onpointerup={endDrag}
       onpointercancel={endDrag}
       onkeydown={handleKeydown}
+      transition:widthSlide
     >
       <!-- Ancre visible au milieu de la barre : signale la poignée de
            redimensionnement sans texte ni icône. -->
       <span
-        class="pointer-events-none absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors {dragging
+        class="pointer-events-none absolute top-1/2 left-1/2 h-16 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors {dragging
           ? 'bg-primary'
           : 'bg-base-content/25 group-hover:bg-primary/70 group-focus-visible:bg-primary/70'}"
         aria-hidden="true"
@@ -208,11 +242,12 @@
     </div>
 
     <div
-      class="z-40 w-full self-stretch lg:w-[var(--panel-width)] lg:shrink-0"
+      class="z-40 w-full self-stretch overflow-x-clip lg:w-[var(--panel-width)] lg:shrink-0"
       style="--panel-width: {clampedWidth}px"
       role="region"
       aria-label={sideLabel}
       data-role="side-panel"
+      transition:widthSlide
     >
       <div bind:this={scrollEl} class={sideScrollClass} data-role="side-scroll">
         {@render side()}

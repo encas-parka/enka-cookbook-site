@@ -79,7 +79,7 @@
             <button
               type="button"
               class={[
-                "btn btn-ghost justify-start gap-2",
+                "btn btn-ghost btn-sm justify-start gap-2",
                 { "btn-active": selected?.id === doc.id },
               ]}
               data-doc-id={doc.id}
@@ -107,7 +107,7 @@
         </div>
       {/if}
     </fieldset>
-
+    <div class="divider my-0"></div>
     {#if docs.length > 0}
       {#if editingDocId && selected?.id === editingDocId}
         {#key editingDocId}

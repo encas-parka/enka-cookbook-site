@@ -106,7 +106,7 @@
     ? 'border-accent bg-accent/30 animate-pulse border-2'
     : ''}"
 >
-  <div class="card-body p-2">
+  <div class="card-body p-1">
     <!-- Première ligne: Titre/Type à gauche, Store/Who à droite -->
     <div class="flex items-start justify-between">
       <!-- Section gauche: Titre & Type (prend la place disponible) -->

@@ -154,7 +154,7 @@
   }
 </script>
 
-<div class="form-control w-full">
+<div class="w-full">
   {#if label}
     <label class="label" for={id}>
       <span class="label-text font-medium">{label}</span>
@@ -163,7 +163,7 @@
 
   <div
     class={[
-      "border-base-300 bg-base-100 overflow-hidden rounded-lg border shadow-lg transition-all",
+      "border-neutral/20 bg-base-100 overflow-hidden rounded-lg border shadow-lg transition-all",
       { "border-error": error },
     ]}
   >

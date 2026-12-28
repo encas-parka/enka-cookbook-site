@@ -45,7 +45,7 @@
 <div class={headerClass}>
   <div class={["flex-1", { "space-y-2": meta !== undefined }]}>
     <div
-      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 pt-1"
+      class="border-line flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-3 pb-1"
     >
       <h1 class="text-base font-medium">{title}</h1>
       <p class="text-sm opacity-70">

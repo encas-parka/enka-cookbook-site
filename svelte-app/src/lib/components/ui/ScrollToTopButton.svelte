@@ -24,7 +24,7 @@
 {#if showButton}
   <button
     onclick={scrollToTop}
-    class="btn btn-circle btn-primary fixed right-[2%] bottom-[calc(var(--dock-h)+2.25rem)] z-30 rounded-full shadow-lg"
+    class="btn btn-circle btn-primary fixed right-[2%] bottom-[calc(var(--dock-h)+2.25rem)] z-30 rounded-full shadow"
     aria-label="Retour en haut de page"
     transition:fade
   >

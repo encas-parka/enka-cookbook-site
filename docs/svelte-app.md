@@ -195,7 +195,7 @@ Checklist « ajouter un store » :
 ## Build & dev
 
 - `bun run build` → `svelte-app/dist/`, base `/` en dev comme en prod, chunks manuels `@lucide/svelte` + `pocketbase`, minify esbuild.
-- Assets (`/icons/`, `/images/`, `/fonts/`, PWA) servis depuis `svelte-app/public/` en dev comme au build (toolchain Hugo supprimée 16-10). Seul proxy Vite : `/cantines` et `/sitemap.xml` → `http://localhost:8090` pour les pages publiques d'équipes (voir § Pages publiques d'équipes (hors SPA)).
+- Assets (`/icons/`, `/images/`, `/fonts/`, PWA) servis depuis `svelte-app/public/` en dev comme au build (toolchain Hugo supprimée 16-10). Proxys Vite : `/cantines` et `/sitemap.xml` → `http://localhost:8090` pour les pages publiques d'équipes (voir § Pages publiques d'équipes (hors SPA)), et `/api` → `http://localhost:8090` — même routage qu'en prod (Traefik envoie `/api/*` à PocketBase), nécessaire aux URL relatives de fichiers (`/api/files/...`) rendues par la SPA comme par le HTML public.
 - `bun run format` / `bun run format:check` (depuis la racine) : `bun fmt` (natif bun 1.4.4, remplace prettier) sur tout le repo, config `bunfig.toml` `[fmt]` + `.prettierignore` (toujours lu). Tri Tailwind activé : ordre canonique Tailwind **sans contexte daisyUI** (pas d'équivalent de `tailwindStylesheet`) — normalisation one-shot des `.svelte` le 24-10 (ordre d'attributs `class` uniquement, cascade CSS inchangée). Le tri ne s'engage que là où `tailwindcss` se résout depuis le fichier (sous `svelte-app/`).
 
 ## Vérifier
@@ -239,9 +239,11 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `confidentialite.html` (page statique RGPD autonome, servie par Nginx hors
   préfixe `/cantines`, styles `/team-pages-themes.css` + `/team-pages.css`,
   sans placeholder).
-- **Dev local** : `vite.config.ts` `server.proxy` route `/cantines` et
-  `/sitemap.xml` vers `http://localhost:8090` (PocketBase ne sert pas les
-  assets de `public/`) ; dans `scripts_dev/.env.local` (sourcé par
+- **Dev local** : `vite.config.ts` `server.proxy` route `/cantines`,
+  `/sitemap.xml` et `/api` vers `http://localhost:8090` (PocketBase ne sert pas
+  les assets de `public/`, et les images des pages publiques sont des URL
+  relatives `/api/files/...` qui se résolvent sur l'origine de la page) ; dans
+  `scripts_dev/.env.local` (sourcé par
   `scripts_dev/pb-dev.sh`, qui relaie ses arguments au binaire et signale
   les variables absentes au démarrage) : `ENKA_BASE_URL` — origine du serveur
   Svelte de l'arbre (`http://localhost:5173` par défaut, le port dédié d'un
@@ -287,24 +289,34 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `/cantines`, nouvel onglet, toujours visible) ; sous le header, un paragraphe
   explicatif permanent en langage non technique rappelle que la page est la
   vitrine publique de la cantine, distincte de la description interne réservée
-  à l'équipe. **Bascule de publication en tête** : un interrupteur
-  `role="switch"` « Page publique active » adossé à `published`, toujours
-  rendu, désactivé avec sa raison affichée
-  (`data-role="publish-block-reason"`) quand le visiteur n'est pas owner
-  (hint des responsables), pendant un enregistrement ou une bascule, quand le
-  formulaire est sale (« Enregistrez vos modifications avant de publier »),
-  avant la fin du chargement, sans brouillon enregistré (« Enregistrez la page
-  pour pouvoir la publier »), ou si le nom public / l'email de contact manque ;
-  la publication reste confirmée par `ConfirmModal` warning ; le hint « Les
-  changements sont visibles publiquement d'ici 5 minutes. » vit dans la ligne
-  et se retrouve dans le toast de succès d'enregistrement (cache edge
-  `max-age=60, s-maxage=300`).
+  à l'équipe. **Carte de publication en tête**
+  (`card bg-base-100 shadow-xl`, `data-role="public-page-publish-toggle"`) :
+  titre `card-title` « Page publique » avec l'icône `Globe` et un vrai
+  interrupteur (`input.toggle.toggle-lg` adossé à `published`, libellé
+  `.toggle-row` « Page visible publiquement »), toujours rendu, désactivé avec
+  sa raison affichée (`data-role="publish-block-reason"`) quand le visiteur
+  n'est pas owner (hint des responsables), pendant un enregistrement ou une
+  bascule, quand le formulaire est sale (« Enregistrez vos modifications avant
+  de publier »), avant la fin du chargement, sans brouillon enregistré
+  (« Enregistrez la page pour pouvoir la publier »), ou si le nom public /
+  l'email de contact manque ; la publication reste confirmée par
+  `ConfirmModal` warning, et le switch revient à la valeur serveur si la
+  confirmation est annulée ou si l'écriture échoue (l'état serveur est la
+  source de vérité) ; le hint « Les changements sont visibles publiquement
+  d'ici 5 minutes. » vit dans la carte et se retrouve dans le toast de succès
+  d'enregistrement (cache edge `max-age=60, s-maxage=300`).
   **Deux onglets sur la route** — `tablist`/`tab`/`tabpanel` `Contenu` et
-  `Apparence`, flèches et Home/End, `tabindex` itinérant — un seul état de
-  formulaire, un seul `Enregistrer`, `dirty` global dérivé (signature vs
-  baseline) et garde de sortie couvrant les deux.
-  **Contenu** — `TeamPublicPageFields.svelte`, sections `h3` en
-  `text-lg font-semibold` : **Identité publique** (`name` ≤ 50, préfillé
+  `Apparence` (`tabs tabs-border sm:tabs-lg font-bold`, icône `FileText` /
+  `Palette` avant le libellé), flèches et Home/End, `tabindex` itinérant — un
+  seul état de formulaire, un seul `Enregistrer`, `dirty` global dérivé
+  (signature vs baseline) et garde de sortie couvrant les deux.
+  **Contenu** — `TeamPublicPageFields.svelte`, une **carte par section**
+  (`card bg-base-100 shadow-xl` + `card-body`, titre `card-title` et icône
+  lucide : `IdCard`, `MapPin`, `FileText`, `CalendarDays`, `Mail`, `Type`,
+  `Link`), lignes d'interrupteur en `.toggle-row` (libellé `text-sm` rétabli —
+  `.fieldset` imposait `text-xs` — et atténué quand l'interrupteur est
+  éteint), icône dans les champs `city` (`Building`) et `contactEmail`
+  (`Mail`) : **Identité publique** (`name` ≤ 50, préfillé
   depuis `teams.name` tronqué à 50 sur une page encore absente, sous-label nom
   affiché sur la page et dans l'annuaire, requis pour publier),
   **Localisation** (ordre région → département → ville : `region` 18 régions
@@ -337,30 +349,36 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   avec compteur — et l'intro du formulaire `contactFormIntro` en textarea
   ≤ 300, pré-remplis avec le texte par défaut quand la valeur en base est
   vide, aide « Laissez un champ vide pour revenir au texte par défaut. »),
-  **Adresse de la page** (slug généré serveur en lecture seule). Le bloc
-  « Lien public » (titre `text-base font-semibold`) garde « Copier le lien
-  public » (copie via `copyLink`) ; le lien est construit depuis
+  **Adresse de la page** (slug généré serveur en lecture seule) ; une dernière
+  carte « Lien public » (`Share2`) porte le lien et « Copier le lien public »
+  (copie via `copyLink`), construit depuis
   `window.location.origin + "/cantines/" + slug`.
-  **Apparence** — `TeamPublicPageAppearance.svelte` : neuf **vignettes radio**
+  **Apparence** — une carte thème, une carte réglages
+  (`TeamPublicPageAppearance.svelte`, icônes `Palette` et `Heading1`) et une
+  carte média : neuf **vignettes radio**
   de thème (`TEAM_PAGE_THEMES` : Enka, Océan, Forêt, Ambre, Aubergine, Corail,
   Ardoise, Nuit, Cave), sélectionnables au clavier, chacune montrant fond,
   primaire, accent, soulignement et pied de page — construites par la classe
   `.theme-<slug>` appliquée à la vignette et les variables de
   `svelte-app/public/team-pages-themes.css` (feuille de variables seules, liée
   par `layout.html` et par l'onglet via `<svelte:head>`, aucune palette
-  dupliquée en TS), puis les trois réglages de titre (taille
-  `compact`/`normal`/`large` en `<select>`, interrupteurs soulignement défaut
-  vrai et majuscules défaut faux) ; `TeamPublicPageMedia.svelte` : champs
-  fichier logo et bannière (accept jpeg/png/webp, refus local au champ hors
-  type ou > 2 Mo), image préparée dans le navigateur avant envoi
+  dupliquée en TS) ; les trois réglages de titre sur une **ligne `flex-wrap`**
+  (taille `compact`/`normal`/`large` en `<select>` en largeur naturelle,
+  interrupteurs `.toggle-row` soulignement défaut vrai et majuscules défaut
+  faux) ; `TeamPublicPageMedia.svelte` : logo et bannière derrière des boutons
+  **Choisir** (sans image) / **Modifier** (image présente) — l'input fichier
+  `sr-only` vit dans un `<label class="btn btn-outline btn-sm">`, focus visible
+  au clavier — plus **Retirer** (accept jpeg/png/webp, refus local au champ
+  hors type ou > 2 Mo), image préparée dans le navigateur avant envoi
   (`utils/prepare-image.ts` : plus grande dimension bornée — 512 logo,
   1600 bannière —, sans agrandir, ratio conservé, ré-encodage jpeg/webp
   qualité ~0,85, pipeline canvas derrière un seam injectable), aperçu immédiat
   par URL d'objet (`URL.createObjectURL`, révoquée au remplacement, au
   rechargement du formulaire et au démontage), « Retirer » rendu seulement
   quand une image existe et effectif à l'enregistrement (champ à chaîne vide
-  en multipart), lien « Ouvrir la page publique » vers `/cantines/{slug}` dès
-  que la page existe. Bornes, slugs et textes par défaut dans
+  en multipart) ; aucun lien « Ouvrir la page publique » en bas de l'onglet —
+  l'action du header suffit (elle n'existe que publiée, un brouillon répond
+  404). Bornes, slugs et textes par défaut dans
   `pb-team-pages.ts` (`TEAM_PAGE_NAME_MAX`, `TEAM_PAGE_CITY_MAX`,
   `TEAM_PAGE_DEPARTMENT_MAX`, `TEAM_PAGE_ANNONCES_MAX`,
   `TEAM_PAGE_SUMMARY_MAX`, `TEAM_PAGE_SECTION_TITLE_MAX`,

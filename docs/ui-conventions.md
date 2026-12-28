@@ -181,6 +181,20 @@ Un composant, posé au-dessus du titre de la page :
   le contenu est sélectionné au focus, pour taper par-dessus la valeur
   existante. Les champs désactivés (non focusables) en sont dispensés. Le
   retrait des steppers natifs (`.qty-input`) est orthogonal.
+- **Lignes d'interrupteur** : `label.toggle-row` + `input.toggle` + libellé
+  `.toggle-row-label` (classes dans `app.css`, `@layer components`). La ligne
+  porte `flex items-center gap-3` et `text-sm`, le libellé passe en
+  `opacity-70` quand la case est décochée (jamais l'interrupteur : son état se
+  lit déjà). La classe existe parce que `.fieldset` (daisyUI) impose
+  `font-size: 0.75rem` à **tous** ses descendants : sans elle, un toggle dans
+  un `fieldset` affiche un libellé `text-xs`. Références :
+  `TeamPublicPageFields.svelte`, `TeamPublicPageAppearance.svelte`,
+  `TeamPublicPageEdit.svelte` (carte de publication).
+- **Icône dans un champ** : `<label class="input flex items-center gap-2">`
+  + icône `h-4 w-4 opacity-50` + `<input class="grow">` — canon
+  `UserPage.svelte`. Réservé aux champs dont l'icône lève une ambiguïté
+  (ville, email de contact) ; un champ qui porte déjà une loupe
+  (`AutocompleteInput`) ne s'en double pas.
 - **Ajout d'ingrédient (éditeur de recette)** : la sélection dans la recherche
   n'insère pas la ligne directement — elle ouvre la modale de quantité
   ([`IngredientQuantityModal.svelte`](../svelte-app/src/lib/components/recipeEdit/IngredientQuantityModal.svelte)),

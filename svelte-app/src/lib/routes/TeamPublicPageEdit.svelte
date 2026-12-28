@@ -43,6 +43,9 @@
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import TeamPublicPageFields from "$lib/components/teams/TeamPublicPageFields.svelte";
   import TeamPublicPageAppearance from "$lib/components/teams/TeamPublicPageAppearance.svelte";
+  import TeamPublicPageMedia from "$lib/components/teams/TeamPublicPageMedia.svelte";
+  import { prepareImage } from "$lib/utils/prepare-image";
+  import { onDestroy } from "svelte";
 
   const teamId = $derived(String(route.params.teamId ?? ""));
   const team = $derived(teamId ? teamsStore.getTeamById(teamId) : undefined);
@@ -77,6 +80,12 @@
   let sectionCantinesTitle = $state(DEFAULT_SECTION_CANTINES_TITLE);
   let sectionContactTitle = $state(DEFAULT_SECTION_CONTACT_TITLE);
   let contactFormIntro = $state(DEFAULT_CONTACT_FORM_INTRO);
+  let logoPendingFile = $state<File | null>(null);
+  let logoPendingUrl = $state<string | null>(null);
+  let logoRemoved = $state(false);
+  let bannerPendingFile = $state<File | null>(null);
+  let bannerPendingUrl = $state<string | null>(null);
+  let bannerRemoved = $state(false);
   let initializedFor = $state<string | null>(null);
   let saving = $state(false);
   let publishBusy = $state(false);
@@ -146,6 +155,18 @@
   const publicPageUrl = $derived(
     page ? `${window.location.origin}/cantines/${page.slug}` : "",
   );
+  const logoServerUrl = $derived(
+    page?.logo ? `/api/files/team_pages/${page.id}/${page.logo}` : null,
+  );
+  const bannerServerUrl = $derived(
+    page?.banner ? `/api/files/team_pages/${page.id}/${page.banner}` : null,
+  );
+  const logoPreviewUrl = $derived(
+    logoRemoved ? null : (logoPendingUrl ?? logoServerUrl),
+  );
+  const bannerPreviewUrl = $derived(
+    bannerRemoved ? null : (bannerPendingUrl ?? bannerServerUrl),
+  );
   const showActions = $derived(!!team && isOwner);
 
   // L'identité est notifiée au store (le store ne lit ni globalState ni
@@ -214,10 +235,28 @@
       sectionCantinesTitle,
       sectionContactTitle,
       contactFormIntro,
+      logoPendingFile
+        ? `logo:file:${logoPendingFile.name}:${logoPendingFile.size}`
+        : logoRemoved
+          ? "logo:removed"
+          : "logo:keep",
+      bannerPendingFile
+        ? `banner:file:${bannerPendingFile.name}:${bannerPendingFile.size}`
+        : bannerRemoved
+          ? "banner:removed"
+          : "banner:keep",
     ]);
   }
 
   function fillFormFrom(source: TeamPage | null): void {
+    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
+    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
+    logoPendingFile = null;
+    logoPendingUrl = null;
+    logoRemoved = false;
+    bannerPendingFile = null;
+    bannerPendingUrl = null;
+    bannerRemoved = false;
     const teamName = (team?.name ?? "").slice(0, TEAM_PAGE_NAME_MAX).trimEnd();
     name = source?.name ?? teamName;
     city = source?.city ?? "";
@@ -316,6 +355,51 @@
     "public-page-contact-email": "contenu",
   };
 
+  async function handleLogoSelect(file: File) {
+    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
+    try {
+      const prepared = await prepareImage(file, 512);
+      logoPendingFile = prepared;
+      logoPendingUrl = URL.createObjectURL(prepared);
+    } catch {
+      logoPendingFile = file;
+      logoPendingUrl = URL.createObjectURL(file);
+    }
+    logoRemoved = false;
+  }
+
+  async function handleBannerSelect(file: File) {
+    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
+    try {
+      const prepared = await prepareImage(file, 1600);
+      bannerPendingFile = prepared;
+      bannerPendingUrl = URL.createObjectURL(prepared);
+    } catch {
+      bannerPendingFile = file;
+      bannerPendingUrl = URL.createObjectURL(file);
+    }
+    bannerRemoved = false;
+  }
+
+  function removeLogo() {
+    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
+    logoPendingFile = null;
+    logoPendingUrl = null;
+    logoRemoved = true;
+  }
+
+  function removeBanner() {
+    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
+    bannerPendingFile = null;
+    bannerPendingUrl = null;
+    bannerRemoved = true;
+  }
+
+  onDestroy(() => {
+    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
+    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
+  });
+
   async function savePage() {
     if (!allowWrite()) return;
     if (!teamId || !dirty || !isOwner) return;
@@ -339,9 +423,16 @@
     saving = true;
     try {
       const input = currentPageInput();
+      const files =
+        logoPendingFile || logoRemoved || bannerPendingFile || bannerRemoved
+          ? {
+              logo: logoRemoved ? null : (logoPendingFile ?? undefined),
+              banner: bannerRemoved ? null : (bannerPendingFile ?? undefined),
+            }
+          : undefined;
       const saved = page
-        ? await teamPageStore.update(teamId, page.id, input)
-        : await teamPageStore.create(teamId, input);
+        ? await teamPageStore.update(teamId, page.id, input, files)
+        : await teamPageStore.create(teamId, input, files);
       initializedFor = teamId;
       fillFormFrom(saved);
       await tick();
@@ -705,6 +796,16 @@
             bind:headingUnderline
             bind:headingCapitalize
             disabled={saving || publishBusy || !isOwner}
+          />
+
+          <TeamPublicPageMedia
+            {logoPreviewUrl}
+            {bannerPreviewUrl}
+            disabled={saving || publishBusy || !isOwner}
+            onLogoSelect={handleLogoSelect}
+            onBannerSelect={handleBannerSelect}
+            onLogoRemove={removeLogo}
+            onBannerRemove={removeBanner}
           />
 
           {#if page}

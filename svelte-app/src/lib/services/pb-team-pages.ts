@@ -117,6 +117,12 @@ export interface TeamPageInput {
   contactFormIntro: string;
 }
 
+/** Payload de fichiers optionnel pour l'upload multipart. */
+export interface TeamPageFiles {
+  logo?: File | Blob | null;
+  banner?: File | Blob | null;
+}
+
 // ===========================================================================
 //  ERREURS
 // ===========================================================================
@@ -216,6 +222,36 @@ export async function getTeamPage(teamId: string): Promise<TeamPage | null> {
 // ===========================================================================
 
 /**
+ * Ajoute les champs éditables à un FormData (multipart).
+ */
+function appendEditableFieldsToForm(
+  form: FormData,
+  input: TeamPageInput,
+): void {
+  const fields = editableFields(input);
+  for (const [key, value] of Object.entries(fields)) {
+    form.append(key, String(value));
+  }
+}
+
+function appendFilesToForm(form: FormData, files: TeamPageFiles): void {
+  if (files.logo !== undefined) {
+    if (files.logo === null) {
+      form.append("logo", "");
+    } else {
+      form.append("logo", files.logo);
+    }
+  }
+  if (files.banner !== undefined) {
+    if (files.banner === null) {
+      form.append("banner", "");
+    } else {
+      form.append("banner", files.banner);
+    }
+  }
+}
+
+/**
  * Crée le record brouillon de la page publique (le serveur force `slug` et
  * `published = false`, et pose `contactFormEnabled` par défaut à vrai).
  *
@@ -224,8 +260,16 @@ export async function getTeamPage(teamId: string): Promise<TeamPage | null> {
 export async function createTeamPage(
   teamId: string,
   input: TeamPageInput,
+  files?: TeamPageFiles,
 ): Promise<TeamPage> {
   requireUserId();
+  if (files) {
+    const form = new FormData();
+    form.append("team", teamId);
+    appendEditableFieldsToForm(form, input);
+    appendFilesToForm(form, files);
+    return pb.collection(COLLECTION).create<TeamPage>(form);
+  }
   return pb.collection(COLLECTION).create<TeamPage>({
     team: teamId,
     ...editableFields(input),
@@ -241,8 +285,15 @@ export async function createTeamPage(
 export async function updateTeamPage(
   pageId: string,
   input: TeamPageInput,
+  files?: TeamPageFiles,
 ): Promise<TeamPage> {
   requireUserId();
+  if (files) {
+    const form = new FormData();
+    appendEditableFieldsToForm(form, input);
+    appendFilesToForm(form, files);
+    return pb.collection(COLLECTION).update<TeamPage>(pageId, form);
+  }
   return pb
     .collection(COLLECTION)
     .update<TeamPage>(pageId, editableFields(input));

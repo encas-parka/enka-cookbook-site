@@ -20,6 +20,7 @@ import {
   updateTeamPage,
   type TeamPage,
   type TeamPageInput,
+  type TeamPageFiles,
 } from "$lib/services/pb-team-pages";
 
 /** Validité du cache par équipe — court : une page éditée ailleurs reste fraîche. */
@@ -68,8 +69,12 @@ class TeamPageStore {
   }
 
   /** Crée le brouillon de la page et met le cache à jour depuis le record sauvé. */
-  async create(teamId: string, input: TeamPageInput): Promise<TeamPage> {
-    return this.#write(teamId, () => createTeamPage(teamId, input));
+  async create(
+    teamId: string,
+    input: TeamPageInput,
+    files?: TeamPageFiles,
+  ): Promise<TeamPage> {
+    return this.#write(teamId, () => createTeamPage(teamId, input, files));
   }
 
   /** Enregistre les champs éditables et remplace l'entrée par le record sauvé. */
@@ -77,8 +82,9 @@ class TeamPageStore {
     teamId: string,
     pageId: string,
     input: TeamPageInput,
+    files?: TeamPageFiles,
   ): Promise<TeamPage> {
-    return this.#write(teamId, () => updateTeamPage(pageId, input));
+    return this.#write(teamId, () => updateTeamPage(pageId, input, files));
   }
 
   /** Publie ou masque la page (état enregistré) et met le cache à jour. */

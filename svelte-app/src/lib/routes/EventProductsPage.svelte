@@ -409,10 +409,13 @@
 <ActiveFiltersIndicator />
 
 <ResizableSidePanel
-  open={documentsAccess.isOpen && documentsAccess.active}
+  open={documentsAccess.isOpen &&
+    documentsAccess.active &&
+    !globalState.isMobile}
   persistKey="event-docs-panel-width"
   sideLabel="Documents"
   resizerLabel="Redimensionner les documents"
+  sideHeight="fill"
 >
   {#snippet main()}
     <div class="flex">

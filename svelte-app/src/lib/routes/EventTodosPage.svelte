@@ -66,61 +66,64 @@
 </script>
 
 <ResizableSidePanel
-  open={documentsAccess.isOpen && documentsAccess.active}
+  open={documentsAccess.isOpen &&
+    documentsAccess.active &&
+    !globalState.isMobile}
   persistKey="event-docs-panel-width"
   sideLabel="Documents"
   resizerLabel="Redimensionner les documents"
+  sideHeight="fill"
 >
   {#snippet main()}
     <div class="min-h-lvh" transition:fade>
       <PageContent class="space-y-6">
-    <!-- Todo List -->
-    {#if currentEvent}
-      <PageHeader
-        title={currentEvent.name}
-        dateRange={formatDateRange(
-          currentEvent.dateStart,
-          currentEvent.dateEnd,
-        )}
-      >
-        {#snippet badge()}
-          <BadgeEventStatus status={currentEvent.status} />
-        {/snippet}
+        <!-- Todo List -->
+        {#if currentEvent}
+          <PageHeader
+            title={currentEvent.name}
+            dateRange={formatDateRange(
+              currentEvent.dateStart,
+              currentEvent.dateEnd,
+            )}
+          >
+            {#snippet badge()}
+              <BadgeEventStatus status={currentEvent.status} />
+            {/snippet}
 
-        {#snippet meta()}
-          <span class="text-sm">
-            {todoCount} tâche{todoCount > 1 ? "s" : ""}
-          </span>
-        {/snippet}
-      </PageHeader>
-      {#if eventInit.failedFor === eventId && eventTodosStore.todos.length === 0}
-        <div class="mb-4">
-          <RetryNotice
-            message="Impossible de charger les tâches et aucune copie locale n'est disponible."
-            retrying={eventInit.retrying}
-            onRetry={() => eventInit.retry()}
+            {#snippet meta()}
+              <span class="text-sm">
+                {todoCount} tâche{todoCount > 1 ? "s" : ""}
+              </span>
+            {/snippet}
+          </PageHeader>
+          {#if eventInit.failedFor === eventId && eventTodosStore.todos.length === 0}
+            <div class="mb-4">
+              <RetryNotice
+                message="Impossible de charger les tâches et aucune copie locale n'est disponible."
+                retrying={eventInit.retrying}
+                onRetry={() => eventInit.retry()}
+              />
+            </div>
+          {/if}
+          <!-- Bloc Documents attachés -->
+          {#if eventId}
+            <EventDocumentsBloc
+              {eventId}
+              tag="tache"
+              tagLabel="Tâches"
+              canEdit={!!canEdit}
+            />
+          {/if}
+          <EventTodoList
+            eventId={currentEvent.id}
+            todos={eventTodosStore.todos}
+            {contributors}
+            {eventStartDay}
+            {eventEndDay}
+            disabled={!canEdit}
           />
-        </div>
-      {/if}
-      <!-- Bloc Documents attachés -->
-      {#if eventId}
-        <EventDocumentsBloc
-          {eventId}
-          tag="tache"
-          tagLabel="Tâches"
-          canEdit={!!canEdit}
-        />
-      {/if}
-      <EventTodoList
-        eventId={currentEvent.id}
-        todos={eventTodosStore.todos}
-        {contributors}
-        {eventStartDay}
-        {eventEndDay}
-        disabled={!canEdit}
-      />
-    {/if}
-  </PageContent>
+        {/if}
+      </PageContent>
     </div>
   {/snippet}
   {#snippet side()}

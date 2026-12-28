@@ -2,12 +2,17 @@
   import type { Snippet } from "svelte";
   import { PersistedState } from "runed";
 
-  /**   * Séparateur redimensionnable à deux zones : contenu principal + panneau
+  /**
+   * Séparateur redimensionnable à deux zones : contenu principal + panneau
    * latéral. La primitive ne connaît ni la recette ni la comparaison : elle
    * possède la largeur, la poignée, la bascule mobile et le scroll du panneau.
    *
    * Desktop : deux zones côte à côte ; le panneau est une carte collée sous la
-   * navbar, de la hauteur de son contenu, plafonnée au viewport et scrollable.
+   * navbar, de la hauteur de son contenu, plafonnée au viewport et scrollable —
+   * `sideHeight="fill"` le fait au contraire remplir la hauteur du viewport sous
+   * la navbar. Le wrapper du panneau est `self-stretch` (et non `self-start`)
+   * pour que le `sticky` du panneau ait une course dans la page : sinon le
+   * panneau défile avec le contenu.
    * Mobile : le contenu principal est masqué, le panneau occupe la largeur et
    * garde son propre scroll — le bouton retour de son en-tête reste donc
    * toujours visible.
@@ -30,6 +35,12 @@
     persistKey?: string;
     /** Libellé accessible de la poignée de redimensionnement. */
     resizerLabel?: string;
+    /**
+     * Hauteur du panneau sur desktop : `content` (défaut) = carte à la hauteur
+     * de son contenu, plafonnée au viewport ; `fill` = pleine hauteur sous la
+     * navbar (le contenu du panneau remplit tout l'espace disponible).
+     */
+    sideHeight?: "content" | "fill";
   }
 
   let {
@@ -43,7 +54,14 @@
     resetKey = undefined,
     persistKey = undefined,
     resizerLabel = "Redimensionner le panneau",
+    sideHeight = "content",
   }: Props = $props();
+
+  const sideScrollClass = $derived(
+    sideHeight === "fill"
+      ? "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:border lg:shadow-lg"
+      : "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg",
+  );
 
   // svelte-ignore state_referenced_locally
   const persisted = persistKey
@@ -177,17 +195,13 @@
     ></div>
 
     <div
-      class="w-full lg:w-[var(--panel-width)] lg:shrink-0"
+      class="w-full self-stretch lg:w-[var(--panel-width)] lg:shrink-0"
       style="--panel-width: {clampedWidth}px"
       role="region"
       aria-label={sideLabel}
       data-role="side-panel"
     >
-      <div
-        bind:this={scrollEl}
-        class="bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg"
-        data-role="side-scroll"
-      >
+      <div bind:this={scrollEl} class={sideScrollClass} data-role="side-scroll">
         {@render side()}
       </div>
     </div>

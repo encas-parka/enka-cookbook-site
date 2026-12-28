@@ -16,7 +16,7 @@
  *  - le champ porte un nom accessible (légende + aria-label).
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { flushSync } from "svelte";
 import {
   cleanupSvelte,
@@ -184,6 +184,7 @@ describe("TeamPublicPageFields — présentation, localisation et événements",
 
   it("fieldError : aria-invalid et message en role alert sur le bon champ", () => {
     const { target } = mountFields({
+      replyViaContactEmail: true,
       fieldError: {
         role: "public-page-contact-email",
         text: "Adresse invalide.",
@@ -206,5 +207,121 @@ describe("TeamPublicPageFields — présentation, localisation et événements",
       '[data-role="public-page-name"]',
     );
     expect(name?.getAttribute("aria-invalid")).toBe("false");
+  });
+});
+
+describe("TeamPublicPageFields — email de contact et réponses des visiteurs", () => {
+  it("champ email absent tant que les réponses par email sont désactivées", () => {
+    const { target } = mountFields({
+      contactFormEnabled: true,
+      replyViaContactEmail: false,
+    });
+
+    expect(
+      target.querySelector('[data-role="public-page-contact-email"]'),
+    ).toBeNull();
+  });
+
+  it("champ email rendu et requis quand les réponses par email sont actives", () => {
+    const { target } = mountFields({
+      contactFormEnabled: true,
+      replyViaContactEmail: true,
+    });
+    const email = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-contact-email"]',
+    );
+    if (!email) throw new Error("Champ email introuvable");
+
+    expect(email.required).toBe(true);
+    expect(email.getAttribute("aria-required")).toBe("true");
+  });
+
+  it("toggle des réponses désactivé avec hint quand le formulaire est coupé", () => {
+    const { target } = mountFields({
+      contactFormEnabled: false,
+      replyViaContactEmail: true,
+    });
+    const toggle = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-reply-via-email-toggle"]',
+    );
+    if (!toggle) throw new Error("Toggle réponses introuvable");
+
+    expect(toggle.disabled).toBe(true);
+    expect(
+      target.querySelector('[data-role="public-page-reply-disabled-hint"]')
+        ?.textContent ?? "",
+    ).toContain("Activez le formulaire de contact");
+    expect(
+      target.querySelector('[data-role="public-page-contact-email"]'),
+    ).toBeNull();
+  });
+
+  it("titre des cantines désactivé avec hint quand les cantines sont masquées", () => {
+    const { target } = mountFields({ publicEventsEnabled: false });
+    const title = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-section-cantines-title"]',
+    );
+    if (!title) throw new Error("Titre cantines introuvable");
+
+    expect(title.disabled).toBe(true);
+    expect(
+      target.querySelector('[data-role="public-page-section-cantines-hint"]')
+        ?.textContent ?? "",
+    ).toContain("Activez « Afficher les prochaines cantines »");
+  });
+
+  it("titre de contact et intro désactivés quand le formulaire est coupé", () => {
+    const { target } = mountFields({ contactFormEnabled: false });
+    const title = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-section-contact-title"]',
+    );
+    const intro = target.querySelector<HTMLTextAreaElement>(
+      '[data-role="public-page-contact-form-intro"]',
+    );
+    if (!title || !intro) throw new Error("Champs de contact introuvables");
+
+    expect(title.disabled).toBe(true);
+    expect(intro.disabled).toBe(true);
+    expect(
+      target.querySelector('[data-role="public-page-section-contact-hint"]')
+        ?.textContent ?? "",
+    ).toContain("Activez « Afficher le formulaire de contact »");
+    expect(
+      target.querySelector('[data-role="public-page-section-intro-hint"]')
+        ?.textContent ?? "",
+    ).toContain("Activez « Afficher le formulaire de contact »");
+  });
+
+  it("adresse et lien public dans la carte Identité publique, copie au clic", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const url = "https://enka.test/cantines/cantine-du-port";
+    const { target } = mountFields({
+      slug: "cantine-du-port",
+      publicPageUrl: url,
+    });
+
+    const identity = target.querySelector('[data-section="public-identity"]');
+    const link = target.querySelector('[data-action="copy-public-link"]');
+    const copyButton = link;
+    expect(identity?.contains(copyButton)).toBe(true);
+    expect(
+      target.querySelector('[data-role="public-page-url"]')?.textContent,
+    ).toBe(url);
+    expect(
+      target.querySelector<HTMLInputElement>('[data-role="public-page-slug"]')
+        ?.value,
+    ).toBe("cantine-du-port");
+    // Bouton icône seule : nom accessible explicite.
+    expect(copyButton?.getAttribute("aria-label")).toBe(
+      "Copier le lien public",
+    );
+    expect(copyButton?.textContent?.trim()).toBe("");
+
+    copyButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
   });
 });

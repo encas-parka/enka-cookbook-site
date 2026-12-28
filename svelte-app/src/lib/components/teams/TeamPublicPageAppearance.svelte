@@ -35,7 +35,7 @@
 
   const HEADING_SIZE_LABELS: Record<string, string> = {
     compact: "Compact",
-    normal: "Actuel",
+    normal: "Normal",
     large: "Ample",
   };
 </script>
@@ -166,7 +166,7 @@
       </div>
 
       <span class="fieldset-label text-xs">
-        Compact, actuel (défaut) ou ample pour les titres h1 et h2.
+        Compact, normal (défaut) ou ample pour les titres h1 et h2.
       </span>
     </div>
   </section>

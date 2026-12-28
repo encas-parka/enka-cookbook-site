@@ -2,9 +2,9 @@
   import {
     Building,
     CalendarDays,
+    Copy,
     FileText,
     IdCard,
-    Link,
     Mail,
     MapPin,
     Type,
@@ -26,6 +26,7 @@
     DEFAULT_CONTACT_FORM_INTRO,
   } from "$lib/services/pb-team-pages";
   import { DEPARTEMENTS, type Departement } from "$lib/data/departements";
+  import { copyLink } from "$lib/utils/share-utils";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
 
   interface FieldError {
@@ -51,6 +52,8 @@
     publicEventsEnabled: boolean;
     replyViaContactEmail: boolean;
     slug?: string;
+    /** URL absolue de la page publique, vide tant que la page n'existe pas. */
+    publicPageUrl?: string;
     disabled?: boolean;
     fieldError?: FieldError | null;
     onTouch?: (role: string) => void;
@@ -74,6 +77,7 @@
     publicEventsEnabled = $bindable(true),
     replyViaContactEmail = $bindable(false),
     slug = "",
+    publicPageUrl = "",
     disabled = false,
     fieldError = null,
     onTouch,
@@ -125,6 +129,48 @@
           page.</span
         >
       </fieldset>
+
+      {#if slug}
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">Adresse de la page</legend>
+          <input
+            type="text"
+            class="input w-full font-mono"
+            value={slug}
+            readonly
+            aria-label="Adresse de la page publique"
+            data-role="public-page-slug"
+          />
+          <span class="fieldset-label text-xs"
+            >Générée automatiquement à l'enregistrement, elle ne change plus.</span
+          >
+        </fieldset>
+      {/if}
+
+      {#if publicPageUrl}
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">Lien public</legend>
+          <div class="flex items-center gap-2">
+            <code
+              class="bg-base-200 rounded-box min-w-0 flex-1 overflow-x-auto px-3 py-2 font-mono text-xs"
+              data-role="public-page-url">{publicPageUrl}</code
+            >
+            <button
+              type="button"
+              class="btn btn-square btn-ghost btn-sm"
+              data-action="copy-public-link"
+              aria-label="Copier le lien public"
+              title="Copier le lien public"
+              onclick={() => void copyLink(publicPageUrl)}
+            >
+              <Copy class="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          <span class="fieldset-label text-xs"
+            >L'adresse à partager aux visiteurs.</span
+          >
+        </fieldset>
+      {/if}
     </div>
   </section>
 
@@ -135,7 +181,7 @@
         Localisation
       </h3>
       <span class="fieldset-label text-sm"
-        >Ces information seront affichée sur la page et dans l'annuaire.</span
+        >Ces informations seront affichées sur la page et dans l'annuaire.</span
       >
       <fieldset class="fieldset">
         <legend class="fieldset-legend flex items-center gap-1">
@@ -207,6 +253,10 @@
         <FileText class="size-5" aria-hidden="true" />
         Présentation
       </h3>
+      <p class="fieldset-label text-xs" data-role="public-page-empty-hint">
+        Les annonces non renseignées ne créent pas de section sur la page
+        publique.
+      </p>
 
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Votre cantine, en quelques mots</legend>
@@ -333,14 +383,23 @@
             class="input w-full"
             bind:value={sectionCantinesTitle}
             maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
-            {disabled}
+            disabled={disabled || !publicEventsEnabled}
             aria-label="Titre de la section Nos prochaines cantines"
             data-role="public-page-section-cantines-title"
             oninput={() => null}
           />
-          <span class="fieldset-label text-xs"
-            >{sectionCantinesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
-          >
+          {#if publicEventsEnabled}
+            <span class="fieldset-label text-xs"
+              >{sectionCantinesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+            >
+          {:else}
+            <span
+              class="fieldset-label text-xs"
+              data-role="public-page-section-cantines-hint"
+              >Activez « Afficher les prochaines cantines » pour modifier ce
+              titre.</span
+            >
+          {/if}
         </fieldset>
 
         <fieldset class="fieldset">
@@ -350,14 +409,23 @@
             class="input w-full"
             bind:value={sectionContactTitle}
             maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
-            {disabled}
+            disabled={disabled || !contactFormEnabled}
             aria-label="Titre de la section Nous contacter"
             data-role="public-page-section-contact-title"
             oninput={() => null}
           />
-          <span class="fieldset-label text-xs"
-            >{sectionContactTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
-          >
+          {#if contactFormEnabled}
+            <span class="fieldset-label text-xs"
+              >{sectionContactTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+            >
+          {:else}
+            <span
+              class="fieldset-label text-xs"
+              data-role="public-page-section-contact-hint"
+              >Activez « Afficher le formulaire de contact » pour modifier ce
+              titre.</span
+            >
+          {/if}
         </fieldset>
       </div>
 
@@ -370,18 +438,27 @@
           rows="3"
           bind:value={contactFormIntro}
           maxlength={TEAM_PAGE_CONTACT_FORM_INTRO_MAX}
-          {disabled}
+          disabled={disabled || !contactFormEnabled}
           aria-label="Introduction du formulaire de contact"
           data-role="public-page-contact-form-intro"
           oninput={() => null}></textarea>
-        <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
-          <span class="fieldset-label text-xs"
-            >Message affiché au-dessus du formulaire de contact.</span
+        {#if contactFormEnabled}
+          <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+            <span class="fieldset-label text-xs"
+              >Message affiché au-dessus du formulaire de contact.</span
+            >
+            <span class="fieldset-label text-xs"
+              >{contactFormIntro.length}/{TEAM_PAGE_CONTACT_FORM_INTRO_MAX} caractères</span
+            >
+          </div>
+        {:else}
+          <span
+            class="fieldset-label text-xs"
+            data-role="public-page-section-intro-hint"
+            >Activez « Afficher le formulaire de contact » pour modifier ce
+            texte.</span
           >
-          <span class="fieldset-label text-xs"
-            >{contactFormIntro.length}/{TEAM_PAGE_CONTACT_FORM_INTRO_MAX} caractères</span
-          >
-        </div>
+        {/if}
       </fieldset>
     </div>
   </section>
@@ -409,7 +486,7 @@
           >Les informations sur ces événements (nom, dates, description, lieu)
           se renseignent depuis la page d'édition de chaque événement, section «
           Pages publiques ». Seuls les événements confirmés et publiés
-          apparaitront.</span
+          apparaîtront.</span
         >
       </fieldset>
     </div>
@@ -442,53 +519,13 @@
       </fieldset>
 
       <fieldset class="fieldset">
-        <legend class="fieldset-legend">Adresse email de contact</legend>
-        <label
-          class="input flex w-full items-center gap-2 {contactEmailError
-            ? 'input-error'
-            : ''}"
-        >
-          <Mail class="h-4 w-4 opacity-50" aria-hidden="true" />
-          <input
-            type="email"
-            class="grow"
-            bind:value={contactEmail}
-            required={contactFormEnabled}
-            aria-required={contactFormEnabled}
-            aria-invalid={contactEmailError}
-            aria-describedby={contactEmailError
-              ? "public-page-contact-email-error"
-              : undefined}
-            {disabled}
-            aria-label="Adresse email de contact"
-            data-role="public-page-contact-email"
-            oninput={() => onTouch?.("public-page-contact-email")}
-            onblur={() => onTouch?.("public-page-contact-email")}
-          />
-        </label>
-        {#if contactEmailError}
-          <span
-            id="public-page-contact-email-error"
-            class="fieldset-label text-error text-xs"
-            role="alert">{fieldError?.text}</span
-          >
-        {/if}
-        <span class="fieldset-label text-xs"
-          >Adresse de réponse utilisée quand vous répondez à une demande ;
-          jamais affichée sur la page, mais visible par le visiteur à qui vous
-          répondez — préférez une adresse d'équipe. Requise pour publier si le
-          formulaire est activé.</span
-        >
-      </fieldset>
-
-      <fieldset class="fieldset">
         <legend class="fieldset-legend">Réponses des visiteurs</legend>
         <label class="toggle-row">
           <input
             type="checkbox"
             class="toggle toggle-primary"
             bind:checked={replyViaContactEmail}
-            {disabled}
+            disabled={disabled || !contactFormEnabled}
             data-role="public-page-reply-via-email-toggle"
             onchange={() => null}
           />
@@ -497,34 +534,59 @@
         <span class="fieldset-label text-xs"
           >Par défaut, les visiteurs répondent par un lien vers une page dédiée
           et la conversation reste visible par toute l'équipe. Activé, leurs
-          réponses arrivent à l'adresse email ci-dessus et n'apparaissent plus
+          réponses arrivent à l'adresse email ci-dessous et n'apparaissent plus
           dans l'application.</span
         >
+        {#if !contactFormEnabled}
+          <span
+            class="fieldset-label text-xs"
+            data-role="public-page-reply-disabled-hint"
+            >Activez le formulaire de contact pour configurer les réponses des
+            visiteurs.</span
+          >
+        {/if}
       </fieldset>
-    </div>
-  </section>
 
-  {#if slug}
-    <section class="card bg-base-100 shadow-xl" data-section="public-slug">
-      <div class="card-body">
-        <h3 class="card-title flex items-center gap-2">
-          <Link class="size-5" aria-hidden="true" />
-          Adresse de la page
-        </h3>
+      {#if contactFormEnabled && replyViaContactEmail}
         <fieldset class="fieldset">
-          <input
-            type="text"
-            class="input font-mono"
-            value={slug}
-            readonly
-            aria-label="Adresse de la page publique"
-            data-role="public-page-slug"
-          />
+          <legend class="fieldset-legend">Adresse email de contact</legend>
+          <label
+            class="input flex w-full items-center gap-2 {contactEmailError
+              ? 'input-error'
+              : ''}"
+          >
+            <Mail class="h-4 w-4 opacity-50" aria-hidden="true" />
+            <input
+              type="email"
+              class="grow"
+              bind:value={contactEmail}
+              required
+              aria-required="true"
+              aria-invalid={contactEmailError}
+              aria-describedby={contactEmailError
+                ? "public-page-contact-email-error"
+                : undefined}
+              {disabled}
+              aria-label="Adresse email de contact"
+              data-role="public-page-contact-email"
+              oninput={() => onTouch?.("public-page-contact-email")}
+              onblur={() => onTouch?.("public-page-contact-email")}
+            />
+          </label>
+          {#if contactEmailError}
+            <span
+              id="public-page-contact-email-error"
+              class="fieldset-label text-error text-xs"
+              role="alert">{fieldError?.text}</span
+            >
+          {/if}
           <span class="fieldset-label text-xs"
-            >Générée automatiquement à l'enregistrement, elle ne change plus.</span
+            >Les réponses des visiteurs arrivent à cette adresse ; elle n'est
+            jamais affichée sur la page publique — préférez une adresse
+            d'équipe.</span
           >
         </fieldset>
-      </div>
-    </section>
-  {/if}
+      {/if}
+    </div>
+  </section>
 </div>

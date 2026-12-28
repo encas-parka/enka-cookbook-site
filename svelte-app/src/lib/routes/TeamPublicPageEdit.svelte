@@ -14,13 +14,11 @@
    */
   import { untrack, tick, onDestroy } from "svelte";
   import {
-    Copy,
     ExternalLink,
     FileText,
     Globe,
     Palette,
     Save,
-    Share2,
     Store,
   } from "@lucide/svelte";
   import { navigate, route } from "$lib/router";
@@ -46,7 +44,6 @@
   import { toastService } from "$lib/services/toast.service.svelte";
   import { allowWrite } from "$lib/utils/write-guard.svelte";
   import { reportActionError } from "$lib/utils/report-action-error";
-  import { copyLink } from "$lib/utils/share-utils";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageBack from "$lib/components/ui/PageBack.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
@@ -123,8 +120,13 @@
   const dirty = $derived(initializedFor !== null && signature() !== baseline);
 
   const nameValid = $derived(name.trim().length > 0);
+  // L'adresse email de contact ne sert qu'aux réponses des visiteurs : elle
+  // n'est requise que quand ce mode est actif sous un formulaire actif.
+  const contactEmailRequired = $derived(
+    contactFormEnabled && replyViaContactEmail,
+  );
   const contactEmailValid = $derived(
-    !contactFormEnabled || isValidTeamPageContactEmail(contactEmail),
+    !contactEmailRequired || isValidTeamPageContactEmail(contactEmail),
   );
   const pageValid = $derived(nameValid && contactEmailValid);
   const publishBlockReason = $derived.by(() => {
@@ -136,7 +138,7 @@
     if (!page) return "Enregistrez la page pour pouvoir la publier";
     if (!nameValid) return "Renseignez un nom public pour publier la page.";
     if (!contactEmailValid)
-      return "Renseignez une adresse email valide pour publier avec le formulaire de contact.";
+      return "Renseignez une adresse email valide pour recevoir les réponses par email.";
     return "";
   });
   const publishBlocked = $derived(
@@ -356,7 +358,7 @@
     if (!contactEmailValid) {
       return {
         role: "public-page-contact-email",
-        text: "Renseignez une adresse email valide pour enregistrer la page avec le formulaire de contact.",
+        text: "Renseignez une adresse email valide pour recevoir les réponses par email.",
       };
     }
     return null;
@@ -787,7 +789,7 @@
           onclick={() => (activeTab = "contenu")}
           onkeydown={handleTabKeydown}
         >
-          <FileText class="size-4" aria-hidden="true" />
+          <FileText class="mr-1 size-4" aria-hidden="true" />
           Contenu
         </button>
         <button
@@ -802,7 +804,7 @@
           onclick={() => (activeTab = "apparence")}
           onkeydown={handleTabKeydown}
         >
-          <Palette class="size-4" aria-hidden="true" />
+          <Palette class="mr-1 size-4" aria-hidden="true" />
           Apparence
         </button>
       </div>
@@ -833,39 +835,11 @@
             bind:sectionContactTitle
             bind:contactFormIntro
             slug={page?.slug ?? ""}
+            {publicPageUrl}
             disabled={saving || publishBusy || !isOwner}
             {fieldError}
             onTouch={touchField}
           />
-
-          {#if page}
-            <section
-              class="card bg-base-100 shadow-xl"
-              data-section="public-page-link"
-            >
-              <div class="card-body">
-                <h3 class="card-title flex items-center gap-2">
-                  <Share2 class="size-5" aria-hidden="true" />
-                  Lien public
-                </h3>
-                <code
-                  class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
-                  data-role="public-page-url">{publicPageUrl}</code
-                >
-                <div class="card-actions justify-end">
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-outline"
-                    data-action="copy-public-link"
-                    onclick={() => void copyLink(publicPageUrl)}
-                  >
-                    <Copy size={16} aria-hidden="true" />
-                    Copier le lien public
-                  </button>
-                </div>
-              </div>
-            </section>
-          {/if}
         </div>
       {:else}
         <div

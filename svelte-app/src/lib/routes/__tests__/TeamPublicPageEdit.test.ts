@@ -290,9 +290,7 @@ describe("TeamPublicPageEdit — accès et états de lecture", () => {
     expect(
       target.querySelector('[data-role="public-page-empty"]')?.textContent,
     ).toContain("Pas encore de page publique");
-    expect(
-      target.querySelector('[data-section="public-page-link"]'),
-    ).toBeNull();
+    expect(target.querySelector('[data-role="public-page-url"]')).toBeNull();
     expect(target.querySelector('[data-role="public-page-slug"]')).toBeNull();
     expect(
       field<HTMLInputElement>(target, "public-page-contact-toggle").checked,
@@ -362,10 +360,6 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
       field<HTMLSelectElement>(target, "public-page-region"),
       "bretagne",
     );
-    setInputValue(
-      field<HTMLInputElement>(target, "public-page-contact-email"),
-      "equipe@example.test",
-    );
     flushSync();
 
     expect(action(actions, "public-page-save").disabled).toBe(false);
@@ -390,7 +384,7 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
       summary: "Cuisine solidaire",
       body: "",
       region: "bretagne",
-      contactEmail: "equipe@example.test",
+      contactEmail: "",
       contactFormEnabled: true,
       publicEventsEnabled: true,
       replyViaContactEmail: false,
@@ -410,8 +404,9 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
     const slugInput = field<HTMLInputElement>(target, "public-page-slug");
     expect(slugInput.readOnly).toBe(true);
 
-    const linkBlock = target.querySelector('[data-section="public-page-link"]');
-    expect(linkBlock).not.toBeNull();
+    // Adresse et lien public vivent dans la carte Identité publique.
+    const identity = target.querySelector('[data-section="public-identity"]');
+    expect(identity?.contains(slugInput)).toBe(true);
     const expectedUrl = `${window.location.origin}/cantines/mon-equipe`;
     expect(
       target.querySelector('[data-role="public-page-url"]')?.textContent,
@@ -558,7 +553,11 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
   it("Enregistrer actif dès dirty même sans email ; clic invalide puis correction", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
-      pageRecord({ contactEmail: "", contactFormEnabled: true }),
+      pageRecord({
+        contactEmail: "",
+        contactFormEnabled: true,
+        replyViaContactEmail: true,
+      }),
     ]);
     const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
     const original = fake.collection.bind(fake);
@@ -619,6 +618,7 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
         name: "  ",
         contactEmail: "invalide",
         contactFormEnabled: true,
+        replyViaContactEmail: true,
       }),
     ]);
     const target = mountPage();
@@ -768,16 +768,36 @@ describe("TeamPublicPageEdit — blocage de publication", () => {
     );
   });
 
-  it("email de contact invalide quand le formulaire est actif", async () => {
+  it("email de contact invalide quand les réponses par email sont actives", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
-      pageRecord({ contactFormEnabled: true, contactEmail: "invalide" }),
+      pageRecord({
+        contactFormEnabled: true,
+        replyViaContactEmail: true,
+        contactEmail: "invalide",
+      }),
     ]);
     const target = mountPage();
     await waitForForm(target);
 
     expect(action(target, "toggle-publish").disabled).toBe(true);
     expect(publishBlockReason(target)).toContain("adresse email valide");
+  });
+
+  it("formulaire actif sans réponses par email : publication permise sans email", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [
+      pageRecord({
+        contactFormEnabled: true,
+        replyViaContactEmail: false,
+        contactEmail: "",
+      }),
+    ]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    expect(action(target, "toggle-publish").disabled).toBe(false);
+    expect(publishBlockReason(target)).toBe("");
   });
 
   it("formulaire désactivé : publication permise même sans email", async () => {
@@ -909,10 +929,6 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
       field<HTMLInputElement>(target, "public-page-city"),
       "Lorient",
     );
-    setInputValue(
-      field<HTMLInputElement>(target, "public-page-contact-email"),
-      "equipe@example.test",
-    );
     flushSync();
     expect(action(actions, "public-page-save").disabled).toBe(false);
     action(actions, "public-page-save").click();
@@ -949,7 +965,8 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
       true,
     );
     expect(
-      field<HTMLInputElement>(target, "public-page-contact-email").disabled,
+      field<HTMLInputElement>(target, "public-page-reply-via-email-toggle")
+        .disabled,
     ).toBe(true);
     expect(
       field<HTMLTextAreaElement>(target, "public-page-summary").disabled,

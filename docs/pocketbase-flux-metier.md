@@ -1068,8 +1068,9 @@ facultative, utilisée par le filtre de l'annuaire).
   état vide explicite en 200 indexable.
 - `/cantines/{slug}` : page publiée (`title`, meta description, canonical
   absolu, OG/Twitter, JSON-LD `Organization` avec `addressLocality` et
-  `addressRegion`, meta = ville · département · région, sections « À propos »,
-  « Annonces » (juste après, si `annonces` non vide), « Nos prochaines
+  `addressRegion`, meta = ville · département · région, sections « À propos »
+  (seulement si `summary` ou `body` non vide — aucun texte de repli), «
+  Annonces » (juste après, si `annonces` non vide), « Nos prochaines
   cantines » (conditionnelle au toggle `team_pages.publicEventsEnabled`,
   défaut vrai ; absente quand faux, phrase « Aucun événement confirmé à venir
   pour le moment. » quand vrai sans événement ; événements dont `publicTeams`

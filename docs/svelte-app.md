@@ -331,8 +331,9 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   texte libre aidé par une auto-complétion sur les 101 départements français —
   `data/departements.ts` (code + libellé) consommé par `AutocompleteInput`
   (`clearOnSelect` faux), valeur enregistrée = libellé — puis `city` ≤ 50),
-  **Présentation** (sous-titre de carte rappelant que les annonces non
-  renseignées ne créent pas de section sur la page publique ; légende résumé
+  **Présentation** (sous-titre de carte rappelant que les sections sans
+  contenu ne s'affichent pas — « À propos » exige un résumé ou une
+  présentation, « Annonces » exige des annonces ; légende résumé
   « Votre cantine, en quelques mots »,
   `summary` ≤ 250 — `TEAM_PAGE_SUMMARY_MAX` — avec sous-label « Apparaît en
   tête de votre page, sur votre carte dans l'annuaire des cantines et dans la

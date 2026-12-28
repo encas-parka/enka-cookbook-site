@@ -781,12 +781,12 @@ describe("personnalisation : textes, theme, titres", () => {
         contactFormIntro: "  Intro saisie  ",
       },
     });
-    expect(withValues.sectionAboutTitle).toBe("Mon apropos");
-    expect(withValues.sectionAnnoncesTitle).toBe("Actus");
-    expect(withValues.sectionCantinesTitle).toBe("Nos prochaines cantines");
-    expect(withValues.sectionContactTitle).toBe("Nous contacter");
-    expect(withValues.contactFormIntro).toBe("Intro saisie");
     expect(withValues.page?.sectionAboutTitle).toBe("Mon apropos");
+    expect(withValues.page?.sectionAnnoncesTitle).toBe("Actus");
+    expect(withValues.page?.sectionCantinesTitle).toBe(
+      "Nos prochaines cantines",
+    );
+    expect(withValues.page?.sectionContactTitle).toBe("Nous contacter");
     expect(withValues.page?.contactFormIntro).toBe("Intro saisie");
   });
 
@@ -828,7 +828,7 @@ describe("personnalisation : textes, theme, titres", () => {
       },
     });
     expect(custom.bodyClass).toBe(
-      "theme-ocean heading-size-compact heading-uppercase",
+      "theme-ocean heading-size-compact heading-no-underline heading-uppercase",
     );
     expect(custom.bodyClass).not.toContain("heading-underline");
   });

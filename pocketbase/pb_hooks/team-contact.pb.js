@@ -186,17 +186,7 @@ routerAdd(
           eventsNow,
         );
         var errorModel = viewLib.buildTeamPageModel({
-          page: {
-            name: page.getString("name") || "",
-            city: page.getString("city") || "",
-            department: page.getString("department") || "",
-            annonces: page.getString("annonces") || "",
-            region: page.getString("region") || "",
-            summary: page.getString("summary") || "",
-            body: page.getString("body") || "",
-            slug: slug,
-            contactFormEnabled: true,
-          },
+          page: viewLib.buildPageInput(page),
           baseUrl: "",
           associationEmail: associationEmail,
           events: publicEvents,

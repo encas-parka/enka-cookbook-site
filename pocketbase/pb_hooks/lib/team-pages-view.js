@@ -276,6 +276,55 @@ function buildSocialMeta(
   };
 }
 
+/**
+ * Construit l'objet `page` du modele a partir d'un record `team_pages`.
+ * Point unique pour la route `/cantines/{slug}` et le re-rendu d'erreur du
+ * formulaire de contact : evite les modeles partiels (Enka/titres par defaut).
+ *
+ * @param {Object} record record PocketBase (ou objet avec getString/get/getBool)
+ * @returns {Object}
+ */
+function buildPageInput(record) {
+  var r = record || {};
+  var getter =
+    typeof r.getString === "function"
+      ? r.getString.bind(r)
+      : function () {
+          return "";
+        };
+  var boolGetter =
+    typeof r.get === "function"
+      ? r.get.bind(r)
+      : function () {
+          return undefined;
+        };
+  var id =
+    r && r.id ? String(r.id) : typeof r.getId === "function" ? r.getId() : "";
+  return {
+    id: id,
+    name: getter("name") || "",
+    city: getter("city") || "",
+    department: getter("department") || "",
+    annonces: getter("annonces") || "",
+    region: getter("region") || "",
+    summary: getter("summary") || "",
+    body: getter("body") || "",
+    slug: getter("slug") || "",
+    contactFormEnabled: r.getBool ? r.getBool("contactFormEnabled") : true,
+    theme: getter("theme") || "",
+    headingSize: getter("headingSize") || "",
+    headingUnderline: boolGetter("headingUnderline"),
+    headingCapitalize: boolGetter("headingCapitalize"),
+    sectionAboutTitle: getter("sectionAboutTitle") || "",
+    sectionAnnoncesTitle: getter("sectionAnnoncesTitle") || "",
+    sectionCantinesTitle: getter("sectionCantinesTitle") || "",
+    sectionContactTitle: getter("sectionContactTitle") || "",
+    contactFormIntro: getter("contactFormIntro") || "",
+    logo: getter("logo") || "",
+    banner: getter("banner") || "",
+  };
+}
+
 function baseModel(associationEmail) {
   return {
     siteName: SITE_NAME,
@@ -367,18 +416,18 @@ function buildTeamPageModel(options) {
   var recordId = String(pageInput.id || "").trim();
   var logoFile = String(pageInput.logo || "").trim();
   var bannerFile = String(pageInput.banner || "").trim();
-  var logoUrl =
-    recordId && logoFile
-      ? "/api/files/team_pages/" + recordId + "/" + logoFile
+  var fileUrl = function (file) {
+    return recordId && file
+      ? "/api/files/team_pages/" + recordId + "/" + file
       : "";
-  var bannerUrl =
-    recordId && bannerFile
-      ? "/api/files/team_pages/" + recordId + "/" + bannerFile
-      : "";
+  };
+  var logoUrl = fileUrl(logoFile);
+  var bannerUrl = fileUrl(bannerFile);
   var bannerAbsoluteUrl = bannerUrl ? baseUrl + bannerUrl : "";
 
   var bodyClasses = ["theme-" + theme, "heading-size-" + headingSize];
   if (headingUnderline) bodyClasses.push("heading-underline");
+  else bodyClasses.push("heading-no-underline");
   if (headingCapitalize) bodyClasses.push("heading-uppercase");
   var bodyClass = bodyClasses.join(" ");
   var publicEventsEnabled =
@@ -485,11 +534,6 @@ function buildTeamPageModel(options) {
   model.robots = errorPage ? "noindex" : "";
   model.assetBase = "";
   model.bodyClass = bodyClass;
-  model.sectionAboutTitle = sectionAboutTitle;
-  model.sectionAnnoncesTitle = sectionAnnoncesTitle;
-  model.sectionCantinesTitle = sectionCantinesTitle;
-  model.sectionContactTitle = sectionContactTitle;
-  model.contactFormIntro = contactFormIntro;
   model.og = errorPage ? null : social.og;
   model.twitter = errorPage ? null : social.twitter;
   model.jsonLd = errorPage ? null : organization;
@@ -780,6 +824,7 @@ module.exports = {
   DEFAULT_SECTION_CANTINES_TITLE: DEFAULT_SECTION_CANTINES_TITLE,
   DEFAULT_SECTION_CONTACT_TITLE: DEFAULT_SECTION_CONTACT_TITLE,
   DEFAULT_CONTACT_FORM_INTRO: DEFAULT_CONTACT_FORM_INTRO,
+  buildPageInput: buildPageInput,
   buildTeamPageModel: buildTeamPageModel,
   buildConversationModel: buildConversationModel,
   buildDirectoryModel: buildDirectoryModel,

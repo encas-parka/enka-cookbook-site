@@ -34,8 +34,6 @@
   --tp-font-display: "Sora", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-*,
-
 /* === Themes === */
 
 .theme-ocean {
@@ -229,5 +227,3 @@
   --tp-shadow-primary: rgba(168, 98, 42, 0.68);
   --tp-primary-light: rgba(168, 98, 42, 0.22);
 }
-
-

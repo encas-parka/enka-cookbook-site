@@ -45,6 +45,7 @@ describe("page de confidentialité", () => {
     );
     expect([...mailtoAddresses]).toEqual(["contact@enka-cookbook.app"]);
     expect(html).toContain("contact@enka-cookbook.app");
+    expect(html).toContain('href="/team-pages-themes.css"');
     expect(html).toContain('href="/team-pages.css"');
     expect(html).toContain('<html lang="fr">');
   });

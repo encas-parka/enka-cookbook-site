@@ -1940,6 +1940,12 @@ async function main(): Promise<void> {
     );
     check(
       failures,
+      "contact-erreur-rerendu-personnalise",
+      errorHtml.includes("theme-enka") && errorHtml.includes("<h2"),
+      `body class present=${errorHtml.includes("theme-enka")}, h2 present=${errorHtml.includes("<h2")}`,
+    );
+    check(
+      failures,
       "contact-erreurs-xss-echappe",
       errorHtml.includes("&lt;script&gt;alert(") &&
         errorHtml.includes("&lt;/script&gt; Camille") &&

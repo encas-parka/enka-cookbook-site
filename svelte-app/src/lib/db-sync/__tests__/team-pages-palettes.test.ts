@@ -7,21 +7,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import * as viewModule from "../../../../../pocketbase/pb_hooks/lib/team-pages-view.js";
+
 const CSS_PATH = fileURLToPath(
   new URL("../../../../public/team-pages-themes.css", import.meta.url),
 );
 
-const THEMES = [
-  "enka",
-  "ocean",
-  "foret",
-  "ambre",
-  "aubergine",
-  "corail",
-  "ardoise",
-  "nuit",
-  "cave",
-];
+const THEMES = viewModule.KNOWN_THEMES as string[];
 
 // (pas de table speciale : la couleur de texte sur primaire vient de la feuille)
 
@@ -112,6 +104,16 @@ function parseBlocks(css: string): Record<string, Record<string, string>> {
 const css = readFileSync(CSS_PATH, "utf8");
 const blocks = parseBlocks(css);
 
+function blockSelectors(content: string): string[] {
+  const sels: string[] = [];
+  const re = /(^|\n)\s*([^\n{]+?)\s*\{/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content)) !== null) {
+    sels.push(m[2].trim());
+  }
+  return sels;
+}
+
 describe("palettes des themes", () => {
   it("neuf themes complets", () => {
     const enka = blocks[":root"] || {};
@@ -167,6 +169,16 @@ describe("palettes des themes", () => {
           `theme ${t} paire ${name}: ${r.toFixed(2)} < 4.5`,
         ).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it("aucun selecteur universel ni regle d'element", () => {
+    const sels = blockSelectors(css);
+    for (const sel of sels) {
+      expect(
+        sel === ":root" || sel.startsWith(".theme-"),
+        `selecteur non admis : ${sel}`,
+      ).toBe(true);
     }
   });
 });

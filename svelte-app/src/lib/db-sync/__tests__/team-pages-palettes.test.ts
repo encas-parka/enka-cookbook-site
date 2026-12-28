@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const CSS_PATH = fileURLToPath(
-  new URL("../../../../public/team-pages.css", import.meta.url),
+  new URL("../../../../public/team-pages-themes.css", import.meta.url),
 );
 
 const THEMES = [

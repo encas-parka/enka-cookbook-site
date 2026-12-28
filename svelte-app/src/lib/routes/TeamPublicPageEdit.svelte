@@ -23,6 +23,11 @@
     isTeamPageRegion,
     isValidTeamPageContactEmail,
     TEAM_PAGE_NAME_MAX,
+    DEFAULT_SECTION_ABOUT_TITLE,
+    DEFAULT_SECTION_ANNONCES_TITLE,
+    DEFAULT_SECTION_CANTINES_TITLE,
+    DEFAULT_SECTION_CONTACT_TITLE,
+    DEFAULT_CONTACT_FORM_INTRO,
     type TeamPage,
     type TeamPageInput,
   } from "$lib/services/pb-team-pages";
@@ -37,6 +42,7 @@
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import TeamPublicPageFields from "$lib/components/teams/TeamPublicPageFields.svelte";
+  import TeamPublicPageAppearance from "$lib/components/teams/TeamPublicPageAppearance.svelte";
 
   const teamId = $derived(String(route.params.teamId ?? ""));
   const team = $derived(teamId ? teamsStore.getTeamById(teamId) : undefined);
@@ -62,6 +68,15 @@
   let contactEmail = $state("");
   let publicEventsEnabled = $state(true);
   let replyViaContactEmail = $state(false);
+  let theme = $state("enka");
+  let headingSize = $state("normal");
+  let headingUnderline = $state(true);
+  let headingCapitalize = $state(false);
+  let sectionAboutTitle = $state(DEFAULT_SECTION_ABOUT_TITLE);
+  let sectionAnnoncesTitle = $state(DEFAULT_SECTION_ANNONCES_TITLE);
+  let sectionCantinesTitle = $state(DEFAULT_SECTION_CANTINES_TITLE);
+  let sectionContactTitle = $state(DEFAULT_SECTION_CONTACT_TITLE);
+  let contactFormIntro = $state(DEFAULT_CONTACT_FORM_INTRO);
   let initializedFor = $state<string | null>(null);
   let saving = $state(false);
   let publishBusy = $state(false);
@@ -91,7 +106,8 @@
   );
   const pageValid = $derived(nameValid && contactEmailValid);
   const publishBlockReason = $derived.by(() => {
-    if (!isOwner) return "Seuls les responsables de l'équipe peuvent modifier la page publique.";
+    if (!isOwner)
+      return "Seuls les responsables de l'équipe peuvent modifier la page publique.";
     if (dirty) return "Enregistrez vos modifications avant de publier";
     if (!page) return "Enregistrez la page pour pouvoir la publier";
     if (!nameValid) return "Renseignez un nom public pour publier la page.";
@@ -100,7 +116,13 @@
     return "";
   });
   const publishBlocked = $derived(
-    !isOwner || !loaded || dirty || !page || !pageValid || saving || publishBusy,
+    !isOwner ||
+      !loaded ||
+      dirty ||
+      !page ||
+      !pageValid ||
+      saving ||
+      publishBusy,
   );
   const visibleValidationError = $derived(
     validationError && validationError.signature === signature()
@@ -183,6 +205,15 @@
       contactEmail,
       publicEventsEnabled,
       replyViaContactEmail,
+      theme,
+      headingSize,
+      headingUnderline,
+      headingCapitalize,
+      sectionAboutTitle,
+      sectionAnnoncesTitle,
+      sectionCantinesTitle,
+      sectionContactTitle,
+      contactFormIntro,
     ]);
   }
 
@@ -199,6 +230,25 @@
     contactEmail = source?.contactEmail ?? "";
     publicEventsEnabled = source?.publicEventsEnabled ?? true;
     replyViaContactEmail = source?.replyViaContactEmail ?? false;
+    theme = source?.theme?.trim() ? source.theme : "enka";
+    headingSize = source?.headingSize?.trim() ? source.headingSize : "normal";
+    headingUnderline = source?.headingUnderline ?? true;
+    headingCapitalize = source?.headingCapitalize ?? false;
+    sectionAboutTitle = source?.sectionAboutTitle?.trim()
+      ? source.sectionAboutTitle
+      : DEFAULT_SECTION_ABOUT_TITLE;
+    sectionAnnoncesTitle = source?.sectionAnnoncesTitle?.trim()
+      ? source.sectionAnnoncesTitle
+      : DEFAULT_SECTION_ANNONCES_TITLE;
+    sectionCantinesTitle = source?.sectionCantinesTitle?.trim()
+      ? source.sectionCantinesTitle
+      : DEFAULT_SECTION_CANTINES_TITLE;
+    sectionContactTitle = source?.sectionContactTitle?.trim()
+      ? source.sectionContactTitle
+      : DEFAULT_SECTION_CONTACT_TITLE;
+    contactFormIntro = source?.contactFormIntro?.trim()
+      ? source.contactFormIntro
+      : DEFAULT_CONTACT_FORM_INTRO;
   }
 
   function currentPageInput(): TeamPageInput {
@@ -214,6 +264,15 @@
       contactFormEnabled,
       publicEventsEnabled,
       replyViaContactEmail,
+      theme,
+      headingSize,
+      headingUnderline,
+      headingCapitalize,
+      sectionAboutTitle: sectionAboutTitle.trim(),
+      sectionAnnoncesTitle: sectionAnnoncesTitle.trim(),
+      sectionCantinesTitle: sectionCantinesTitle.trim(),
+      sectionContactTitle: sectionContactTitle.trim(),
+      contactFormIntro: contactFormIntro.trim(),
     };
   }
 
@@ -460,7 +519,9 @@
         role="status"
         data-role="public-page-readonly-hint"
       >
-        <span>Seuls les responsables de l'équipe peuvent modifier la page publique.</span>
+        <span
+          >Seuls les responsables de l'équipe peuvent modifier la page publique.</span
+        >
       </div>
     {/if}
 
@@ -476,7 +537,7 @@
 
     <!-- Bascule de publication en tête -->
     <section
-      class="border-base-200 mb-6 rounded-box border p-4"
+      class="border-base-200 rounded-box mb-6 border p-4"
       data-role="public-page-publish-toggle"
     >
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -595,9 +656,14 @@
             bind:contactEmail
             bind:publicEventsEnabled
             bind:replyViaContactEmail
+            bind:sectionAboutTitle
+            bind:sectionAnnoncesTitle
+            bind:sectionCantinesTitle
+            bind:sectionContactTitle
+            bind:contactFormIntro
             slug={page?.slug ?? ""}
             disabled={saving || publishBusy || !isOwner}
-            fieldError={fieldError}
+            {fieldError}
             onTouch={touchField}
           />
 
@@ -633,7 +699,15 @@
           data-tabpanel="apparence"
           class="space-y-4"
         >
-          {#if page?.published}
+          <TeamPublicPageAppearance
+            bind:theme
+            bind:headingSize
+            bind:headingUnderline
+            bind:headingCapitalize
+            disabled={saving || publishBusy || !isOwner}
+          />
+
+          {#if page}
             <a
               class="btn btn-outline btn-sm"
               href={publicPageUrl}

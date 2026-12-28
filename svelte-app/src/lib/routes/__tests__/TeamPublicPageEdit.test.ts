@@ -388,6 +388,16 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
       contactFormEnabled: true,
       publicEventsEnabled: true,
       replyViaContactEmail: false,
+      theme: "enka",
+      headingSize: "normal",
+      headingUnderline: true,
+      headingCapitalize: false,
+      sectionAboutTitle: "À propos",
+      sectionAnnoncesTitle: "Annonces",
+      sectionCantinesTitle: "Nos prochaines cantines",
+      sectionContactTitle: "Nous contacter",
+      contactFormIntro:
+        "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
     });
     expect(action(actions, "public-page-save").disabled).toBe(true);
 
@@ -461,6 +471,16 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
         contactFormEnabled: true,
         publicEventsEnabled: true,
         replyViaContactEmail: false,
+        theme: "enka",
+        headingSize: "normal",
+        headingUnderline: true,
+        headingCapitalize: false,
+        sectionAboutTitle: "À propos",
+        sectionAnnoncesTitle: "Annonces",
+        sectionCantinesTitle: "Nos prochaines cantines",
+        sectionContactTitle: "Nous contacter",
+        contactFormIntro:
+          "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
       },
     });
     expect(updates[0]!.data).not.toHaveProperty("slug");
@@ -859,11 +879,18 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     const toggle = action(target, "toggle-publish");
     expect(toggle.disabled).toBe(true);
     expect(
-      target.querySelector('[data-role="publish-block-reason"]')?.textContent ?? "",
+      target.querySelector('[data-role="publish-block-reason"]')?.textContent ??
+        "",
     ).toContain("Enregistrez la page pour pouvoir la publier");
 
-    setInputValue(field<HTMLInputElement>(target, "public-page-city"), "Lorient");
-    setInputValue(field<HTMLInputElement>(target, "public-page-contact-email"), "equipe@example.test");
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-city"),
+      "Lorient",
+    );
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-contact-email"),
+      "equipe@example.test",
+    );
     flushSync();
     expect(action(actions, "public-page-save").disabled).toBe(false);
     action(actions, "public-page-save").click();
@@ -887,15 +914,18 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     await waitForForm(target);
 
     expect(
-      target.querySelector('[data-role="public-page-readonly-hint"]')?.textContent ?? "",
-    ).toContain("Seuls les responsables de l'équipe peuvent modifier la page publique.");
+      target.querySelector('[data-role="public-page-readonly-hint"]')
+        ?.textContent ?? "",
+    ).toContain(
+      "Seuls les responsables de l'équipe peuvent modifier la page publique.",
+    );
     expect(
       target.querySelector('[data-role="public-page-name"]'),
     ).not.toBeNull();
     expect(action(target, "toggle-publish").disabled).toBe(true);
-    expect(
-      field<HTMLInputElement>(target, "public-page-name").disabled,
-    ).toBe(true);
+    expect(field<HTMLInputElement>(target, "public-page-name").disabled).toBe(
+      true,
+    );
     expect(
       field<HTMLInputElement>(target, "public-page-contact-email").disabled,
     ).toBe(true);
@@ -912,53 +942,45 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     const target = mountPage();
     await waitForForm(target);
 
-    const contenuTab = target.querySelector<HTMLElement>('[data-tab="contenu"]')!;
+    const contenuTab = target.querySelector<HTMLElement>(
+      '[data-tab="contenu"]',
+    )!;
     const apparenceTab = target.querySelector<HTMLElement>(
       '[data-tab="apparence"]',
     )!;
 
     expect(contenuTab.getAttribute("aria-selected")).toBe("true");
-    expect(
-      target.querySelector('[data-tabpanel="apparence"]'),
-    ).toBeNull();
+    expect(target.querySelector('[data-tabpanel="apparence"]')).toBeNull();
 
     contenuTab.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
     );
     flushSync();
-    await vi.waitFor(() =>
-      apparenceTab.getAttribute("aria-selected") === "true",
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
     );
-    expect(
-      target.querySelector('[data-tabpanel="apparence"]'),
-    ).not.toBeNull();
-    expect(
-      target.querySelector('[data-tabpanel="contenu"]'),
-    ).toBeNull();
+    expect(target.querySelector('[data-tabpanel="apparence"]')).not.toBeNull();
+    expect(target.querySelector('[data-tabpanel="contenu"]')).toBeNull();
 
     apparenceTab.dispatchEvent(
       new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
     );
     flushSync();
-    await vi.waitFor(() =>
-      contenuTab.getAttribute("aria-selected") === "true",
-    );
+    await vi.waitFor(() => contenuTab.getAttribute("aria-selected") === "true");
 
     contenuTab.dispatchEvent(
       new KeyboardEvent("keydown", { key: "End", bubbles: true }),
     );
     flushSync();
-    await vi.waitFor(() =>
-      apparenceTab.getAttribute("aria-selected") === "true",
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
     );
 
     apparenceTab.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
     );
     flushSync();
-    await vi.waitFor(() =>
-      contenuTab.getAttribute("aria-selected") === "true",
-    );
+    await vi.waitFor(() => contenuTab.getAttribute("aria-selected") === "true");
 
     setInputValue(
       field<HTMLTextAreaElement>(target, "public-page-summary"),
@@ -969,8 +991,8 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
       new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
     );
     flushSync();
-    await vi.waitFor(() =>
-      apparenceTab.getAttribute("aria-selected") === "true",
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
     );
     const guard = routerMock.state.guard;
     expect(guard).toBeTypeOf("function");
@@ -1014,8 +1036,8 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     )!;
     apparenceTab.click();
     flushSync();
-    await vi.waitFor(() =>
-      apparenceTab.getAttribute("aria-selected") === "true",
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
     );
 
     action(actions, "public-page-save").click();
@@ -1026,11 +1048,11 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     );
     flushSync();
     expect(
-      target.querySelector('[data-tab="contenu"]')?.getAttribute("aria-selected"),
+      target
+        .querySelector('[data-tab="contenu"]')
+        ?.getAttribute("aria-selected"),
     ).toBe("true");
-    expect(
-      target.querySelector('[data-tabpanel="contenu"]'),
-    ).not.toBeNull();
+    expect(target.querySelector('[data-tabpanel="contenu"]')).not.toBeNull();
   });
 
   it("hint « d'ici 5 minutes » dans la publication et dans le toast de succès", async () => {
@@ -1040,12 +1062,14 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     const actions = mountNavActionsProbe();
 
     expect(
-      target
-        .querySelector('[data-role="public-page-publish-toggle"]')
+      target.querySelector('[data-role="public-page-publish-toggle"]')
         ?.textContent,
     ).toContain("d'ici 5 minutes");
 
-    setInputValue(field<HTMLInputElement>(target, "public-page-city"), "Lorient");
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-city"),
+      "Lorient",
+    );
     flushSync();
     action(actions, "public-page-save").click();
     await vi.waitFor(() =>
@@ -1053,6 +1077,83 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
         String(call[0]).includes("5 minutes"),
       ),
     );
+  });
+});
+
+describe("TeamPublicPageEdit — ticket 05 : champs textes, thème, titres", () => {
+  it("champs textes pré-remplis avec le défaut et lien public dans Apparence si slug", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    // Champs textes pré-remplis avec le défaut (pageRecord n'a pas ces champs).
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-about-title").value,
+    ).toBe("À propos");
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-annonces-title")
+        .value,
+    ).toBe("Annonces");
+
+    // Bascule vers Apparence.
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    // Lien Ouvrir la page publique visible car slug existe.
+    const link = target.querySelector<HTMLAnchorElement>(
+      '[data-action="open-public-page"]',
+    );
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute("href")).toBe(
+      `${window.location.origin}/cantines/cantine-du-port`,
+    );
+
+    // Neuf vignettes radio.
+    const radios = target.querySelectorAll<HTMLInputElement>(
+      'input[name="public-page-theme"]',
+    );
+    expect(radios.length).toBe(9);
+
+    // Réglages de titre présents.
+    expect(
+      target.querySelector('[data-role="public-page-heading-size"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-role="public-page-heading-underline"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-role="public-page-heading-capitalize"]'),
+    ).not.toBeNull();
+  });
+
+  it("les vignettes sont sélectionnables au clavier", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    const radio = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-theme-radio-ocean"]',
+    )!;
+    radio.click();
+    flushSync();
+    expect(radio.checked).toBe(true);
   });
 });
 

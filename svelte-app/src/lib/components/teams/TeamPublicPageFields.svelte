@@ -4,10 +4,17 @@
     TEAM_PAGE_ANNONCES_MAX,
     TEAM_PAGE_BODY_MAX,
     TEAM_PAGE_CITY_MAX,
+    TEAM_PAGE_CONTACT_FORM_INTRO_MAX,
     TEAM_PAGE_DEPARTMENT_MAX,
     TEAM_PAGE_NAME_MAX,
     TEAM_PAGE_REGIONS,
+    TEAM_PAGE_SECTION_TITLE_MAX,
     TEAM_PAGE_SUMMARY_MAX,
+    DEFAULT_SECTION_ABOUT_TITLE,
+    DEFAULT_SECTION_ANNONCES_TITLE,
+    DEFAULT_SECTION_CANTINES_TITLE,
+    DEFAULT_SECTION_CONTACT_TITLE,
+    DEFAULT_CONTACT_FORM_INTRO,
   } from "$lib/services/pb-team-pages";
   import { DEPARTEMENTS, type Departement } from "$lib/data/departements";
   import AutocompleteInput from "$lib/components/ui/AutocompleteInput.svelte";
@@ -25,6 +32,11 @@
     summary: string;
     body: string;
     region: string;
+    sectionAboutTitle: string;
+    sectionAnnoncesTitle: string;
+    sectionCantinesTitle: string;
+    sectionContactTitle: string;
+    contactFormIntro: string;
     contactFormEnabled: boolean;
     contactEmail: string;
     publicEventsEnabled: boolean;
@@ -43,6 +55,11 @@
     summary = $bindable(),
     body = $bindable(),
     region = $bindable(""),
+    sectionAboutTitle = $bindable(DEFAULT_SECTION_ABOUT_TITLE),
+    sectionAnnoncesTitle = $bindable(DEFAULT_SECTION_ANNONCES_TITLE),
+    sectionCantinesTitle = $bindable(DEFAULT_SECTION_CANTINES_TITLE),
+    sectionContactTitle = $bindable(DEFAULT_SECTION_CONTACT_TITLE),
+    contactFormIntro = $bindable(DEFAULT_CONTACT_FORM_INTRO),
     contactFormEnabled = $bindable(true),
     contactEmail = $bindable(""),
     publicEventsEnabled = $bindable(true),
@@ -178,8 +195,7 @@
         {disabled}
         aria-label="Votre cantine, en quelques mots"
         data-role="public-page-summary"
-        oninput={() => onTouch?.("public-page-summary")}
-      ></textarea>
+        oninput={() => onTouch?.("public-page-summary")}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît en tête de votre page, sur votre carte dans l'annuaire des
@@ -201,8 +217,7 @@
         {disabled}
         aria-label="Présentation"
         data-role="public-page-body"
-        oninput={() => onTouch?.("public-page-body")}
-      ></textarea>
+        oninput={() => onTouch?.("public-page-body")}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans la section « À propos » de votre page, sous le résumé.</span
@@ -223,8 +238,7 @@
         {disabled}
         aria-label="Annonces"
         data-role="public-page-annonces"
-        oninput={() => onTouch?.("public-page-annonces")}
-      ></textarea>
+        oninput={() => onTouch?.("public-page-annonces")}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans une section « Annonces » de votre page, juste après la
@@ -232,6 +246,109 @@
         >
         <span class="fieldset-label text-xs"
           >{annonces.length}/{TEAM_PAGE_ANNONCES_MAX} caractères</span
+        >
+      </div>
+    </fieldset>
+  </section>
+
+  <section
+    class="border-line space-y-4 border-t pt-4"
+    data-section="public-section-texts"
+  >
+    <h3 class="text-lg font-semibold">Textes des sections</h3>
+    <span class="fieldset-label text-sm"
+      >Laissez un champ vide pour revenir au texte par défaut.</span
+    >
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Titre — À propos</legend>
+        <input
+          type="text"
+          class="input w-full"
+          bind:value={sectionAboutTitle}
+          maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
+          {disabled}
+          aria-label="Titre de la section À propos"
+          data-role="public-page-section-about-title"
+          oninput={() => onTouch?.("public-page-section-about-title")}
+        />
+        <span class="fieldset-label text-xs"
+          >{sectionAboutTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+        >
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Titre — Annonces</legend>
+        <input
+          type="text"
+          class="input w-full"
+          bind:value={sectionAnnoncesTitle}
+          maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
+          {disabled}
+          aria-label="Titre de la section Annonces"
+          data-role="public-page-section-annonces-title"
+          oninput={() => onTouch?.("public-page-section-annonces-title")}
+        />
+        <span class="fieldset-label text-xs"
+          >{sectionAnnoncesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+        >
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Titre — Nos prochaines cantines</legend>
+        <input
+          type="text"
+          class="input w-full"
+          bind:value={sectionCantinesTitle}
+          maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
+          {disabled}
+          aria-label="Titre de la section Nos prochaines cantines"
+          data-role="public-page-section-cantines-title"
+          oninput={() => onTouch?.("public-page-section-cantines-title")}
+        />
+        <span class="fieldset-label text-xs"
+          >{sectionCantinesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+        >
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Titre — Nous contacter</legend>
+        <input
+          type="text"
+          class="input w-full"
+          bind:value={sectionContactTitle}
+          maxlength={TEAM_PAGE_SECTION_TITLE_MAX}
+          {disabled}
+          aria-label="Titre de la section Nous contacter"
+          data-role="public-page-section-contact-title"
+          oninput={() => onTouch?.("public-page-section-contact-title")}
+        />
+        <span class="fieldset-label text-xs"
+          >{sectionContactTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
+        >
+      </fieldset>
+    </div>
+
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend"
+        >Introduction du formulaire de contact</legend
+      >
+      <textarea
+        class="textarea w-full"
+        rows="3"
+        bind:value={contactFormIntro}
+        maxlength={TEAM_PAGE_CONTACT_FORM_INTRO_MAX}
+        {disabled}
+        aria-label="Introduction du formulaire de contact"
+        data-role="public-page-contact-form-intro"
+        oninput={() => onTouch?.("public-page-contact-form-intro")}></textarea>
+      <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
+        <span class="fieldset-label text-xs"
+          >Message affiché au-dessus du formulaire de contact.</span
+        >
+        <span class="fieldset-label text-xs"
+          >{contactFormIntro.length}/{TEAM_PAGE_CONTACT_FORM_INTRO_MAX} caractères</span
         >
       </div>
     </fieldset>

@@ -80,6 +80,16 @@ const INPUT: TeamPageInput = {
   contactFormEnabled: true,
   publicEventsEnabled: true,
   replyViaContactEmail: false,
+  theme: "enka",
+  headingSize: "normal",
+  headingUnderline: true,
+  headingCapitalize: false,
+  sectionAboutTitle: "À propos",
+  sectionAnnoncesTitle: "Annonces",
+  sectionCantinesTitle: "Nos prochaines cantines",
+  sectionContactTitle: "Nous contacter",
+  contactFormIntro:
+    "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
 };
 
 function signIn(): void {
@@ -213,6 +223,16 @@ describe("pb-team-pages — CRUD", () => {
         contactFormEnabled: true,
         publicEventsEnabled: true,
         replyViaContactEmail: false,
+        theme: "enka",
+        headingSize: "normal",
+        headingUnderline: true,
+        headingCapitalize: false,
+        sectionAboutTitle: "À propos",
+        sectionAnnoncesTitle: "Annonces",
+        sectionCantinesTitle: "Nos prochaines cantines",
+        sectionContactTitle: "Nous contacter",
+        contactFormIntro:
+          "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
       },
     });
     expect(fake.records("team_pages")).toHaveLength(1);
@@ -251,6 +271,16 @@ describe("pb-team-pages — CRUD", () => {
           contactFormEnabled: false,
           publicEventsEnabled: false,
           replyViaContactEmail: true,
+          theme: "enka",
+          headingSize: "normal",
+          headingUnderline: true,
+          headingCapitalize: false,
+          sectionAboutTitle: "À propos",
+          sectionAnnoncesTitle: "Annonces",
+          sectionCantinesTitle: "Nos prochaines cantines",
+          sectionContactTitle: "Nous contacter",
+          contactFormIntro:
+            "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
         },
       },
     ]);

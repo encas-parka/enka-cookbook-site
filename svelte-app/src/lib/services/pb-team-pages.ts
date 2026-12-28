@@ -38,6 +38,36 @@ export const TEAM_PAGE_DEPARTMENT_MAX = 60;
 export const TEAM_PAGE_ANNONCES_MAX = 1200;
 export const TEAM_PAGE_SUMMARY_MAX = 250;
 export const TEAM_PAGE_BODY_MAX = 2000;
+export const TEAM_PAGE_SECTION_TITLE_MAX = 40;
+export const TEAM_PAGE_CONTACT_FORM_INTRO_MAX = 300;
+
+/** Slugs de thème connus (vide/inconnu -> enka) — miroir de KNOWN_THEMES côté serveur. */
+export const TEAM_PAGE_THEMES: ReadonlyArray<string> = [
+  "enka",
+  "ocean",
+  "foret",
+  "ambre",
+  "aubergine",
+  "corail",
+  "ardoise",
+  "nuit",
+  "cave",
+];
+
+/** Tailles de titre connues (vide/inconnu -> normal) — miroir de KNOWN_HEADING_SIZES. */
+export const TEAM_PAGE_HEADING_SIZES: ReadonlyArray<string> = [
+  "compact",
+  "normal",
+  "large",
+];
+
+/** Textes par défaut des sections — miroir des DEFAULT_* côté serveur. */
+export const DEFAULT_SECTION_ABOUT_TITLE = "À propos";
+export const DEFAULT_SECTION_ANNONCES_TITLE = "Annonces";
+export const DEFAULT_SECTION_CANTINES_TITLE = "Nos prochaines cantines";
+export const DEFAULT_SECTION_CONTACT_TITLE = "Nous contacter";
+export const DEFAULT_CONTACT_FORM_INTRO =
+  "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.";
 
 /** Les 18 régions françaises (libellés alignés sur la vue publique). */
 export const TEAM_PAGE_REGIONS: ReadonlyArray<{
@@ -76,6 +106,15 @@ export interface TeamPageInput {
   contactFormEnabled: boolean;
   publicEventsEnabled: boolean;
   replyViaContactEmail: boolean;
+  theme: string;
+  headingSize: string;
+  headingUnderline: boolean;
+  headingCapitalize: boolean;
+  sectionAboutTitle: string;
+  sectionAnnoncesTitle: string;
+  sectionCantinesTitle: string;
+  sectionContactTitle: string;
+  contactFormIntro: string;
 }
 
 // ===========================================================================
@@ -141,6 +180,15 @@ function editableFields(input: TeamPageInput): Record<string, unknown> {
     contactFormEnabled: input.contactFormEnabled,
     publicEventsEnabled: input.publicEventsEnabled,
     replyViaContactEmail: input.replyViaContactEmail,
+    theme: input.theme,
+    headingSize: input.headingSize,
+    headingUnderline: input.headingUnderline,
+    headingCapitalize: input.headingCapitalize,
+    sectionAboutTitle: input.sectionAboutTitle,
+    sectionAnnoncesTitle: input.sectionAnnoncesTitle,
+    sectionCantinesTitle: input.sectionCantinesTitle,
+    sectionContactTitle: input.sectionContactTitle,
+    contactFormIntro: input.contactFormIntro,
   };
 }
 

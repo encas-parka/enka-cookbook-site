@@ -90,6 +90,11 @@
   const contactEmailError = $derived(
     fieldError?.role === "public-page-contact-email",
   );
+  // L'adresse de contact ne sert qu'au mode « réponse directe par email »
+  // sous un formulaire actif ; le champ reste affiché mais désactivé sinon.
+  const contactEmailActive = $derived(
+    contactFormEnabled && replyViaContactEmail,
+  );
 
   function departmentLabel(item: Departement): string {
     return `${item.label} (${item.code})`;
@@ -532,13 +537,20 @@
             data-role="public-page-reply-via-email-toggle"
             onchange={() => null}
           />
-          <span class="toggle-row-label">Recevoir les réponses par email</span>
+          <span class="toggle-row-label"
+            >Autoriser la réponse directe par email</span
+          >
         </label>
         <span class="fieldset-label text-xs"
-          >Par défaut, les visiteurs répondent par un lien vers une page dédiée
-          et la conversation reste visible par toute l'équipe. Activé, leurs
-          réponses arrivent à l'adresse email ci-dessous et n'apparaissent plus
-          dans l'application.</span
+          >Par défaut, le visiteur répond depuis une page dédiée (bouton «
+          Répondre à l'équipe » dans l'email) : sa réponse est enregistrée dans
+          l'application et l'équipe est notifiée par email. Garder les échanges
+          dans l'application donne une meilleure visibilité des conversations en
+          cours à tous les membres de l'équipe. Activé, le visiteur répond
+          directement à l'email depuis sa messagerie : la réponse arrive dans la
+          boîte de l'adresse de contact ci-dessous et n'apparaît pas dans
+          l'application. Dans les deux cas, les admins et les membres ayant
+          activé les notifications reçoivent un email à chaque nouvelle demande.</span
         >
         {#if !contactFormEnabled}
           <span
@@ -550,46 +562,58 @@
         {/if}
       </fieldset>
 
-      {#if contactFormEnabled && replyViaContactEmail}
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Adresse email de contact</legend>
-          <label
-            class="input flex w-full items-center gap-2 {contactEmailError
-              ? 'input-error'
-              : ''}"
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Adresse email de contact</legend>
+        <label
+          class="input flex w-full items-center gap-2 {contactEmailError
+            ? 'input-error'
+            : ''}"
+        >
+          <Mail class="h-4 w-4 opacity-50" aria-hidden="true" />
+          <input
+            type="email"
+            class="grow"
+            bind:value={contactEmail}
+            required={contactEmailActive && requireForPublish}
+            aria-required={contactEmailActive && requireForPublish}
+            aria-invalid={contactEmailError}
+            aria-describedby={contactEmailError
+              ? "public-page-contact-email-error"
+              : undefined}
+            disabled={disabled || !contactEmailActive}
+            aria-label="Adresse email de contact"
+            data-role="public-page-contact-email"
+            oninput={() => onTouch?.("public-page-contact-email")}
+            onblur={() => onTouch?.("public-page-contact-email")}
+          />
+        </label>
+        {#if contactEmailError}
+          <span
+            id="public-page-contact-email-error"
+            class="fieldset-label text-error text-xs"
+            role="alert">{fieldError?.text}</span
           >
-            <Mail class="h-4 w-4 opacity-50" aria-hidden="true" />
-            <input
-              type="email"
-              class="grow"
-              bind:value={contactEmail}
-              required={requireForPublish}
-              aria-required={requireForPublish}
-              aria-invalid={contactEmailError}
-              aria-describedby={contactEmailError
-                ? "public-page-contact-email-error"
-                : undefined}
-              {disabled}
-              aria-label="Adresse email de contact"
-              data-role="public-page-contact-email"
-              oninput={() => onTouch?.("public-page-contact-email")}
-              onblur={() => onTouch?.("public-page-contact-email")}
-            />
-          </label>
-          {#if contactEmailError}
-            <span
-              id="public-page-contact-email-error"
-              class="fieldset-label text-error text-xs"
-              role="alert">{fieldError?.text}</span
-            >
-          {/if}
-          <span class="fieldset-label text-xs"
-            >Les réponses des visiteurs arrivent à cette adresse ; elle n'est
-            jamais affichée sur la page publique — préférez une adresse
-            d'équipe.</span
+        {/if}
+        <span class="fieldset-label text-xs"
+          >Les réponses directes des visiteurs arrivent à cette adresse ; elle
+          n'est jamais affichée sur la page publique — préférez une adresse
+          d'équipe.</span
+        >
+        {#if !contactEmailActive}
+          <span
+            class="fieldset-label text-xs"
+            data-role="public-page-contact-email-disabled-hint"
           >
-        </fieldset>
-      {/if}
+            {#if !contactFormEnabled}
+              Activez « Afficher le formulaire de contact » pour utiliser une
+              adresse de contact.
+            {:else}
+              Activez « Autoriser la réponse directe par email » pour renseigner
+              cette adresse.
+            {/if}
+          </span>
+        {/if}
+      </fieldset>
     </div>
   </section>
 </div>

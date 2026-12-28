@@ -162,7 +162,7 @@
     if (touchedEmail && !contactEmailValid)
       return {
         role: "public-page-contact-email",
-        text: "Renseignez une adresse email valide pour recevoir les réponses par email.",
+        text: "Renseignez une adresse email valide pour recevoir les réponses directes des visiteurs.",
       };
     return null;
   });
@@ -363,7 +363,7 @@
     if (!contactEmailValid) {
       return {
         role: "public-page-contact-email",
-        text: "Renseignez une adresse email valide pour recevoir les réponses par email.",
+        text: "Renseignez une adresse email valide pour recevoir les réponses directes des visiteurs.",
       };
     }
     return null;
@@ -685,7 +685,7 @@
       data-role="public-page-publish-toggle"
     >
       <div class="card-body">
-        <h2 class="card-title flex items-center gap-2">
+        <h2 class="card-title mb-2 flex items-center gap-2">
           <Globe class="size-5" aria-hidden="true" />
           Page publique
         </h2>
@@ -697,7 +697,9 @@
             data-action="toggle-publish"
             disabled={publishToggleDisabled}
           />
-          <span class="toggle-row-label">Page visible publiquement</span>
+          <span class="toggle-row-label text-base"
+            >Page visible publiquement</span
+          >
         </label>
         {#if publishDisabledReason}
           <p
@@ -735,21 +737,9 @@
         onRetry={retryLoad}
       />
     {:else}
-      {#if !page}
-        <div
-          class="rounded-box border-base-200 bg-base-200 mb-6 border-2 border-dashed px-4 py-6 text-center"
-          data-role="public-page-empty"
-        >
-          <Globe class="mx-auto mb-2 opacity-40" size={32} />
-          <p class="text-base-content/70 text-sm">
-            Pas encore de page publique — enregistrez pour la créer.
-          </p>
-        </div>
-      {/if}
-
       <!-- Onglets -->
       <div
-        class="tabs tabs-border sm:tabs-lg mb-6 flex-wrap font-bold"
+        class="tabs tabs-border sm:tabs-lg mt-10 mb-6 flex-wrap font-bold"
         role="tablist"
         aria-label="Configuration de la page publique"
       >

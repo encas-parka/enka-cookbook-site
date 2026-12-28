@@ -39,7 +39,7 @@
     {#if selected.length > 1}
       <button
         type="button"
-        class="btn btn-ghost text-error btn-xs"
+        class="btn btn-ghost text-error btn-sm"
         onclick={onReset}
         data-action="reset-filters"
         {disabled}

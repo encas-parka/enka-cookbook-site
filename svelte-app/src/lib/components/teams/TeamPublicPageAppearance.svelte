@@ -113,16 +113,16 @@
     data-section="public-page-heading"
   >
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-4 flex items-center gap-2">
         <Heading1 class="size-5" aria-hidden="true" />
         Réglages des titres
       </h3>
 
-      <div class="flex flex-wrap items-end gap-x-6 gap-y-4">
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Taille des titres</legend>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-4">
+        <label class="input w-fit">
+          <span class="label">Taille</span>
           <select
-            class="select w-auto min-w-36"
+            class="w-auto min-w-36"
             bind:value={headingSize}
             {disabled}
             aria-label="Taille des titres"
@@ -132,42 +132,30 @@
               <option value={size}>{HEADING_SIZE_LABELS[size] ?? size}</option>
             {/each}
           </select>
-        </fieldset>
+        </label>
 
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Soulignement</legend>
-          <label class="toggle-row">
-            <input
-              type="checkbox"
-              class="toggle toggle-primary"
-              bind:checked={headingUnderline}
-              {disabled}
-              data-role="public-page-heading-underline"
-            />
-            <span class="toggle-row-label">Souligner les titres</span>
-          </label>
-        </fieldset>
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            class="toggle toggle-primary"
+            bind:checked={headingUnderline}
+            {disabled}
+            data-role="public-page-heading-underline"
+          />
+          <span class="toggle-row-label">Souligner</span>
+        </label>
 
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Majuscules</legend>
-          <label class="toggle-row">
-            <input
-              type="checkbox"
-              class="toggle toggle-primary"
-              bind:checked={headingCapitalize}
-              {disabled}
-              data-role="public-page-heading-capitalize"
-            />
-            <span class="toggle-row-label"
-              >Forcer les majuscules sur les titres</span
-            >
-          </label>
-        </fieldset>
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            class="toggle toggle-primary"
+            bind:checked={headingCapitalize}
+            {disabled}
+            data-role="public-page-heading-capitalize"
+          />
+          <span class="toggle-row-label">Forcer les majuscules</span>
+        </label>
       </div>
-
-      <span class="fieldset-label text-xs">
-        Compact, normal (défaut) ou ample pour les titres h1 et h2.
-      </span>
     </div>
   </section>
 </div>

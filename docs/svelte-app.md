@@ -351,15 +351,19 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   « Pages publiques » de l'édition d'événement et précisant que seuls les
   événements confirmés et publiés apparaissent), **Contact** (interrupteur
   « Afficher le formulaire de contact » coché par défaut ; puis interrupteur
-  `replyViaContactEmail` (défaut faux) « Recevoir les réponses par email » —
-  par défaut les visiteurs répondent par un lien vers une page dédiée et la
-  conversation reste visible par toute l'équipe ; activé, leurs réponses
-  arrivent à `contactEmail` et n'apparaissent plus dans l'application ;
-  désactivé avec un hint quand le formulaire de contact est coupé, aucune
-  réponse n'étant possible ; le champ `contactEmail` vit **sous** ce toggle et
-  n'est rendu que lorsqu'il est coché et le formulaire actif — il n'est requis
-  pour publier que dans ce cas, `contactEmailValid` et la validation locale
-  d'enregistrement suivant la même règle), **Textes des sections** (quatre titres une ligne —
+  `replyViaContactEmail` (défaut faux) « Autoriser la réponse directe par
+  email » — par défaut le visiteur répond depuis une page dédiée (bouton
+  « Répondre à l'équipe » dans l'email) : sa réponse est enregistrée dans
+  l'application et l'équipe est notifiée par email ; activé, il répond
+  directement à l'email depuis sa messagerie, la réponse arrive dans la boîte
+  de `contactEmail` et n'apparaît pas dans l'application ; dans les deux cas
+  les admins et les membres ayant activé les notifications reçoivent un email
+  à chaque nouvelle demande ; désactivé avec un hint quand le formulaire de
+  contact est coupé, aucune réponse n'étant possible ; le champ `contactEmail`
+  est toujours rendu **sous** ce toggle, désactivé avec un hint d'activation
+  tant que le mode n'est pas actif ou que le formulaire est coupé — il n'est
+  requis pour publier que dans ce cas, `contactEmailValid` et la validation
+  locale d'enregistrement suivant la même règle), **Textes des sections** (quatre titres une ligne —
   `sectionAboutTitle`, `sectionAnnoncesTitle`, `sectionCantinesTitle`,
   `sectionContactTitle` ≤ 40 avec compteur — et l'intro du formulaire
   `contactFormIntro` en textarea ≤ 300, pré-remplis avec le texte par défaut

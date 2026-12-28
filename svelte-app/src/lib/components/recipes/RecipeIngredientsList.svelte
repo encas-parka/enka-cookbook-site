@@ -99,7 +99,7 @@
           <!-- Ligne en flex : en impression, app.css neutralise `.grid` en block
                (docs/ui-conventions.md § Impression). -->
           <li
-            class="mb-0.5 flex items-baseline gap-x-2 text-sm {highlighted
+            class="mb-0.5 flex flex-wrap items-baseline gap-x-2 text-sm {highlighted
               ? 'bg-warning/15 rounded px-1'
               : merged
                 ? 'bg-info/15 rounded px-1'
@@ -113,20 +113,34 @@
               <span class="sr-only">Remplacé aux courses.</span>
             {/if}
             <!-- Nom de l'ingrédient avec allergène -->
-            <span
-              class="print-xs min-w-0 truncate font-medium"
-              title={ingredient.name}
-            >
-              {ingredient.name} :
-              {#if ingredient.allergens && ingredient.allergens.length > 0}
-                <span class="ml-1 inline-flex align-middle print:hidden">
-                  <TriangleAlert class="print-xs h-4 w-4 opacity-70 " />
+            <div class="flex min-w-0 flex-wrap">
+              <span
+                class="print-xs min-w-0 truncate font-medium"
+                title={ingredient.name}
+              >
+                {ingredient.name}
+                {#if ingredient.allergens && ingredient.allergens.length > 0}
+                  <span
+                    class="inline-flex -translate-y-0.5 px-0.5 align-middle print:hidden"
+                  >
+                    <TriangleAlert class="print-xs h-4 w-4 opacity-70 " />
+                  </span>
+                {/if}
+                :
+              </span>
+              {#if ingredient.comment}
+                <span
+                  class="display:text-sm print-xxs text-base-content/70 ml-2"
+                >
+                  ({ingredient.comment})
                 </span>
               {/if}
-            </span>
+            </div>
 
-            <!-- Quantités et commentaire -->
-            <div class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
+            <!-- Quantités -->
+            <div
+              class="flex min-w-0 flex-auto flex-wrap items-baseline gap-x-1"
+            >
               <span>
                 <span class="print-xs tabular-nums"
                   >{scaled.originalDisplayQuantity}</span
@@ -139,14 +153,6 @@
                   </span>
                 {/if}
               </span>
-
-              {#if ingredient.comment}
-                <span
-                  class="display:text-sm print-xxs text-base-content/70 before:mx-1"
-                >
-                  ({ingredient.comment})
-                </span>
-              {/if}
             </div>
           </li>
         {/each}

@@ -211,15 +211,24 @@ describe("TeamPublicPageFields — présentation, localisation et événements",
 });
 
 describe("TeamPublicPageFields — email de contact et réponses des visiteurs", () => {
-  it("champ email absent tant que les réponses par email sont désactivées", () => {
+  it("champ email rendu désactivé tant que la réponse directe par email est désactivée", () => {
     const { target } = mountFields({
       contactFormEnabled: true,
       replyViaContactEmail: false,
     });
+    const email = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-contact-email"]',
+    );
+    if (!email) throw new Error("Champ email introuvable");
 
+    expect(email.disabled).toBe(true);
+    expect(email.required).toBe(false);
+    expect(email.getAttribute("aria-required")).toBe("false");
     expect(
-      target.querySelector('[data-role="public-page-contact-email"]'),
-    ).toBeNull();
+      target.querySelector(
+        '[data-role="public-page-contact-email-disabled-hint"]',
+      )?.textContent ?? "",
+    ).toContain("Activez « Autoriser la réponse directe par email »");
   });
 
   it("champ email rendu, requis seulement quand la page part publiée", () => {
@@ -269,9 +278,16 @@ describe("TeamPublicPageFields — email de contact et réponses des visiteurs",
       target.querySelector('[data-role="public-page-reply-disabled-hint"]')
         ?.textContent ?? "",
     ).toContain("Activez le formulaire de contact");
+    const email = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-contact-email"]',
+    );
+    if (!email) throw new Error("Champ email introuvable");
+    expect(email.disabled).toBe(true);
     expect(
-      target.querySelector('[data-role="public-page-contact-email"]'),
-    ).toBeNull();
+      target.querySelector(
+        '[data-role="public-page-contact-email-disabled-hint"]',
+      )?.textContent ?? "",
+    ).toContain("Activez « Afficher le formulaire de contact »");
   });
 
   it("titre des cantines désactivé avec hint quand les cantines sont masquées", () => {

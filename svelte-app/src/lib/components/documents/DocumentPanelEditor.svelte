@@ -208,7 +208,7 @@
     </div>
   {/if}
 
-  <div class="min-h-0 flex-1 space-y-0 overflow-y-auto py-1">
+  <div class="min-h-0 flex-1 space-y-0 overflow-y-auto p-1">
     {#if session.loading}
       <div
         class="flex justify-center py-20"

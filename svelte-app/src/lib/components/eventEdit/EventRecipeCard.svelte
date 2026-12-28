@@ -361,9 +361,9 @@
     {/if}
 
     <!-- Grille principale : Ingrédients + Préparation -->
-    <div class=" gap-6 md:flex print:flex">
+    <div class="gap-6 md:flex print:flex">
       <!-- Colonne gauche : Ingrédients -->
-      <div class="w-full space-y-4 md:w-1/3 print:w-2/6">
+      <div class="w-full min-w-0 space-y-4 md:w-1/3 print:w-2/6">
         <RecipeIngredientsList
           ingredients={effectiveIngredients}
           servings={recipePlates}
@@ -392,7 +392,7 @@
       </div>
 
       <!-- Colonne droite : Préparation -->
-      <div class="flex-1 space-y-4 print:w-4/6">
+      <div class="min-w-0 flex-1 space-y-4 print:w-4/6">
         <RecipePreparation
           preparation={recipe.preparation ?? ""}
           preparation24h={recipe.preparation24h || undefined}

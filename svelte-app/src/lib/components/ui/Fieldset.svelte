@@ -34,8 +34,10 @@
   }: Props = $props();
 </script>
 
+<!-- `min-w-0` neutralise le `min-width: min-content` par défaut du fieldset :
+     dans une colonne flex étroite, sans lui il s'élargit et déborde. -->
 <fieldset
-  class="text-sm {bgClass} rounded-box border-line border-y-2 p-4 md:border print:p-2 {shadow
+  class="text-sm {bgClass} rounded-box border-line min-w-0 border-y-2 p-4 md:border print:p-2 {shadow
     ? 'shadow-sm'
     : ''}"
   data-section={section}

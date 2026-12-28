@@ -16,7 +16,6 @@ import { createKeyedCache } from "$lib/utils/keyed-cache.svelte";
 import {
   createTeamPage,
   getTeamPage,
-  setTeamPagePublished,
   updateTeamPage,
   type TeamPage,
   type TeamPageInput,
@@ -85,15 +84,6 @@ class TeamPageStore {
     files?: TeamPageFiles,
   ): Promise<TeamPage> {
     return this.#write(teamId, () => updateTeamPage(pageId, input, files));
-  }
-
-  /** Publie ou masque la page (état enregistré) et met le cache à jour. */
-  async setPublished(
-    teamId: string,
-    pageId: string,
-    published: boolean,
-  ): Promise<TeamPage> {
-    return this.#write(teamId, () => setTeamPagePublished(pageId, published));
   }
 
   async #write(

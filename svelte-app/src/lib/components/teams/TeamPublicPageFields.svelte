@@ -54,6 +54,8 @@
     slug?: string;
     /** URL absolue de la page publique, vide tant que la page n'existe pas. */
     publicPageUrl?: string;
+    /** La page part publiée : nom public et email de contact sont requis. */
+    requireForPublish?: boolean;
     disabled?: boolean;
     fieldError?: FieldError | null;
     onTouch?: (role: string) => void;
@@ -78,6 +80,7 @@
     replyViaContactEmail = $bindable(false),
     slug = "",
     publicPageUrl = "",
+    requireForPublish = false,
     disabled = false,
     fieldError = null,
     onTouch,
@@ -96,7 +99,7 @@
 <div class="@container space-y-6">
   <section class="card bg-base-100 shadow-xl" data-section="public-identity">
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <IdCard class="size-5" aria-hidden="true" />
         Identité publique
       </h3>
@@ -108,8 +111,8 @@
           bind:value={name}
           maxlength={TEAM_PAGE_NAME_MAX}
           {disabled}
-          required
-          aria-required="true"
+          required={requireForPublish}
+          aria-required={requireForPublish}
           aria-invalid={nameError}
           aria-describedby={nameError ? "public-page-name-error" : undefined}
           aria-label="Nom public"
@@ -176,7 +179,7 @@
 
   <section class="card bg-base-100 shadow-xl" data-section="public-location">
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <MapPin class="size-5" aria-hidden="true" />
         Localisation
       </h3>
@@ -249,11 +252,11 @@
     data-section="public-presentation"
   >
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <FileText class="size-5" aria-hidden="true" />
         Présentation
       </h3>
-      <p class="fieldset-label text-xs" data-role="public-page-empty-hint">
+      <p class="fieldset-label text-sm" data-role="public-page-empty-hint">
         Les sections sans contenu ne s'affichent pas : « À propos » exige un
         résumé ou une présentation, « Annonces » exige des annonces.
       </p>
@@ -331,7 +334,7 @@
     data-section="public-section-texts"
   >
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <Type class="size-5" aria-hidden="true" />
         Textes des sections
       </h3>
@@ -465,7 +468,7 @@
 
   <section class="card bg-base-100 shadow-xl" data-section="public-events">
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <CalendarDays class="size-5" aria-hidden="true" />
         Événements
       </h3>
@@ -494,7 +497,7 @@
 
   <section class="card bg-base-100 shadow-xl" data-section="public-contact">
     <div class="card-body">
-      <h3 class="card-title flex items-center gap-2">
+      <h3 class="card-title mb-2 flex items-center gap-2">
         <Mail class="size-5" aria-hidden="true" />
         Contact
       </h3>
@@ -560,8 +563,8 @@
               type="email"
               class="grow"
               bind:value={contactEmail}
-              required
-              aria-required="true"
+              required={requireForPublish}
+              aria-required={requireForPublish}
               aria-invalid={contactEmailError}
               aria-describedby={contactEmailError
                 ? "public-page-contact-email-error"

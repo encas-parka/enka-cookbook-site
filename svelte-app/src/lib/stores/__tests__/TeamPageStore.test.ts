@@ -55,6 +55,7 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
 }
 
 const INPUT: TeamPageInput = {
+  published: false,
   name: "Cantine du Port",
   city: "Brest",
   department: "Finistère",
@@ -240,7 +241,7 @@ describe("TeamPageStore — identité et invalidation", () => {
   it("create remplit le cache depuis le record créé porteur du slug serveur", async () => {
     const fake = currentFakePb();
     // Le create du stub ne simule pas les hooks : on retourne le record tel
-    // que le serveur le rendrait (slug généré, published forcé à faux).
+    // que le serveur le rendrait (slug généré, published du payload).
     const original = fake.collection.bind(fake);
     vi.spyOn(fake, "collection").mockImplementation((name: string) => {
       const api = original(name);
@@ -249,7 +250,7 @@ describe("TeamPageStore — identité et invalidation", () => {
         ...api,
         create: async (data: Record<string, unknown>) => {
           const created = await api.create(data);
-          return { ...created, slug: "slug-genere", published: false };
+          return { ...created, slug: "slug-genere" };
         },
       };
     });
@@ -262,14 +263,15 @@ describe("TeamPageStore — identité et invalidation", () => {
     expect(fake.records("team_pages")).toHaveLength(1);
   });
 
-  it("setPublished met à jour published dans le cache", async () => {
+  it("update publie quand le payload porte published et remplace le cache", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord({ published: false })]);
     await teamPageStore.load(TEAM_ID);
 
-    await teamPageStore.setPublished(TEAM_ID, PAGE_ID, true);
+    await teamPageStore.update(TEAM_ID, PAGE_ID, { ...INPUT, published: true });
 
     expect(teamPageStore.page(TEAM_ID)?.published).toBe(true);
+    expect(fake.records("team_pages")[0]?.published).toBe(true);
   });
 
   it("échec d'écriture : writeError posé et exception relancée", async () => {
@@ -300,7 +302,7 @@ describe("TeamPageStore — aucun état Dexie", () => {
     fake.seed("team_pages", [pageRecord()]);
 
     await teamPageStore.load(TEAM_ID);
-    await teamPageStore.setPublished(TEAM_ID, PAGE_ID, true);
+    await teamPageStore.update(TEAM_ID, PAGE_ID, { ...INPUT, published: true });
 
     expect(db.tables.map((table) => table.name).sort()).toEqual(tablesBefore);
     expect(tablesBefore).not.toContain("teamPages");

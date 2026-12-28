@@ -8,8 +8,9 @@
  *
  * Contrats serveur (`pocketbase/pb_hooks/team-pages.pb.js`) :
  *  - le slug est généré serveur à la création et immuable ;
- *  - `published` est forcé à faux à la création (la publication est une
- *    écriture explicite) ;
+ *  - `published` fait partie des champs éditables : la publication voyage
+ *    avec l'enregistrement du formulaire, à la création comme à la mise à
+ *    jour (le serveur valide nom public et email quand elle est vraie) ;
  *  - `contactFormEnabled` et `publicEventsEnabled` sont posés à vrai par
  *    défaut, envoyés explicitement ici ; `replyViaContactEmail` (opt-out du
  *    lien de conversation, défaut faux) est envoyé explicitement : activé,
@@ -100,6 +101,7 @@ export const TEAM_PAGE_REGIONS: ReadonlyArray<{
 ];
 
 export interface TeamPageInput {
+  published: boolean;
   name: string;
   city: string;
   department: string;
@@ -177,9 +179,10 @@ function requireUserId(): string {
   return userId;
 }
 
-/** Champs éditables par l'UI — jamais `slug`, `team` ni `published`. */
+/** Champs éditables par l'UI — jamais `slug` ni `team`. */
 function editableFields(input: TeamPageInput): Record<string, unknown> {
   return {
+    published: input.published,
     name: input.name,
     city: input.city,
     department: input.department,
@@ -257,8 +260,8 @@ function appendFilesToForm(form: FormData, files: TeamPageFiles): void {
 }
 
 /**
- * Crée le record brouillon de la page publique (le serveur force `slug` et
- * `published = false`, et pose `contactFormEnabled` par défaut à vrai).
+ * Crée la page publique (le serveur génère `slug`, honore `published` envoyé
+ * vrai et pose `contactFormEnabled` par défaut à vrai).
  *
  * @throws TeamPageAuthRequiredError sans session
  */
@@ -282,8 +285,9 @@ export async function createTeamPage(
 }
 
 /**
- * Enregistre les champs éditables de la page (jamais `slug`, `team` ni
- * `published`).
+ * Enregistre les champs éditables de la page (jamais `slug` ni `team`).
+ * `published` en fait partie : la publication est portée par l'enregistrement
+ * du formulaire, et le serveur valide alors nom public et email.
  *
  * @throws TeamPageAuthRequiredError sans session
  */
@@ -302,19 +306,4 @@ export async function updateTeamPage(
   return pb
     .collection(COLLECTION)
     .update<TeamPage>(pageId, editableFields(input));
-}
-
-/**
- * Bascule la publication sur l'état enregistré (`update` partiel `{ published }`).
- * La validation serveur refuse une publication incomplète (nom public, email
- * si le formulaire est actif ; la région reste facultative).
- *
- * @throws TeamPageAuthRequiredError sans session
- */
-export async function setTeamPagePublished(
-  pageId: string,
-  published: boolean,
-): Promise<TeamPage> {
-  requireUserId();
-  return pb.collection(COLLECTION).update<TeamPage>(pageId, { published });
 }

@@ -3,10 +3,14 @@
    * Configuration de la page publique d'une équipe (page drill-in).
    *
    * La page vit hors moteur de sync via `TeamPageStore` (cache mémoire TTL
-   * 60 s). Le formulaire couvre l'identité publique (nom, ville, département,
-   * annonces), la présentation, le contact et le slug en lecture seule. Le
-   * brouillon est créé au premier enregistrement ; la publication est une
-   * bascule explicite confirmée par `ConfirmModal`.
+   * 60 s). Le formulaire couvre la publication, l'identité publique (nom,
+   * ville, département, annonces), la présentation, le contact et le slug en
+   * lecture seule. La bascule « Page visible publiquement » est un champ du
+   * formulaire : la page est créée au premier enregistrement, et la
+   * publication part avec le même enregistrement. Quand il expose la page
+   * (brouillon → publiée), `ConfirmModal` confirme avant d'écrire ; masquer
+   * n'est jamais bloqué par la validation des champs, qui ne joue que sur une
+   * page envoyée publiée (règle miroir du serveur).
    *
    * Cadre : accès owner/membre/non-membre, bascule de publication
    * toujours rendue en tête, deux onglets `Contenu`/`Apparence`, validation
@@ -68,6 +72,7 @@
   const isOwner = $derived(isMember && globalState.isTeamOwner(teamId));
 
   // --- Formulaire ---------------------------------------------------------
+  let published = $state(false);
   let name = $state("");
   let city = $state("");
   let department = $state("");
@@ -98,8 +103,7 @@
   let bannerError = $state<string | null>(null);
   let initializedFor = $state<string | null>(null);
   let saving = $state(false);
-  let publishBusy = $state(false);
-  let confirmPublishToggle = $state(false);
+  let confirmPublishSave = $state(false);
   let validationError = $state<{
     role: string;
     text: string;
@@ -128,44 +132,37 @@
   const contactEmailValid = $derived(
     !contactEmailRequired || isValidTeamPageContactEmail(contactEmail),
   );
-  const pageValid = $derived(nameValid && contactEmailValid);
-  const publishBlockReason = $derived.by(() => {
+  // La bascule est un champ du formulaire : seuls le rôle, la lecture et
+  // l'écriture en vol la désactivent. Une page publiée expose son contenu,
+  // c'est la seule confirmation de l'écran.
+  const publishDisabledReason = $derived.by(() => {
     if (!isOwner)
       return "Seuls les responsables de l'équipe peuvent modifier la page publique.";
-    if (saving || publishBusy) return "Enregistrement en cours…";
-    if (dirty) return "Enregistrez vos modifications avant de publier";
     if (!loaded) return "Chargement de la page…";
-    if (!page) return "Enregistrez la page pour pouvoir la publier";
-    if (!nameValid) return "Renseignez un nom public pour publier la page.";
-    if (!contactEmailValid)
-      return "Renseignez une adresse email valide pour recevoir les réponses par email.";
+    if (saving) return "Enregistrement en cours…";
     return "";
   });
-  const publishBlocked = $derived(
-    !isOwner ||
-      !loaded ||
-      dirty ||
-      !page ||
-      !pageValid ||
-      saving ||
-      publishBusy,
-  );
+  const publishToggleDisabled = $derived(!isOwner || !loaded || saving);
   const visibleValidationError = $derived(
     validationError && validationError.signature === signature()
       ? validationError
       : null,
   );
+  // Nom public et email ne sont exigés que pour une page envoyée publiée :
+  // un brouillon incomplet s'enregistre, et masquer n'est jamais bloqué
+  // (règle miroir de `onRecordValidate`).
   const fieldError = $derived.by(() => {
     if (visibleValidationError) return visibleValidationError;
+    if (!published) return null;
     if (touchedName && !nameValid)
       return {
         role: "public-page-name",
-        text: "Renseignez un nom public pour enregistrer la page.",
+        text: "Renseignez un nom public pour publier la page.",
       };
     if (touchedEmail && !contactEmailValid)
       return {
         role: "public-page-contact-email",
-        text: "Renseignez une adresse email valide pour enregistrer la page avec le formulaire de contact.",
+        text: "Renseignez une adresse email valide pour recevoir les réponses par email.",
       };
     return null;
   });
@@ -232,6 +229,7 @@
 
   function signature(): string {
     return JSON.stringify([
+      published,
       name,
       city,
       department,
@@ -277,6 +275,7 @@
     bannerRemoved = false;
     bannerError = null;
     const teamName = (team?.name ?? "").slice(0, TEAM_PAGE_NAME_MAX).trimEnd();
+    published = source?.published ?? false;
     name = source?.name ?? teamName;
     city = source?.city ?? "";
     department = source?.department ?? "";
@@ -315,6 +314,7 @@
 
   function currentPageInput(): TeamPageInput {
     return {
+      published,
       name: name.trim(),
       city: city.trim(),
       department: department.trim(),
@@ -347,12 +347,17 @@
     if (role === "public-page-contact-email") touchedEmail = true;
   }
 
-  /** Validation locale ordonnée avant écriture : nom public, puis email si formulaire actif. */
+  /**
+   * Validation locale ordonnée avant écriture, pour une page envoyée publiée
+   * seulement : nom public, puis email quand les réponses par email sont
+   * actives. Un brouillon part tel quel (même règle que `onRecordValidate`).
+   */
   function validationProblem(): { role: string; text: string } | null {
+    if (!published) return null;
     if (!nameValid) {
       return {
         role: "public-page-name",
-        text: "Renseignez un nom public pour enregistrer la page.",
+        text: "Renseignez un nom public pour publier la page.",
       };
     }
     if (!contactEmailValid) {
@@ -456,6 +461,28 @@
     }
     validationError = null;
 
+    // Exposer la page passe par une confirmation ; l'annulation ne touche à
+    // rien — le formulaire reste sale, la bascule à sa nouvelle valeur.
+    if (published && !(page?.published ?? false)) {
+      confirmPublishSave = true;
+      return;
+    }
+    await persistPage();
+  }
+
+  function cancelPublishSave() {
+    confirmPublishSave = false;
+  }
+
+  async function confirmPublishAndSave() {
+    confirmPublishSave = false;
+    if (!allowWrite()) return;
+    await persistPage();
+  }
+
+  /** L'écriture unique du formulaire : contenu, médias et état de publication. */
+  async function persistPage() {
+    if (!teamId || !isOwner) return;
     saving = true;
     try {
       const input = currentPageInput();
@@ -474,7 +501,9 @@
       await tick();
       baseline = signature();
       toastService.success(
-        "Les changements sont visibles publiquement d'ici 5 minutes.",
+        saved.published
+          ? "Les changements sont visibles publiquement d'ici 5 minutes."
+          : "Page enregistrée en brouillon : elle n'est pas visible publiquement.",
       );
     } catch (err) {
       const data = (err as { response?: { data?: Record<string, unknown> } })
@@ -490,56 +519,6 @@
       reportActionError(err, { context: "TeamPublicPageEdit.savePage" });
     } finally {
       saving = false;
-    }
-  }
-
-  // L'état serveur reste la source de vérité du switch : quand la bascule
-  // n'aboutit pas (garde, confirmation annulée, échec), le DOM revient à la
-  // valeur persistée.
-  function syncPublishSwitch() {
-    const input = document.querySelector<HTMLInputElement>(
-      '[data-action="toggle-publish"]',
-    );
-    if (input) input.checked = page?.published ?? false;
-  }
-
-  function requestPublishToggle(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    if (publishBlocked) {
-      input.checked = page?.published ?? false;
-      return;
-    }
-    confirmPublishToggle = true;
-  }
-
-  function cancelPublishToggle() {
-    confirmPublishToggle = false;
-    syncPublishSwitch();
-  }
-
-  async function togglePublished() {
-    if (!allowWrite()) {
-      confirmPublishToggle = false;
-      syncPublishSwitch();
-      return;
-    }
-    if (!teamId || !page || dirty || !pageValid || !isOwner) {
-      confirmPublishToggle = false;
-      syncPublishSwitch();
-      return;
-    }
-
-    publishBusy = true;
-    try {
-      await teamPageStore.setPublished(teamId, page.id, !page.published);
-      confirmPublishToggle = false;
-    } catch (err) {
-      reportActionError(err, {
-        context: "TeamPublicPageEdit.togglePublished",
-      });
-      syncPublishSwitch();
-    } finally {
-      publishBusy = false;
     }
   }
 
@@ -581,7 +560,7 @@
     class="btn btn-primary btn-sm"
     data-action="public-page-save"
     onclick={savePage}
-    disabled={!dirty || saving || publishBusy || !loaded || !isOwner}
+    disabled={!dirty || saving || !loaded || !isOwner}
   >
     {#if saving}
       <span class="loading loading-sm loading-spinner"></span>
@@ -714,27 +693,24 @@
           <input
             type="checkbox"
             class="toggle toggle-primary toggle-lg"
-            checked={page?.published ?? false}
-            aria-busy={publishBusy}
+            bind:checked={published}
             data-action="toggle-publish"
-            onchange={requestPublishToggle}
-            disabled={publishBlocked}
+            disabled={publishToggleDisabled}
           />
           <span class="toggle-row-label">Page visible publiquement</span>
-          {#if publishBusy}
-            <span class="loading loading-sm loading-spinner"></span>
-          {/if}
         </label>
-        {#if publishBlockReason}
+        {#if publishDisabledReason}
           <p
             class="text-base-content/70 text-sm"
-            data-role="publish-block-reason"
+            data-role="publish-disabled-reason"
           >
-            {publishBlockReason}
+            {publishDisabledReason}
           </p>
         {/if}
-        <p class="text-base-content/70 text-sm">
-          Les changements sont visibles publiquement d'ici 5 minutes.
+        <p class="text-base-content/70 text-sm" data-role="publish-hint">
+          {published
+            ? "La page deviendra publique à l'enregistrement ; les changements sont visibles d'ici 5 minutes."
+            : "La page reste un brouillon, invisible publiquement, jusqu'à sa publication."}
         </p>
       </div>
     </section>
@@ -766,7 +742,7 @@
         >
           <Globe class="mx-auto mb-2 opacity-40" size={32} />
           <p class="text-base-content/70 text-sm">
-            Pas encore de page publique — enregistrez pour créer le brouillon.
+            Pas encore de page publique — enregistrez pour la créer.
           </p>
         </div>
       {/if}
@@ -836,7 +812,8 @@
             bind:contactFormIntro
             slug={page?.slug ?? ""}
             {publicPageUrl}
-            disabled={saving || publishBusy || !isOwner}
+            requireForPublish={published}
+            disabled={saving || !isOwner}
             {fieldError}
             onTouch={touchField}
           />
@@ -854,7 +831,7 @@
             bind:headingSize
             bind:headingUnderline
             bind:headingCapitalize
-            disabled={saving || publishBusy || !isOwner}
+            disabled={saving || !isOwner}
           />
 
           <TeamPublicPageMedia
@@ -862,7 +839,7 @@
             {bannerPreviewUrl}
             {logoError}
             {bannerError}
-            disabled={saving || publishBusy || !isOwner}
+            disabled={saving || !isOwner}
             onLogoSelect={(f) => selectImage("logo", f)}
             onBannerSelect={(f) => selectImage("banner", f)}
             onLogoRemove={() => removeImage("logo")}
@@ -880,19 +857,13 @@
   message="Vous avez des modifications non sauvegardées. Voulez-vous quitter sans enregistrer ?"
 />
 
-{#if page}
-  <ConfirmModal
-    isOpen={confirmPublishToggle}
-    title={page.published
-      ? "Masquer la page publique"
-      : "Publier la page publique"}
-    message={page.published
-      ? "La page publique ne sera plus accessible (404) tant qu'elle n'est pas republiée."
-      : "La page publique sera accessible publiquement à tous à l'adresse du lien public."}
-    variant="warning"
-    confirmLabel={page.published ? "Masquer" : "Publier"}
-    cancelLabel="Annuler"
-    onConfirm={togglePublished}
-    onCancel={cancelPublishToggle}
-  />
-{/if}
+<ConfirmModal
+  isOpen={confirmPublishSave}
+  title="Publier la page publique"
+  message="La page sera enregistrée et accessible publiquement à tous à l'adresse du lien public."
+  variant="warning"
+  confirmLabel="Publier"
+  cancelLabel="Annuler"
+  onConfirm={confirmPublishAndSave}
+  onCancel={cancelPublishSave}
+/>

@@ -14,14 +14,17 @@
  *  - garde d'accès : membre non owner lit l'écran en lecture seule ; non-membre
  *    garde le bandeau et ne déclenche aucune lecture ; équipe inconnue alerte ;
  *  - chargement, erreur + relance, page absente (formulaire de création) ;
- *  - création brouillon : payload borné aux champs éditables, préfill du nom
- *    depuis l'équipe, slug serveur en lecture seule, lien public et copie ;
- *  - update borné (jamais slug, team ni published) ;
+ *  - création au premier enregistrement : payload borné aux champs éditables
+ *    (published compris), préfill du nom depuis l'équipe, slug serveur en
+ *    lecture seule, lien public et copie ;
+ *  - update borné (jamais slug ni team) ;
  *  - en-tête : « Voir la page publique » quand publiée, « Voir les autres
  *    cantines » toujours visible en nouvel onglet ;
  *  - Enregistrer actif dès que le formulaire est sale, validation locale
  *    ordonnée au clic, aucun écrit en cas d'échec ;
- *  - publication bloquée avec raison affichée ; bascule confirmée et badge ;
+ *  - bascule « Page visible publiquement » = champ du formulaire : jamais
+ *    bloquée par le brouillon ni par la validation, publication confirmée à
+ *    l'enregistrement (brouillon → publiée), masquer direct, badge ;
  *  - deux onglets Contenu/Apparence, validation réactive + bascule d'onglet ;
  *  - médias : sélection, retrait, relecture serveur, revoke, refus type/taille,
  *    échec serveur au champ ;
@@ -377,6 +380,7 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
 
     expect(createPayload).toEqual({
       team: TEST_TEAM_ID,
+      published: false,
       name: "Cuisine solidaire",
       city: "Brest",
       department: "Finistère",
@@ -461,6 +465,7 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
     expect(updates[0]).toEqual({
       id: PAGE_ID,
       data: {
+        published: false,
         name: "Cantine du Port",
         city: "Lorient",
         department: "Finistère",
@@ -486,7 +491,6 @@ describe("TeamPublicPageEdit — mise à jour bornée", () => {
     });
     expect(updates[0]!.data).not.toHaveProperty("slug");
     expect(updates[0]!.data).not.toHaveProperty("team");
-    expect(updates[0]!.data).not.toHaveProperty("published");
 
     const stored = fake.records("team_pages")[0]!;
     expect(stored.slug).toBe("cantine-du-port");
@@ -550,7 +554,7 @@ describe("TeamPublicPageEdit — en-tête et préfill", () => {
 });
 
 describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
-  it("Enregistrer actif dès dirty même sans email ; clic invalide puis correction", async () => {
+  it("brouillon avec réponses par email sans adresse : enregistrement permis ; publier exige l'adresse", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
       pageRecord({
@@ -584,11 +588,27 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
     );
     expect(action(actions, "public-page-save").disabled).toBe(false);
 
+    // Brouillon : aucune adresse exigée, l'email ne sert qu'aux réponses par
+    // email d'une page publiée.
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      expect(updates).toHaveLength(1);
+    });
+    expect(updates[0]!.data.published).toBe(false);
+    expect(updates[0]!.data.city).toBe("Lorient");
+    await vi.waitFor(() => {
+      expect(action(actions, "public-page-save").disabled).toBe(true);
+      expect(publishSwitch(target).disabled).toBe(false);
+    });
+
+    // Publiée : la validation refuse l'email manquant, au champ.
+    publishSwitch(target).click();
+    flushSync();
     action(actions, "public-page-save").click();
     flushSync();
 
     const email = field<HTMLInputElement>(target, "public-page-contact-email");
-    expect(updates).toHaveLength(0);
+    expect(updates).toHaveLength(1);
     expect(toastStub.error).toHaveBeenCalledTimes(1);
     expect(email.getAttribute("aria-invalid")).toBe("true");
     expect(email.getAttribute("aria-describedby")).toBe(
@@ -604,17 +624,21 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
     expect(target.querySelector("#public-page-contact-email-error")).toBeNull();
 
     action(actions, "public-page-save").click();
+    flushSync();
+    // Publier passe par la confirmation.
+    getByText(target, "button", "Publier").click();
     await vi.waitFor(() => {
-      expect(updates).toHaveLength(1);
+      expect(updates).toHaveLength(2);
     });
-    expect(updates[0]!.data.contactEmail).toBe("equipe@example.test");
-    expect(updates[0]!.data.city).toBe("Lorient");
+    expect(updates[1]!.data.contactEmail).toBe("equipe@example.test");
+    expect(updates[1]!.data.published).toBe(true);
   });
 
   it("validation ordonnée : nom public avant email", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
       pageRecord({
+        published: true,
         name: "  ",
         contactEmail: "invalide",
         contactFormEnabled: true,
@@ -721,54 +745,54 @@ describe("TeamPublicPageEdit — enregistrement et validation locale", () => {
   });
 });
 
-describe("TeamPublicPageEdit — blocage de publication", () => {
-  function publishBlockReason(target: HTMLElement): string {
+describe("TeamPublicPageEdit — publication, champ du formulaire", () => {
+  function publishDisabledReason(target: HTMLElement): string {
     return (
-      target.querySelector('[data-role="publish-block-reason"]')?.textContent ??
-      ""
+      target.querySelector('[data-role="publish-disabled-reason"]')
+        ?.textContent ?? ""
     );
   }
 
-  it("dirty : bascule désactivée avec le message d'enregistrement", async () => {
+  it("brouillon sale : la bascule reste active, sans raison de blocage", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord()]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
     setInputValue(
       field<HTMLTextAreaElement>(target, "public-page-summary"),
       "Modifié non enregistré",
     );
+    publishSwitch(target).click();
+    flushSync();
 
-    expect(action(target, "toggle-publish").disabled).toBe(true);
-    expect(publishBlockReason(target)).toContain(
-      "Enregistrez vos modifications avant de publier",
-    );
+    expect(publishSwitch(target).checked).toBe(true);
+    expect(publishSwitch(target).disabled).toBe(false);
+    expect(publishDisabledReason(target)).toBe("");
+    expect(action(actions, "public-page-save").disabled).toBe(false);
   });
 
-  it("région vide : la publication reste permise", async () => {
-    const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord({ region: "" })]);
-    const target = mountPage();
-    await waitForForm(target);
-
-    expect(action(target, "toggle-publish").disabled).toBe(false);
-    expect(publishBlockReason(target)).toBe("");
-  });
-
-  it("nom public manquant : bascule désactivée et message nom public", async () => {
+  it("publier sans nom public : refus à l'enregistrement, au champ, aucun écrit", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord({ name: "  " })]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
-    expect(action(target, "toggle-publish").disabled).toBe(true);
-    expect(publishBlockReason(target)).toContain(
-      "Renseignez un nom public pour publier la page.",
-    );
+    publishSwitch(target).click();
+    flushSync();
+    action(actions, "public-page-save").click();
+    flushSync();
+
+    const name = field<HTMLInputElement>(target, "public-page-name");
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(name);
+    expect(fake.records("team_pages")[0]?.published).toBe(false);
+    expect(toastStub.error).toHaveBeenCalledTimes(1);
   });
 
-  it("email de contact invalide quand les réponses par email sont actives", async () => {
+  it("publier avec des réponses par email sans adresse valide : refus à l'enregistrement", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
       pageRecord({
@@ -779,51 +803,103 @@ describe("TeamPublicPageEdit — blocage de publication", () => {
     ]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
-    expect(action(target, "toggle-publish").disabled).toBe(true);
-    expect(publishBlockReason(target)).toContain("adresse email valide");
+    publishSwitch(target).click();
+    flushSync();
+    action(actions, "public-page-save").click();
+    flushSync();
+
+    const email = field<HTMLInputElement>(target, "public-page-contact-email");
+    expect(email.getAttribute("aria-invalid")).toBe("true");
+    expect(fake.records("team_pages")[0]?.published).toBe(false);
   });
 
-  it("formulaire actif sans réponses par email : publication permise sans email", async () => {
+  it("masquer une page publiée au formulaire invalide : jamais bloqué, sans confirmation", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [
+      pageRecord({
+        published: true,
+        name: "  ",
+        contactFormEnabled: true,
+        replyViaContactEmail: true,
+        contactEmail: "invalide",
+      }),
+    ]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    publishSwitch(target).click();
+    flushSync();
+    action(actions, "public-page-save").click();
+    flushSync();
+
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    await vi.waitFor(() => {
+      expect(fake.records("team_pages")[0]?.published).toBe(false);
+    });
+    expect(toastStub.error).not.toHaveBeenCalled();
+  });
+
+  it("publier avec formulaire actif sans réponses par email : aucune adresse exigée", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
       pageRecord({
         contactFormEnabled: true,
         replyViaContactEmail: false,
         contactEmail: "",
+        published: false,
       }),
     ]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
-    expect(action(target, "toggle-publish").disabled).toBe(false);
-    expect(publishBlockReason(target)).toBe("");
+    publishSwitch(target).click();
+    flushSync();
+    action(actions, "public-page-save").click();
+    flushSync();
+    getByText(target, "button", "Publier").click();
+
+    await vi.waitFor(() => {
+      expect(fake.records("team_pages")[0]?.published).toBe(true);
+    });
   });
 
-  it("formulaire désactivé : publication permise même sans email", async () => {
+  it("publier avec formulaire désactivé et région vide : passe sans adresse", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [
-      pageRecord({ contactFormEnabled: false, contactEmail: "" }),
+      pageRecord({ contactFormEnabled: false, contactEmail: "", region: "" }),
     ]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
-    expect(action(target, "toggle-publish").disabled).toBe(false);
+    publishSwitch(target).click();
+    flushSync();
+    action(actions, "public-page-save").click();
+    flushSync();
+    getByText(target, "button", "Publier").click();
+
+    await vi.waitFor(() => {
+      expect(fake.records("team_pages")[0]?.published).toBe(true);
+    });
   });
 });
 
 describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
-  it("publier puis masquer : confirmation, badge et lien Voir la page publique", async () => {
+  it("publier (confirmé à l'enregistrement) puis masquer (direct) : badge et lien", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord({ published: false })]);
     const target = mountPage();
     await waitForForm(target);
+    const actions = mountNavActionsProbe();
 
     expect(
       target.querySelector('[data-role="public-page-status"]')?.textContent,
     ).toContain("Brouillon");
     expect(target.querySelector('[data-action="open-public-page"]')).toBeNull();
-
     expect(
       target.querySelector('[data-role="public-page-publish-toggle"]')
         ?.textContent,
@@ -832,13 +908,20 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
     expect(publishSwitch(target).checked).toBe(false);
     publishSwitch(target).click();
     flushSync();
-    // Refus de la confirmation : le switch revient à la valeur serveur.
-    getByText(target, "button", "Annuler").click();
-    flushSync();
-    expect(publishSwitch(target).checked).toBe(false);
+    // La bascule est un champ : rien n'est écrit avant Enregistrer.
+    expect(publishSwitch(target).checked).toBe(true);
     expect(fake.records("team_pages")[0]?.published).toBe(false);
 
-    publishSwitch(target).click();
+    action(actions, "public-page-save").click();
+    flushSync();
+    // Confirmation annulée : aucun écrit, le formulaire reste sale.
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    expect(fake.records("team_pages")[0]?.published).toBe(false);
+    expect(publishSwitch(target).checked).toBe(true);
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    action(actions, "public-page-save").click();
     flushSync();
     getByText(target, "button", "Publier").click();
 
@@ -851,7 +934,7 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
       ).toContain("Publiée");
     });
     await vi.waitFor(() => {
-      expect(publishSwitch(target).checked).toBe(true);
+      expect(action(actions, "public-page-save").disabled).toBe(true);
     });
     flushSync();
 
@@ -863,10 +946,14 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
     expect(link?.getAttribute("href")).toBe(
       `${window.location.origin}/cantines/cantine-du-port`,
     );
+    expect(publishSwitch(target).checked).toBe(true);
 
+    // Masquer : direct à l'enregistrement, sans confirmation.
     publishSwitch(target).click();
     flushSync();
-    getByText(target, "button", "Masquer").click();
+    action(actions, "public-page-save").click();
+    flushSync();
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
 
     await vi.waitFor(() => {
       expect(fake.records("team_pages")[0]?.published).toBe(false);
@@ -879,6 +966,9 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
         target.querySelector('[data-action="open-public-page"]'),
       ).toBeNull();
     });
+    expect(
+      target.querySelector('[data-role="public-page-status"]')?.textContent,
+    ).toContain("Brouillon");
   });
 });
 
@@ -912,19 +1002,18 @@ describe("TeamPublicPageEdit — garde de sortie", () => {
 });
 
 describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
-  it("owner sans brouillon : bascule rendue désactivée avec raison, puis actionnable après création", async () => {
+  it("owner sans page : bascule actionnable, enregistrer crée la page publiée", async () => {
     const fake = currentFakePb();
     const target = mountPage();
     await waitForForm(target);
     const actions = mountNavActionsProbe();
 
-    const toggle = action(target, "toggle-publish");
-    expect(toggle.disabled).toBe(true);
-    expect(
-      target.querySelector('[data-role="publish-block-reason"]')?.textContent ??
-        "",
-    ).toContain("Enregistrez la page pour pouvoir la publier");
+    const toggle = publishSwitch(target);
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.checked).toBe(false);
 
+    toggle.click();
+    flushSync();
     setInputValue(
       field<HTMLInputElement>(target, "public-page-city"),
       "Lorient",
@@ -932,15 +1021,20 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
     flushSync();
     expect(action(actions, "public-page-save").disabled).toBe(false);
     action(actions, "public-page-save").click();
-
-    await vi.waitFor(() => fake.records("team_pages").length === 1);
-    for (let i = 0; i < 50; i++) {
-      flushSync();
-      if (!action(target, "toggle-publish").disabled) break;
-      await new Promise((r) => setTimeout(r, 10));
-    }
     flushSync();
-    expect(action(target, "toggle-publish").disabled).toBe(false);
+    // Pas de page : publier passe par la confirmation puis crée publiée.
+    getByText(target, "button", "Publier").click();
+
+    await vi.waitFor(() => {
+      expect(fake.records("team_pages")).toHaveLength(1);
+    });
+    expect(fake.records("team_pages")[0]?.published).toBe(true);
+    expect(publishSwitch(target).checked).toBe(true);
+    await vi.waitFor(() => {
+      expect(
+        target.querySelector('[data-role="public-page-status"]')?.textContent,
+      ).toContain("Publiée");
+    });
   });
 
   it("membre non owner : écran lisible, contrôles désactivés, hint affiché, aucune écriture", async () => {
@@ -1040,7 +1134,7 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
 
   it("validation réactive : aucune erreur au chargement, erreur après interaction", async () => {
     const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord({ name: "  " })]);
+    fake.seed("team_pages", [pageRecord({ name: "  ", published: true })]);
     const target = mountPage();
     await waitForForm(target);
 
@@ -1058,7 +1152,7 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
 
   it("validation : bascule d'onglet et focus sur le champ invalide de l'autre onglet", async () => {
     const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord({ name: "  " })]);
+    fake.seed("team_pages", [pageRecord({ name: "  ", published: true })]);
     const target = mountPage();
     await waitForForm(target);
     const actions = mountNavActionsProbe();
@@ -1094,23 +1188,40 @@ describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
     expect(target.querySelector('[data-tabpanel="contenu"]')).not.toBeNull();
   });
 
-  it("hint « d'ici 5 minutes » dans la publication et dans le toast de succès", async () => {
+  it("hint et toast suivent l'état de publication : brouillon puis d'ici 5 minutes", async () => {
     const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
     const target = mountPage();
     await waitForForm(target);
     const actions = mountNavActionsProbe();
 
-    expect(
-      target.querySelector('[data-role="public-page-publish-toggle"]')
-        ?.textContent,
-    ).toContain("d'ici 5 minutes");
+    const hint = () =>
+      target.querySelector('[data-role="publish-hint"]')?.textContent ?? "";
+    expect(hint()).toContain("brouillon");
+    expect(hint()).not.toContain("5 minutes");
 
+    // Brouillon : le toast ne promet pas de visibilité publique.
     setInputValue(
       field<HTMLInputElement>(target, "public-page-city"),
       "Lorient",
     );
     flushSync();
     action(actions, "public-page-save").click();
+    await vi.waitFor(() => {
+      expect(toastStub.success).toHaveBeenCalled();
+    });
+    expect(String(toastStub.success.mock.calls[0]?.[0])).not.toContain(
+      "5 minutes",
+    );
+    expect(String(toastStub.success.mock.calls[0]?.[0])).toContain("brouillon");
+
+    // Publiée : le hint annonce le délai, le toast aussi.
+    publishSwitch(target).click();
+    flushSync();
+    expect(hint()).toContain("d'ici 5 minutes");
+    action(actions, "public-page-save").click();
+    flushSync();
+    getByText(target, "button", "Publier").click();
     await vi.waitFor(() =>
       toastStub.success.mock.calls.some((call) =>
         String(call[0]).includes("5 minutes"),

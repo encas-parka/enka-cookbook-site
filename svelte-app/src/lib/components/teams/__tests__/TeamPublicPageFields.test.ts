@@ -222,7 +222,7 @@ describe("TeamPublicPageFields — email de contact et réponses des visiteurs",
     ).toBeNull();
   });
 
-  it("champ email rendu et requis quand les réponses par email sont actives", () => {
+  it("champ email rendu, requis seulement quand la page part publiée", () => {
     const { target } = mountFields({
       contactFormEnabled: true,
       replyViaContactEmail: true,
@@ -232,8 +232,26 @@ describe("TeamPublicPageFields — email de contact et réponses des visiteurs",
     );
     if (!email) throw new Error("Champ email introuvable");
 
-    expect(email.required).toBe(true);
-    expect(email.getAttribute("aria-required")).toBe("true");
+    // Brouillon : le champ est là, mais sans exigence native.
+    expect(email.required).toBe(false);
+    expect(email.getAttribute("aria-required")).toBe("false");
+
+    const published = mountFields({
+      contactFormEnabled: true,
+      replyViaContactEmail: true,
+      requireForPublish: true,
+    });
+    const publishedEmail = published.target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-contact-email"]',
+    );
+    if (!publishedEmail) throw new Error("Champ email introuvable");
+    expect(publishedEmail.required).toBe(true);
+    expect(publishedEmail.getAttribute("aria-required")).toBe("true");
+    expect(
+      published.target.querySelector<HTMLInputElement>(
+        '[data-role="public-page-name"]',
+      )?.required,
+    ).toBe(true);
   });
 
   it("toggle des réponses désactivé avec hint quand le formulaire est coupé", () => {

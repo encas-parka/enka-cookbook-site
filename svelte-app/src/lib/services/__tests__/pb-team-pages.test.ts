@@ -30,7 +30,6 @@ import {
   getTeamPage,
   isTeamPageRegion,
   isValidTeamPageContactEmail,
-  setTeamPagePublished,
   TEAM_PAGE_REGIONS,
   TeamPageAuthRequiredError,
   updateTeamPage,
@@ -69,6 +68,7 @@ function pageRecord(overrides: Partial<TeamPagesRecord> = {}): TeamPagesRecord {
 }
 
 const INPUT: TeamPageInput = {
+  published: false,
   name: "Cuisine solidaire",
   city: "Brest",
   department: "Finistère",
@@ -201,7 +201,7 @@ describe("pb-team-pages — CRUD", () => {
     expect(currentFakePb().records("team_pages")).toHaveLength(0);
   });
 
-  it("createTeamPage : champs éditables + team, jamais slug ni published", async () => {
+  it("createTeamPage : champs éditables + team, jamais slug", async () => {
     const fake = currentFakePb();
     const tracked = trackPageWrites(fake);
 
@@ -212,6 +212,7 @@ describe("pb-team-pages — CRUD", () => {
       op: "create",
       data: {
         team: TEAM_ID,
+        published: false,
         name: "Cuisine solidaire",
         city: "Brest",
         department: "Finistère",
@@ -238,13 +239,14 @@ describe("pb-team-pages — CRUD", () => {
     expect(fake.records("team_pages")).toHaveLength(1);
   });
 
-  it("updateTeamPage : jamais slug, team ni published", async () => {
+  it("updateTeamPage : jamais slug ni team, published voyage avec l'enregistrement", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord()]);
     const tracked = trackPageWrites(fake);
 
     const saved = await updateTeamPage("t12page00000001", {
       ...INPUT,
+      published: true,
       name: "Cantine rénovée",
       city: "Lorient",
       department: "Morbihan",
@@ -260,6 +262,7 @@ describe("pb-team-pages — CRUD", () => {
         op: "update",
         id: "t12page00000001",
         data: {
+          published: true,
           name: "Cantine rénovée",
           city: "Lorient",
           department: "Morbihan",
@@ -293,21 +296,8 @@ describe("pb-team-pages — CRUD", () => {
       annonces: "Fermé en août.",
       contactFormEnabled: false,
       replyViaContactEmail: true,
+      published: true,
     });
-  });
-
-  it("setTeamPagePublished : update partiel de published uniquement", async () => {
-    const fake = currentFakePb();
-    fake.seed("team_pages", [pageRecord({ published: false })]);
-    const tracked = trackPageWrites(fake);
-
-    const saved = await setTeamPagePublished("t12page00000001", true);
-
-    expect(tracked.calls).toEqual([
-      { op: "update", id: "t12page00000001", data: { published: true } },
-    ]);
-    expect(saved.published).toBe(true);
-    expect(saved.summary).toBe("");
   });
 
   it("aucune table Dexie : team_pages reste hors sync", async () => {
@@ -315,8 +305,7 @@ describe("pb-team-pages — CRUD", () => {
     const tablesBefore = db.tables.map((table) => table.name).sort();
     await getTeamPage(TEAM_ID);
     const created = await createTeamPage(TEAM_ID, INPUT);
-    await updateTeamPage(created.id, INPUT);
-    await setTeamPagePublished(created.id, true);
+    await updateTeamPage(created.id, { ...INPUT, published: true });
 
     expect(db.tables.map((table) => table.name).sort()).toEqual(tablesBefore);
     expect(tablesBefore).not.toContain("teamPages");
@@ -342,7 +331,7 @@ describe("pb-team-pages — validations partagées", () => {
 });
 
 describe("pb-team-pages — multipart", () => {
-  it("create : multipart avec fichier, champs éditables, jamais slug/published", async () => {
+  it("create : multipart avec fichier, champs éditables dont published, jamais slug", async () => {
     const fake = currentFakePb();
     const tracked = trackPageWrites(fake);
     const file = new File(["x"], "logo.png", { type: "image/png" });
@@ -351,9 +340,9 @@ describe("pb-team-pages — multipart", () => {
     expect(data instanceof FormData).toBe(true);
     expect(data.get("team")).toBe(TEAM_ID);
     expect(data.get("name")).toBe("Cuisine solidaire");
+    expect(data.get("published")).toBe("false");
     expect(data.get("logo")).toBeInstanceOf(File);
     expect(data.has("slug")).toBe(false);
-    expect(data.has("published")).toBe(false);
   });
 
   it("update : multipart en mise à jour, retrait envoie chaîne vide", async () => {
@@ -364,8 +353,8 @@ describe("pb-team-pages — multipart", () => {
     const data = tracked.calls[0]!.data as FormData;
     expect(data instanceof FormData).toBe(true);
     expect(data.get("logo")).toBe("");
+    expect(data.get("published")).toBe("false");
     expect(data.has("slug")).toBe(false);
     expect(data.has("team")).toBe(false);
-    expect(data.has("published")).toBe(false);
   });
 });

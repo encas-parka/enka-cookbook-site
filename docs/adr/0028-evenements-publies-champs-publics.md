@@ -157,7 +157,7 @@ l'événement.
   porte le filtre grossier `PUBLISHED_EVENTS_FILTER` (un filtre PocketBase sur
   JSON n'est pas fiable) ; le rendu filtre ensuite par `id` présent dans
   `publicTeams`.
-- **Rendu** : `/cantines/{slug}`, le sitemap (`<lastmod>`) et le
+- **Rendu** : `/cantines/{slug}`, le sitemap (`<lastmod>`), l'aperçu et le
   re-rendu du formulaire de contact listent l'événement pour une équipe dont
   l'`id` est dans `publicTeams` seulement.
 - **Backfill** : les événements `listedPublicly = true` reçoivent une entrée par

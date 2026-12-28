@@ -1060,7 +1060,9 @@ saisit pas, et la publication exige un `name` non vide (la `region` reste
 facultative, utilisée par le filtre de l'annuaire).
 
 - `/cantines` : annuaire des pages publiées (nom, ville, département, région,
-  résumé, lien vers la page), indexable. Filtre `GET ?region=<slug>` sans
+  résumé, logo de l'équipe sur sa carte quand elle en a un, lien vers la page),
+  indexable ; l'annuaire reste neutre — aucune classe de thème, seules les
+  pages d'équipe portent la leur. Filtre `GET ?region=<slug>` sans
   JavaScript ; région connue → vue filtrée `noindex, follow` avec canonical
   auto-référent et titre dédié ; région absente ou inconnue → liste complète ;
   état vide explicite en 200 indexable.
@@ -1072,7 +1074,15 @@ facultative, utilisée par le filtre de l'annuaire).
   défaut vrai ; absente quand faux, phrase « Aucun événement confirmé à venir
   pour le moment. » quand vrai sans événement ; événements dont `publicTeams`
   contient l'`id` de l'équipe seulement), « Nous contacter » si
-  `contactFormEnabled`) ; slug inconnu, non
+  `contactFormEnabled`) ;
+  **personnalisation** : la page porte sur `<body>` sa classe de thème
+  (`theme-<slug>`) et ses classes de réglages de titre ; les cinq textes de
+  section (quatre titres, intro du formulaire) retombent au défaut quand leur
+  champ est vide ou blanc, un slug de thème ou une taille inconnus aussi, les
+  ancres et `aria-labelledby` restent stables ; bannière en bande 3:1 au-dessus
+  du `h1` et logo à côté du nom quand ces champs sont remplis, `og:image` =
+  bannière absolue sans dimensions — sinon image par défaut et ses dimensions ;
+  `alt=""` (images décoratives) ; slug inconnu, non
   publié, ou sous-chemin (`/cantines/{slug}/`, `/cantines/x/y`) → 404 HTML
   `no-store` + `noindex`. Jamais `contactEmail`, membres, owners, brouillons ni
   événements non publiés. Un département ou une ville/annonces vide n'affiche
@@ -1137,7 +1147,7 @@ facultative, utilisée par le filtre de l'annuaire).
   (titre « Message envoyé — {team_pages.name} », nom public), 404 sinon.
 - **RGPD** : mention de niveau 1 sous le formulaire et page statique
   `svelte-app/public/confidentialite.html` (servie par Nginx, hors PocketBase,
-  styles `/team-pages.css`, aucun placeholder). Seuls nom, email, objet,
+  styles `/team-pages-themes.css` + `/team-pages.css`, aucun placeholder). Seuls nom, email, objet,
   message — et pour une proposition d'événement la date, le nombre de couverts
   et le lieu — sont stockés ; ni IP ni cookie. Responsable de traitement, base légale et
   durée consignés dans la page à confirmer par l'association avant la mise en

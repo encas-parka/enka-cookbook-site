@@ -872,7 +872,10 @@ routerAdd(
       );
     }
     var contactEmail = String(page.getString("contactEmail") || "").trim();
-    if (!contactEmail || !contactLib.isValidEmail(contactEmail)) {
+    var optOut = page.getBool("replyViaContactEmail") === true;
+    // L'adresse de contact ne sert qu'au `Reply-To` du mode opt-out : en mode
+    // lien, le Reply-To est l'adresse d'expédition applicative.
+    if (optOut && (!contactEmail || !contactLib.isValidEmail(contactEmail))) {
       throw new BadRequestError(
         "Aucune adresse de contact valide n'est configurée pour cette équipe.",
       );
@@ -890,7 +893,6 @@ routerAdd(
     var teamName = team.getString("name") || "";
     var nowIso = new Date().toISOString();
     var dryRun = $os.getenv("ENKA_CONTACT_MAIL_DRY_RUN") === "1";
-    var optOut = page.getBool("replyViaContactEmail") === true;
     var pageSlug = String(page.getString("slug") || "");
     var replyBaseUrl = "";
     if (!optOut) {

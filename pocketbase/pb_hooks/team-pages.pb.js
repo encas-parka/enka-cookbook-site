@@ -9,9 +9,9 @@
  *     `slug = slugify(teams.name)` (slug client ignore, reserves suffixes,
  *     collisions `-2`, `-3`...) ;
  *   - `onRecordValidate` : bornes summary/body/name/city/department/annonces,
- *     publication (nom public requis, contactEmail valide si le formulaire est
- *     actif ; la region reste facultative), slug et equipe immuables sur
- *     update.
+ *     publication (nom public requis, contactEmail valide si les reponses par
+ *     email sont actives sous un formulaire actif ; la region reste
+ *     facultative), slug et equipe immuables sur update.
  *
  * Routes (GET, enregistrees avant l'attrape-tout) :
  *   - `/cantines` : annuaire des equipes publiees, filtre `?region=` ;
@@ -105,6 +105,7 @@ onRecordValidate(function (e) {
 
   var published = record.getBool("published") === true;
   var formEnabled = record.getBool("contactFormEnabled") === true;
+  var replyViaEmail = record.getBool("replyViaContactEmail") === true;
   var contactEmail = String(record.getString("contactEmail") || "").trim();
   var name = String(record.getString("name") || "");
   var city = String(record.getString("city") || "");
@@ -184,10 +185,10 @@ onRecordValidate(function (e) {
   if (published && !name.trim()) {
     throw new BadRequestError("Renseignez un nom public pour publier la page.");
   }
-  if (published && formEnabled) {
+  if (published && formEnabled && replyViaEmail) {
     if (!contactEmail || !envLib.isValidEmailAddress(contactEmail)) {
       throw new BadRequestError(
-        "Une adresse email de contact valide est requise pour publier la page avec le formulaire de contact.",
+        "Une adresse email de contact valide est requise pour publier la page avec les réponses par email.",
       );
     }
   }

@@ -10,9 +10,10 @@
  *     stable apres renommage), `published = false` force,
  *     `contactFormEnabled` par defaut vrai sauf faux explicite ;
  *   - `onRecordValidate` : publication sans region acceptee (region
- *     facultative), formulaire actif sans `contactEmail` valide refuse,
- *     formulaire desactive sans email accepte, bornes summary/body, slug et
- *     equipe immuables (hook) ;
+ *     facultative), formulaire actif sans reponses par email et sans
+ *     `contactEmail` accepte, formulaire actif + `replyViaContactEmail` +
+ *     `contactEmail` invalide refuse, formulaire desactive sans email accepte,
+ *     bornes summary/body, slug et equipe immuables (hook) ;
  *   - regles API owners seuls (create/update/list/view/delete) ;
  *   - page publiee : 200 HTML complet (title, meta, canonical, OG, Twitter,
  *     JSON-LD Organization, contenu, formulaire, aucun contactEmail), en-tetes
@@ -926,17 +927,33 @@ async function main(): Promise<void> {
       const noEmail = await patchPage(pageA.id, {
         published: true,
         region: "bretagne",
+        replyViaContactEmail: false,
+        contactEmail: "",
       });
       check(
         failures,
-        "reject-form-active-sans-contact-email",
-        noEmail.status === 400,
-        `published+form active sans email -> ${noEmail.status} ${noEmail.text.slice(0, 140)}`,
+        "accept-form-active-sans-reponses-email",
+        noEmail.status === 200 && noEmail.json?.published === true,
+        `published+form active sans reponses par email ni email -> ${noEmail.status} ${noEmail.text.slice(0, 140)}`,
+      );
+
+      const replyWithoutEmail = await patchPage(pageA.id, {
+        published: true,
+        region: "bretagne",
+        replyViaContactEmail: true,
+        contactEmail: "",
+      });
+      check(
+        failures,
+        "reject-reponses-email-sans-contact-email",
+        replyWithoutEmail.status === 400,
+        `published+reponses par email sans email -> ${replyWithoutEmail.status} ${replyWithoutEmail.text.slice(0, 140)}`,
       );
 
       const invalidEmail = await patchPage(pageA.id, {
         published: true,
         region: "bretagne",
+        replyViaContactEmail: true,
         contactEmail: "pas-un-email",
       });
       check(
@@ -949,6 +966,7 @@ async function main(): Promise<void> {
       const crlfEmail = await patchPage(pageA.id, {
         published: true,
         region: "bretagne",
+        replyViaContactEmail: true,
         contactEmail: "equipe@example.test\r\nBcc: x@example.test",
       });
       check(

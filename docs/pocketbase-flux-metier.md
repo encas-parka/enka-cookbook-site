@@ -1237,8 +1237,11 @@ reste joignable).
 
 - Session + membre de l'équipe de la demande (403 sinon), demande inconnue →
   404 ; corps `{ requestId, body }` (`body` requis 1..2000, normalisation LF +
-  `trim` partagée avec le formulaire visiteur via `lib/team-contact.js`) ; la
-  page de l'équipe doit porter un `contactEmail` valide (400 sinon).
+  `trim` partagée avec le formulaire visiteur via `lib/team-contact.js`) ; en
+  opt-out (`replyViaContactEmail = true`), la page de l'équipe doit porter un
+  `contactEmail` valide (400 sinon) — c'est le `Reply-To` de l'email envoyé au
+  visiteur ; en mode lien, le `Reply-To` est l'adresse d'expédition
+  applicative et `contactEmail` n'est pas lu.
 - Dans `e.app.runInTransaction(function (txApp) { … })` : relecture fraîche de
   la demande ; si `replyToken` est vide (enregistrement antérieur), un jeton est
   généré et posé sur la ligne (même forme que le formulaire public) ;

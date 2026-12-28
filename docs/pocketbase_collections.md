@@ -560,7 +560,7 @@ sitemap et aux données internes (emails de contact).
 | `annonces`          | text                | max 1200 ; annonces multi-ligne optionnelles, section « Annonces » juste après « À propos »                                   |
 | `summary`           | text                | max 250 ; résumé public (meta description, carte d'annuaire)                                                                    |
 | `body`              | text                | max 2000 ; présentation publique en texte simple (paragraphes sur lignes vides)                                               |
-| `contactEmail`      | email               | adresse de réponse de l'équipe ; requis pour publier **si le formulaire est actif** ; jamais rendu sur la page publique       |
+| `contactEmail`      | email               | adresse de réponse de l'équipe ; requis pour publier **si `replyViaContactEmail` est actif sous un formulaire actif** ; jamais rendu sur la page publique |
 | `contactFormEnabled`| bool                | défaut effectif vrai (posé par le hook de création sauf `false` explicite) ; faux = page publiée sans section de contact et routes `/contact` et `/merci` en 404 |
 | `publicEventsEnabled`| bool               | défaut effectif vrai (posé par le hook de création sauf `false` explicite ; backfill vrai) ; faux = bloc « Nos prochaines cantines » absent de la page publique et événements exclus du `<lastmod>` |
 | `replyViaContactEmail`| bool               | facultatif, défaut effectif faux ; vrai = opt-out de la conversation par lien : réponse de l'équipe avec `Reply-To = contactEmail`, sans bouton vers la page de conversation (la conversation quitte l'application) |
@@ -615,13 +615,16 @@ Hooks (`pocketbase/pb_hooks/team-pages.pb.js`, tag `team_pages`) :
 - **`onRecordValidate`** (toute sauvegarde) : bornes `name` ≤ 50, `city` ≤ 50,
   `department` ≤ 60, `annonces` ≤ 1200, `summary` ≤ 250, `body` ≤ 2000 ;
   `published = true` exige un `name` non vide (message « Renseignez un nom
-  public pour publier la page. ») et, si `contactFormEnabled = true`, un
-  `contactEmail` non vide et valide (format simple, sans CR/LF, ≤ 254 —
+  public pour publier la page. ») et, si `contactFormEnabled = true` **et**
+  `replyViaContactEmail = true`, un `contactEmail` non vide et valide (format
+  simple, sans CR/LF, ≤ 254 —
   `lib/public-base-url.js::isValidEmailAddress`) ; la `region` reste
   facultative à la publication ; `slug` et `team` immuables sur update
   (comparaison à `record.original()`) ; rejet `throw new
   BadRequestError(message)` → HTTP 400 + message (`ValidationError` non
-  utilisé). Formulaire désactivé : `contactEmail` non requis pour publier.
+  utilisé). L'email ne sert qu'au `Reply-To` du mode « réponses par email » :
+  formulaire désactivé ou `replyViaContactEmail = false`, `contactEmail` n'est
+  pas requis pour publier.
   `name`, `city`, `department` et `annonces` restent facultatifs au brouillon.
 
 ## Collection `team_contact_requests` — hors sync, demandes de contact
@@ -1258,7 +1261,7 @@ HTML, aucune redirection en v1.
 | `GET /cantines/{slug}/contact` | 405 `text/plain` `no-store` + `noindex` + `Allow: POST` si page publiée avec formulaire ; 404 HTML sinon |
 | `GET /cantines/{slug}/merci` | 200 HTML `thanks.html` (titre sur le nom public `team_pages.name`, `no-store`, `X-Robots-Tag: noindex`) si page publiée avec formulaire ; 404 sinon |
 | `GET /cantines/{path...}` | attrape-tout → 404 HTML autonome « Page introuvable » (`no-store`, `noindex`) |
-| `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis 1..2000 LF + trim via `lib/team-contact.js`) ; 404 demande inconnue, 403 non-membre ; `contactEmail` de la page de l'équipe requis et valide ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, génère `replyToken` s'il manque (enregistrements antérieurs), email au visiteur (`From` = `getSenderAddress()`, sujet `Re : ` + `buildContactSubject` avec repli « Re : votre demande à {team.name} », corps échappé) ; défaut : `Reply-To` = `mailer.getSenderAddress()` (no-reply) + bouton « Répondre à l'équipe » vers `/cantines/{slug}/conversation/{token}` (`ENKA_BASE_URL` requis, échec fermé 500) ; opt-out `team_pages.replyViaContactEmail = true` : `Reply-To` = `contactEmail`, pas de bouton, phrase de réponse directe (`replyByEmail`) ; ajout `{ at, author: "team", byName, body, emailOk: true }` à `messages`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
+| `POST /api/enka/contact-reply` | `$apis.requireAuth()` + `bodyLimit(16 * 1024)` ; corps `{ requestId, body }` (`body` requis 1..2000 LF + trim via `lib/team-contact.js`) ; 404 demande inconnue, 403 non-membre ; en opt-out (`replyViaContactEmail = true`) `contactEmail` de la page de l'équipe requis et valide (400 sinon), non lu en mode lien ; dans `e.app.runInTransaction(txApp)` : relecture fraîche, génère `replyToken` s'il manque (enregistrements antérieurs), email au visiteur (`From` = `getSenderAddress()`, sujet `Re : ` + `buildContactSubject` avec repli « Re : votre demande à {team.name} », corps échappé) ; défaut : `Reply-To` = `mailer.getSenderAddress()` (no-reply) + bouton « Répondre à l'équipe » vers `/cantines/{slug}/conversation/{token}` (`ENKA_BASE_URL` requis, échec fermé 500) ; opt-out `team_pages.replyViaContactEmail = true` : `Reply-To` = `contactEmail`, pas de bouton, phrase de réponse directe (`replyByEmail`) ; ajout `{ at, author: "team", byName, body, emailOk: true }` à `messages`, `status = "answered"`, `txApp.save` ; échec d'envoi → transaction avortée (500, aucune écriture) ; dry-run → succès simulé loggé `[contact][dry-run] réponse …`, `answered` posé |
 
 **En-têtes.** Pages publiques 200 : `Content-Type: text/html; charset=utf-8`,
 `Content-Security-Policy: default-src 'none'; style-src 'self'; font-src

@@ -298,8 +298,8 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   n'est pas owner (hint des responsables), pendant un enregistrement ou une
   bascule, quand le formulaire est sale (« Enregistrez vos modifications avant
   de publier »), avant la fin du chargement, sans brouillon enregistré
-  (« Enregistrez la page pour pouvoir la publier »), ou si le nom public /
-  l'email de contact manque ; la publication reste confirmée par
+  (« Enregistrez la page pour pouvoir la publier »), si le nom public manque
+  ou si l'email de contact des réponses par email manque ; la publication reste confirmée par
   `ConfirmModal` warning, et le switch revient à la valeur serveur si la
   confirmation est annulée ou si l'écriture échoue (l'état serveur est la
   source de vérité) ; le hint « Les changements sont visibles publiquement
@@ -312,13 +312,18 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   (signature vs baseline) et garde de sortie couvrant les deux.
   **Contenu** — `TeamPublicPageFields.svelte`, une **carte par section**
   (`card bg-base-100 shadow-xl` + `card-body`, titre `card-title` et icône
-  lucide : `IdCard`, `MapPin`, `FileText`, `CalendarDays`, `Mail`, `Type`,
-  `Link`), lignes d'interrupteur en `.toggle-row` (libellé `text-sm` rétabli —
+  lucide : `IdCard`, `MapPin`, `FileText`, `CalendarDays`, `Mail`, `Type`),
+  lignes d'interrupteur en `.toggle-row` (libellé `text-sm` rétabli —
   `.fieldset` imposait `text-xs` — et atténué quand l'interrupteur est
   éteint), icône dans les champs `city` (`Building`) et `contactEmail`
   (`Mail`) : **Identité publique** (`name` ≤ 50, préfillé
   depuis `teams.name` tronqué à 50 sur une page encore absente, sous-label nom
-  affiché sur la page et dans l'annuaire, requis pour publier),
+  affiché sur la page et dans l'annuaire, requis pour publier ; `slug` généré
+  serveur en lecture seule et, dessous, le **lien public** inline — `code`
+  tronquant `window.location.origin + "/cantines/" + slug` et bouton de copie
+  icône seule `btn btn-ghost btn-square btn-sm`, `aria-label`/`title` « Copier
+  le lien public », `copyLink` ; les deux champs n'apparaissent que lorsque la
+  page existe),
   **Localisation** (ordre région → département → ville : `region` 18 régions
   en pleine largeur, **facultative** et sans `required`/`aria-required`,
   sous-label « Facultatif : renseignez-la pour que votre page apparaisse dans
@@ -326,7 +331,9 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   texte libre aidé par une auto-complétion sur les 101 départements français —
   `data/departements.ts` (code + libellé) consommé par `AutocompleteInput`
   (`clearOnSelect` faux), valeur enregistrée = libellé — puis `city` ≤ 50),
-  **Présentation** (légende résumé « Votre cantine, en quelques mots »,
+  **Présentation** (sous-titre de carte rappelant que les annonces non
+  renseignées ne créent pas de section sur la page publique ; légende résumé
+  « Votre cantine, en quelques mots »,
   `summary` ≤ 250 — `TEAM_PAGE_SUMMARY_MAX` — avec sous-label « Apparaît en
   tête de votre page, sur votre carte dans l'annuaire des cantines et dans la
   description de la page. » et compteur ; `body` ≤ 2000, sous-label « Apparaît
@@ -337,22 +344,23 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `publicEventsEnabled`, défaut vrai ; sous-label renvoyant à la section
   « Pages publiques » de l'édition d'événement et précisant que seuls les
   événements confirmés et publiés apparaissent), **Contact** (interrupteur
-  « Afficher le formulaire de contact » coché par défaut ; `contactEmail`
-  requis pour publier seulement quand le formulaire est activé ; après
-  l'adresse, interrupteur `replyViaContactEmail` (défaut faux) « Recevoir les
-  réponses par email » — par défaut les visiteurs répondent par un lien vers
-  une page dédiée et la conversation reste visible par toute l'équipe ;
-  activé, leurs réponses arrivent à `contactEmail` et n'apparaissent plus dans
-  l'application ; hors `pageValid`/`publishBlockReason`), **Textes des
-  sections** (quatre titres une ligne — `sectionAboutTitle`,
-  `sectionAnnoncesTitle`, `sectionCantinesTitle`, `sectionContactTitle` ≤ 40
-  avec compteur — et l'intro du formulaire `contactFormIntro` en textarea
-  ≤ 300, pré-remplis avec le texte par défaut quand la valeur en base est
-  vide, aide « Laissez un champ vide pour revenir au texte par défaut. »),
-  **Adresse de la page** (slug généré serveur en lecture seule) ; une dernière
-  carte « Lien public » (`Share2`) porte le lien et « Copier le lien public »
-  (copie via `copyLink`), construit depuis
-  `window.location.origin + "/cantines/" + slug`.
+  « Afficher le formulaire de contact » coché par défaut ; puis interrupteur
+  `replyViaContactEmail` (défaut faux) « Recevoir les réponses par email » —
+  par défaut les visiteurs répondent par un lien vers une page dédiée et la
+  conversation reste visible par toute l'équipe ; activé, leurs réponses
+  arrivent à `contactEmail` et n'apparaissent plus dans l'application ;
+  désactivé avec un hint quand le formulaire de contact est coupé, aucune
+  réponse n'étant possible ; le champ `contactEmail` vit **sous** ce toggle et
+  n'est rendu que lorsqu'il est coché et le formulaire actif — il n'est requis
+  pour publier que dans ce cas, `contactEmailValid` et `publishBlockReason`
+  suivant la même règle), **Textes des sections** (quatre titres une ligne —
+  `sectionAboutTitle`, `sectionAnnoncesTitle`, `sectionCantinesTitle`,
+  `sectionContactTitle` ≤ 40 avec compteur — et l'intro du formulaire
+  `contactFormIntro` en textarea ≤ 300, pré-remplis avec le texte par défaut
+  quand la valeur en base est vide, aide « Laissez un champ vide pour revenir
+  au texte par défaut. » ; le titre des cantines est désactivé avec son hint
+  quand `publicEventsEnabled` est faux, le titre de contact et l'intro quand
+  `contactFormEnabled` est faux, valeurs conservées dans le payload).
   **Apparence** — une carte thème, une carte réglages
   (`TeamPublicPageAppearance.svelte`, icônes `Palette` et `Heading1`) et une
   carte média : neuf **vignettes radio**
@@ -363,7 +371,8 @@ publiques d'équipes et [`pocketbase-flux-metier.md`](pocketbase-flux-metier.md)
   `svelte-app/public/team-pages-themes.css` (feuille de variables seules, liée
   par `layout.html` et par l'onglet via `<svelte:head>`, aucune palette
   dupliquée en TS) ; les trois réglages de titre sur une **ligne `flex-wrap`**
-  (taille `compact`/`normal`/`large` en `<select>` en largeur naturelle,
+  (taille `compact`/`normal`/`large` en `<select>` en largeur naturelle —
+  libellés Compact / Normal / Ample —,
   interrupteurs `.toggle-row` soulignement défaut vrai et majuscules défaut
   faux) ; `TeamPublicPageMedia.svelte` : logo et bannière derrière des boutons
   **Choisir** (sans image) / **Modifier** (image présente) — l'input fichier

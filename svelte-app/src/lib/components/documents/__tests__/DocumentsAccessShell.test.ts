@@ -80,7 +80,7 @@ describe("DocumentsAccessShell — modale mobile", () => {
     const target = mountSvelte(DocumentsAccessShell);
     flushSync();
 
-    expect(target.textContent).toContain("Produits");
+    expect(target.textContent).toContain("Documents #produits");
     expect(target.querySelector('[data-action="panel-all"]')).not.toBeNull();
     expect(target.querySelector('[data-action="panel-create"]')).not.toBeNull();
     expect(target.querySelector('[data-doc-id="doc1"]')).not.toBeNull();

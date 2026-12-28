@@ -8,8 +8,9 @@
    * est propre à la page, rendu sous la rangée du titre (badges de tags côté
    * équipe, rien côté événement).
    *
-   * `compact` est réservé au panneau : marges réduites et carte qui occupe la
-   * hauteur disponible. Les pages gardent le rendu historique par défaut.
+   * `compact` est réservé au panneau : rendu à plat (sans carte), marges
+   * réduites et zone qui occupe la hauteur disponible. Les pages gardent le
+   * rendu historique par défaut.
    */
   interface Props {
     title: string;
@@ -36,7 +37,7 @@
   );
   const cardClass = $derived(
     compact
-      ? "prose bg-base-100 max-w-none min-h-0 flex-1 overflow-auto rounded-lg p-2 shadow-lg"
+      ? "prose max-w-none min-h-0 flex-1 overflow-auto p-2"
       : "prose bg-base-100 max-w-none rounded-lg p-6 shadow-lg",
   );
 </script>

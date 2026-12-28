@@ -17,7 +17,7 @@
   import DocumentsPanelBody from "./DocumentsPanelBody.svelte";
   import DocumentsPanelFooter from "./DocumentsPanelFooter.svelte";
 
-  const title = $derived(documentsAccess.config?.tagLabel || "Documents");
+  const title = $derived(documentsAccess.title);
 </script>
 
 {#if documentsAccess.active && globalState.isMobile}

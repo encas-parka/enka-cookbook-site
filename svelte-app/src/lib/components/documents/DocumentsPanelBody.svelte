@@ -118,9 +118,7 @@
           />
         {/key}
       {:else if selected}
-        <div
-          class="border-line bg-base-200 rounded-box flex min-h-0 flex-1 flex-col border"
-        >
+        <div class="flex min-h-0 flex-1 flex-col">
           <DocumentPreview
             title={selected.title || ""}
             content={selected.content || ""}

@@ -64,6 +64,13 @@ class DocumentsAccessStore {
     return this.#isOpen;
   }
 
+  /** Titre de la surface : « Documents #<tag> » (libellé du tag en minuscules). */
+  get title(): string {
+    const config = this.#config;
+    if (!config) return "Documents";
+    return `Documents #${config.tagLabel.toLowerCase()}`;
+  }
+
   get selectedDocId(): string | null {
     return this.#selectedDocId;
   }

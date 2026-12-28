@@ -42,12 +42,7 @@ export function computeTargetDimensions(
   return { width: max, height: newH, w: max, h: newH };
 }
 
-// Alias pour les variantes de nommage possibles.
-export const computeTargetSize = computeTargetDimensions;
-export const targetDimensions = computeTargetDimensions;
-export const resizeDimensions = computeTargetDimensions;
-export const fitDimensions = computeTargetDimensions;
-export const scaleDimensions = computeTargetDimensions;
+
 
 export interface PrepareImageOptions {
   maxWidth?: number;
@@ -182,6 +177,19 @@ export async function prepareImage(
   b?: number | CanvasFactory | ImageSeam,
   c?: CanvasFactory | ImageSeam,
 ): Promise<File> {
+  try {
+    return await prepareImageImpl(file, a, b, c);
+  } catch {
+    return file;
+  }
+}
+
+async function prepareImageImpl(
+  file: File,
+  a?: number | PrepareImageOptions | CanvasFactory | ImageSeam,
+  b?: number | CanvasFactory | ImageSeam,
+  c?: CanvasFactory | ImageSeam,
+): Promise<File> {
   const {
     maxWidth,
     quality,
@@ -232,6 +240,4 @@ export async function prepareImage(
   return new File([blob], name, { type: finalType });
 }
 
-export const prepareImageFile = prepareImage;
-export const resizeImage = prepareImage;
-export const compressImage = prepareImage;
+

@@ -83,9 +83,11 @@
   let logoPendingFile = $state<File | null>(null);
   let logoPendingUrl = $state<string | null>(null);
   let logoRemoved = $state(false);
+  let logoError = $state<string | null>(null);
   let bannerPendingFile = $state<File | null>(null);
   let bannerPendingUrl = $state<string | null>(null);
   let bannerRemoved = $state(false);
+  let bannerError = $state<string | null>(null);
   let initializedFor = $state<string | null>(null);
   let saving = $state(false);
   let publishBusy = $state(false);
@@ -254,9 +256,11 @@
     logoPendingFile = null;
     logoPendingUrl = null;
     logoRemoved = false;
+    logoError = null;
     bannerPendingFile = null;
     bannerPendingUrl = null;
     bannerRemoved = false;
+    bannerError = null;
     const teamName = (team?.name ?? "").slice(0, TEAM_PAGE_NAME_MAX).trimEnd();
     name = source?.name ?? teamName;
     city = source?.city ?? "";
@@ -353,9 +357,23 @@
   const FIELD_TAB: Record<string, Tab> = {
     "public-page-name": "contenu",
     "public-page-contact-email": "contenu",
+    "public-page-logo": "apparence",
+    "public-page-banner": "apparence",
   };
 
+  const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+
   async function handleLogoSelect(file: File) {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      logoError = "Format d'image non supporté (jpeg, png, webp).";
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      logoError = "Image trop volumineuse (2 Mo max).";
+      return;
+    }
+    logoError = null;
     if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
     try {
       const prepared = await prepareImage(file, 512);
@@ -369,6 +387,15 @@
   }
 
   async function handleBannerSelect(file: File) {
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      bannerError = "Format d'image non supporté (jpeg, png, webp).";
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      bannerError = "Image trop volumineuse (2 Mo max).";
+      return;
+    }
+    bannerError = null;
     if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
     try {
       const prepared = await prepareImage(file, 1600);
@@ -386,6 +413,7 @@
     logoPendingFile = null;
     logoPendingUrl = null;
     logoRemoved = true;
+    logoError = null;
   }
 
   function removeBanner() {
@@ -393,6 +421,7 @@
     bannerPendingFile = null;
     bannerPendingUrl = null;
     bannerRemoved = true;
+    bannerError = null;
   }
 
   onDestroy(() => {
@@ -441,6 +470,16 @@
         "Les changements sont visibles publiquement d'ici 5 minutes.",
       );
     } catch (err) {
+      const data = (err as { response?: { data?: Record<string, unknown> } })
+        ?.response?.data;
+      if (data?.logo) {
+        logoError = "Le serveur a refusé l'image (logo).";
+        activeTab = "apparence";
+      }
+      if (data?.banner) {
+        bannerError = "Le serveur a refusé l'image (bannière).";
+        activeTab = "apparence";
+      }
       reportActionError(err, { context: "TeamPublicPageEdit.savePage" });
     } finally {
       saving = false;
@@ -801,6 +840,8 @@
           <TeamPublicPageMedia
             {logoPreviewUrl}
             {bannerPreviewUrl}
+            {logoError}
+            {bannerError}
             disabled={saving || publishBusy || !isOwner}
             onLogoSelect={handleLogoSelect}
             onBannerSelect={handleBannerSelect}

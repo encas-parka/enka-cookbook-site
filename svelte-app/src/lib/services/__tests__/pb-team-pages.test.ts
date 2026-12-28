@@ -340,3 +340,32 @@ describe("pb-team-pages — validations partagées", () => {
     );
   });
 });
+
+describe("pb-team-pages — multipart", () => {
+  it("create : multipart avec fichier, champs éditables, jamais slug/published", async () => {
+    const fake = currentFakePb();
+    const tracked = trackPageWrites(fake);
+    const file = new File(["x"], "logo.png", { type: "image/png" });
+    await createTeamPage(TEAM_ID, INPUT, { logo: file });
+    const data = tracked.calls[0]!.data as FormData;
+    expect(data instanceof FormData).toBe(true);
+    expect(data.get("team")).toBe(TEAM_ID);
+    expect(data.get("name")).toBe("Cuisine solidaire");
+    expect(data.get("logo")).toBeInstanceOf(File);
+    expect(data.has("slug")).toBe(false);
+    expect(data.has("published")).toBe(false);
+  });
+
+  it("update : multipart en mise à jour, retrait envoie chaîne vide", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const tracked = trackPageWrites(fake);
+    await updateTeamPage("t12page00000001", INPUT, { logo: null });
+    const data = tracked.calls[0]!.data as FormData;
+    expect(data instanceof FormData).toBe(true);
+    expect(data.get("logo")).toBe("");
+    expect(data.has("slug")).toBe(false);
+    expect(data.has("team")).toBe(false);
+    expect(data.has("published")).toBe(false);
+  });
+});

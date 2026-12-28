@@ -7,12 +7,13 @@
 {{if .page.meta}}<p class="page-meta">{{.page.meta}}</p>{{end}}
 </header>
 
+{{if or .page.summary .page.body}}
 <section class="section" aria-labelledby="a-propos">
 <h2 id="a-propos">{{.page.sectionAboutTitle}}</h2>
 {{if .page.summary}}<p class="summary">{{.page.summary}}</p>{{end}}
 {{if .page.body}}<p class="body-text">{{.page.body}}</p>{{end}}
-{{if and (not .page.summary) (not .page.body)}}<p class="muted">Cette équipe n'a pas encore rédigé de présentation.</p>{{end}}
 </section>
+{{end}}
 
 {{if .page.annonces}}
 <section class="section" aria-labelledby="annonces">

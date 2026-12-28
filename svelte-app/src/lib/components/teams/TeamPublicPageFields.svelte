@@ -254,8 +254,8 @@
         Présentation
       </h3>
       <p class="fieldset-label text-xs" data-role="public-page-empty-hint">
-        Les annonces non renseignées ne créent pas de section sur la page
-        publique.
+        Les sections sans contenu ne s'affichent pas : « À propos » exige un
+        résumé ou une présentation, « Annonces » exige des annonces.
       </p>
 
       <fieldset class="fieldset">

@@ -9,6 +9,9 @@
   import { createScopedInit } from "$lib/utils/scoped-init.svelte";
   import EventTodoList from "$lib/components/eventTodo/EventTodoList.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import DocumentsPanel from "$lib/components/documents/DocumentsPanel.svelte";
+  import ResizableSidePanel from "$lib/components/ui/ResizableSidePanel.svelte";
+  import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
@@ -62,8 +65,15 @@
   });
 </script>
 
-<div class="min-h-lvh" transition:fade>
-  <PageContent class="space-y-6">
+<ResizableSidePanel
+  open={documentsAccess.isOpen && documentsAccess.active}
+  persistKey="event-docs-panel-width"
+  sideLabel="Documents"
+  resizerLabel="Redimensionner les documents"
+>
+  {#snippet main()}
+    <div class="min-h-lvh" transition:fade>
+      <PageContent class="space-y-6">
     <!-- Todo List -->
     {#if currentEvent}
       <PageHeader
@@ -111,4 +121,9 @@
       />
     {/if}
   </PageContent>
-</div>
+    </div>
+  {/snippet}
+  {#snippet side()}
+    <DocumentsPanel />
+  {/snippet}
+</ResizableSidePanel>

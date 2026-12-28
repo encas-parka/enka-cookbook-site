@@ -28,7 +28,7 @@ function mountPanel(open: boolean): HTMLElement {
 
 function resizer(target: HTMLElement): HTMLElement {
   const handle = target.querySelector<HTMLElement>(
-    '[data-role="comparison-resizer"]',
+    '[data-role="side-resizer"]',
   );
   if (!handle) throw new Error("Poignée introuvable");
   return handle;

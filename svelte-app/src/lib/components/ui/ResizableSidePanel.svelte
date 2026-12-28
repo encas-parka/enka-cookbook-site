@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { PersistedState } from "runed";
 
-  /**
-   * Séparateur redimensionnable à deux zones : contenu principal + panneau
+  /**   * Séparateur redimensionnable à deux zones : contenu principal + panneau
    * latéral. La primitive ne connaît ni la recette ni la comparaison : elle
    * possède la largeur, la poignée, la bascule mobile et le scroll du panneau.
    *
@@ -26,6 +26,10 @@
     sideLabel?: string;
     /** Change de valeur ⇒ le panneau repart de son sommet. */
     resetKey?: string | number;
+    /** Clé localStorage pour persister la largeur (runed). Absente ⇒ pas de persistence. */
+    persistKey?: string;
+    /** Libellé accessible de la poignée de redimensionnement. */
+    resizerLabel?: string;
   }
 
   let {
@@ -35,9 +39,16 @@
     defaultWidth = 440,
     minWidth = 320,
     maxWidth = 640,
-    sideLabel = "Panneau de comparaison",
+    sideLabel = "Panneau",
     resetKey = undefined,
+    persistKey = undefined,
+    resizerLabel = "Redimensionner le panneau",
   }: Props = $props();
+
+  // svelte-ignore state_referenced_locally
+  const persisted = persistKey
+    ? new PersistedState<number>(persistKey, defaultWidth)
+    : null;
 
   // svelte-ignore state_referenced_locally
   let width = $state(defaultWidth);
@@ -60,6 +71,18 @@
   const clampedWidth = $derived(
     Math.min(upperBound, Math.max(minWidth, width)),
   );
+
+  let initialized = false;
+  $effect(() => {
+    if (initialized) return;
+    const initial = persisted ? persisted.current : defaultWidth;
+    width = Math.min(upperBound, Math.max(minWidth, initial));
+    initialized = true;
+  });
+
+  $effect(() => {
+    if (persisted) persisted.current = width;
+  });
 
   $effect(() => {
     const onResize = () => {
@@ -140,12 +163,12 @@
         : ''}"
       role="separator"
       aria-orientation="vertical"
-      aria-label="Redimensionner le panneau de comparaison"
+      aria-label={resizerLabel}
       aria-valuenow={Math.round(clampedWidth)}
       aria-valuemin={minWidth}
       aria-valuemax={upperBound}
       tabindex="0"
-      data-role="comparison-resizer"
+      data-role="side-resizer"
       onpointerdown={startDrag}
       onpointermove={moveDrag}
       onpointerup={endDrag}
@@ -158,12 +181,12 @@
       style="--panel-width: {clampedWidth}px"
       role="region"
       aria-label={sideLabel}
-      data-role="comparison-panel"
+      data-role="side-panel"
     >
       <div
         bind:this={scrollEl}
         class="bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg"
-        data-role="comparison-scroll"
+        data-role="side-scroll"
       >
         {@render side()}
       </div>

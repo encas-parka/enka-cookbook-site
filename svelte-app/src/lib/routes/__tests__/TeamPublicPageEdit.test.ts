@@ -233,12 +233,13 @@ afterEach(() => {
 });
 
 describe("TeamPublicPageEdit — accès et états de lecture", () => {
-  it("non-owner : message explicite, aucun formulaire ni lecture", async () => {
+  it("non-membre : message explicite, aucun formulaire ni lecture", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord()]);
     globalStateMock.isTeamOwner.mockReturnValue(false);
 
-    const target = mountPage();
+    const nonMemberTeam = makeTeam({ members: [MARION] });
+    const target = mountPage(nonMemberTeam);
     flushSync();
     await vi.waitFor(() => {
       expect(
@@ -286,7 +287,6 @@ describe("TeamPublicPageEdit — accès et états de lecture", () => {
     expect(
       target.querySelector('[data-section="public-page-link"]'),
     ).toBeNull();
-    expect(target.querySelector('[data-action="toggle-publish"]')).toBeNull();
     expect(target.querySelector('[data-role="public-page-slug"]')).toBeNull();
     expect(
       field<HTMLInputElement>(target, "public-page-contact-toggle").checked,
@@ -406,7 +406,7 @@ describe("TeamPublicPageEdit — création brouillon et lien public", () => {
     await vi.waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expectedUrl);
     });
-    expect(toastStub.success).toHaveBeenCalledTimes(1);
+    expect(toastStub.success).toHaveBeenCalledTimes(2);
   });
 });
 

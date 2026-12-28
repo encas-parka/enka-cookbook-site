@@ -32,6 +32,7 @@
     slug?: string;
     disabled?: boolean;
     fieldError?: FieldError | null;
+    onTouch?: (role: string) => void;
   }
 
   let {
@@ -49,6 +50,7 @@
     slug = "",
     disabled = false,
     fieldError = null,
+    onTouch,
   }: Props = $props();
 
   const nameError = $derived(fieldError?.role === "public-page-name");
@@ -78,6 +80,8 @@
         aria-describedby={nameError ? "public-page-name-error" : undefined}
         aria-label="Nom public"
         data-role="public-page-name"
+        oninput={() => onTouch?.("public-page-name")}
+        onblur={() => onTouch?.("public-page-name")}
       />
       {#if nameError}
         <span
@@ -288,6 +292,8 @@
         {disabled}
         aria-label="Adresse email de contact"
         data-role="public-page-contact-email"
+        oninput={() => onTouch?.("public-page-contact-email")}
+        onblur={() => onTouch?.("public-page-contact-email")}
       />
       {#if contactEmailError}
         <span

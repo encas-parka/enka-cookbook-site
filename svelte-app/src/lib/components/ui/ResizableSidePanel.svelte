@@ -195,7 +195,7 @@
     ></div>
 
     <div
-      class="w-full self-stretch lg:w-[var(--panel-width)] lg:shrink-0"
+      class="z-40 w-full self-stretch lg:w-[var(--panel-width)] lg:shrink-0"
       style="--panel-width: {clampedWidth}px"
       role="region"
       aria-label={sideLabel}

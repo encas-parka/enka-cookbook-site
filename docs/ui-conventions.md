@@ -810,9 +810,9 @@ page se redimensionne et les surfaces `fixed` du bas (barre, mode recherche)
 remontent au-dessus du clavier, sans défilement de secours. L'input du mode
 recherche reste donc atteignable au pouce.
 
-**Échelle z.** Contenu < flottants (`z-30`) < barre (`z-40`) < drawer du
-panneau latéral (`z-50`) < header (`z-1000`) < toasts (`z-1050`) < drawers de
-contenu (`z-1060`). Les trois flottants du bas (`ScrollToTopButton`,
+**Échelle z.** Contenu < flottants (`z-30`) < barre (`z-40`) et panneau latéral
+desktop (`ResizableSidePanel`, `z-40`) < drawer du panneau latéral (`z-50`) <
+header (`z-1000`) < toasts (`z-1050`) < drawers de contenu (`z-1060`). Les trois flottants du bas (`ScrollToTopButton`,
 `StatusBar`, chip de filtres) restent **sous** la barre : leurs offsets les
 posent au-dessus d'elle. Le drawer du panneau (`LeftPanel`) reste un chrome de
 barre, pas un drawer de contenu : il vit au-dessus de la barre. La barre passe

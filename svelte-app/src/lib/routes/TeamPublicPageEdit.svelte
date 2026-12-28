@@ -13,7 +13,16 @@
    * réactive avec bascule d'onglet + focus.
    */
   import { untrack, tick, onDestroy } from "svelte";
-  import { Copy, ExternalLink, Globe, Save, Store } from "@lucide/svelte";
+  import {
+    Copy,
+    ExternalLink,
+    FileText,
+    Globe,
+    Palette,
+    Save,
+    Share2,
+    Store,
+  } from "@lucide/svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
   import { teamsStore } from "$lib/stores/TeamsStore.svelte";
@@ -482,14 +491,41 @@
     }
   }
 
-  function requestPublishToggle() {
-    if (!page || dirty || !pageValid || !isOwner) return;
+  // L'état serveur reste la source de vérité du switch : quand la bascule
+  // n'aboutit pas (garde, confirmation annulée, échec), le DOM revient à la
+  // valeur persistée.
+  function syncPublishSwitch() {
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-action="toggle-publish"]',
+    );
+    if (input) input.checked = page?.published ?? false;
+  }
+
+  function requestPublishToggle(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    if (publishBlocked) {
+      input.checked = page?.published ?? false;
+      return;
+    }
     confirmPublishToggle = true;
   }
 
+  function cancelPublishToggle() {
+    confirmPublishToggle = false;
+    syncPublishSwitch();
+  }
+
   async function togglePublished() {
-    if (!allowWrite()) return;
-    if (!teamId || !page || dirty || !pageValid || !isOwner) return;
+    if (!allowWrite()) {
+      confirmPublishToggle = false;
+      syncPublishSwitch();
+      return;
+    }
+    if (!teamId || !page || dirty || !pageValid || !isOwner) {
+      confirmPublishToggle = false;
+      syncPublishSwitch();
+      return;
+    }
 
     publishBusy = true;
     try {
@@ -499,6 +535,7 @@
       reportActionError(err, {
         context: "TeamPublicPageEdit.togglePublished",
       });
+      syncPublishSwitch();
     } finally {
       publishBusy = false;
     }
@@ -663,36 +700,41 @@
 
     <!-- Bascule de publication en tête -->
     <section
-      class="border-base-200 rounded-box mb-6 border p-4"
+      class="card bg-base-100 mb-6 shadow-xl"
       data-role="public-page-publish-toggle"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="font-medium">Page publique active</span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={page?.published ?? false}
-          aria-label="Page publique active"
-          aria-busy={publishBusy}
-          class="btn btn-sm {page?.published ? 'btn-warning' : 'btn-primary'}"
-          data-action="toggle-publish"
-          onclick={requestPublishToggle}
-          disabled={publishBlocked}
-        >
+      <div class="card-body">
+        <h2 class="card-title flex items-center gap-2">
+          <Globe class="size-5" aria-hidden="true" />
+          Page publique
+        </h2>
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            class="toggle toggle-primary toggle-lg"
+            checked={page?.published ?? false}
+            aria-busy={publishBusy}
+            data-action="toggle-publish"
+            onchange={requestPublishToggle}
+            disabled={publishBlocked}
+          />
+          <span class="toggle-row-label">Page visible publiquement</span>
           {#if publishBusy}
-            <span class="loading loading-xs loading-spinner"></span>
+            <span class="loading loading-sm loading-spinner"></span>
           {/if}
-          {page?.published ? "Masquer la page" : "Publier la page"}
-        </button>
-      </div>
-      {#if publishBlockReason}
-        <p class="mt-2 text-xs opacity-70" data-role="publish-block-reason">
-          {publishBlockReason}
+        </label>
+        {#if publishBlockReason}
+          <p
+            class="text-base-content/70 text-sm"
+            data-role="publish-block-reason"
+          >
+            {publishBlockReason}
+          </p>
+        {/if}
+        <p class="text-base-content/70 text-sm">
+          Les changements sont visibles publiquement d'ici 5 minutes.
         </p>
-      {/if}
-      <p class="mt-2 text-xs opacity-70">
-        Les changements sont visibles publiquement d'ici 5 minutes.
-      </p>
+      </div>
     </section>
 
     {#if !loaded && !readError}
@@ -729,7 +771,7 @@
 
       <!-- Onglets -->
       <div
-        class="tabs tabs-border mb-4"
+        class="tabs tabs-border sm:tabs-lg mb-6 flex-wrap font-bold"
         role="tablist"
         aria-label="Configuration de la page publique"
       >
@@ -745,6 +787,7 @@
           onclick={() => (activeTab = "contenu")}
           onkeydown={handleTabKeydown}
         >
+          <FileText class="size-4" aria-hidden="true" />
           Contenu
         </button>
         <button
@@ -759,6 +802,7 @@
           onclick={() => (activeTab = "apparence")}
           onkeydown={handleTabKeydown}
         >
+          <Palette class="size-4" aria-hidden="true" />
           Apparence
         </button>
       </div>
@@ -769,6 +813,7 @@
           id="panel-contenu"
           aria-labelledby="tab-contenu"
           data-tabpanel="contenu"
+          class="space-y-6"
         >
           <TeamPublicPageFields
             bind:name
@@ -795,24 +840,29 @@
 
           {#if page}
             <section
-              class="border-line mt-6 space-y-3 border-t pt-4"
+              class="card bg-base-100 shadow-xl"
               data-section="public-page-link"
             >
-              <h4 class="text-base font-semibold">Lien public</h4>
-              <code
-                class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
-                data-role="public-page-url">{publicPageUrl}</code
-              >
-              <div class="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline"
-                  data-action="copy-public-link"
-                  onclick={() => void copyLink(publicPageUrl)}
+              <div class="card-body">
+                <h3 class="card-title flex items-center gap-2">
+                  <Share2 class="size-5" aria-hidden="true" />
+                  Lien public
+                </h3>
+                <code
+                  class="bg-base-200 rounded-box block overflow-x-auto px-3 py-2 font-mono text-xs"
+                  data-role="public-page-url">{publicPageUrl}</code
                 >
-                  <Copy size={16} />
-                  Copier le lien public
-                </button>
+                <div class="card-actions justify-end">
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline"
+                    data-action="copy-public-link"
+                    onclick={() => void copyLink(publicPageUrl)}
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    Copier le lien public
+                  </button>
+                </div>
               </div>
             </section>
           {/if}
@@ -823,7 +873,7 @@
           id="panel-apparence"
           aria-labelledby="tab-apparence"
           data-tabpanel="apparence"
-          class="space-y-4"
+          class="space-y-6"
         >
           <TeamPublicPageAppearance
             bind:theme
@@ -844,19 +894,6 @@
             onLogoRemove={() => removeImage("logo")}
             onBannerRemove={() => removeImage("banner")}
           />
-
-          {#if page}
-            <a
-              class="btn btn-outline btn-sm"
-              href={publicPageUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-action="open-public-page"
-            >
-              <ExternalLink size={16} />
-              Ouvrir la page publique
-            </a>
-          {/if}
         </div>
       {/if}
     {/if}
@@ -882,6 +919,6 @@
     confirmLabel={page.published ? "Masquer" : "Publier"}
     cancelLabel="Annuler"
     onConfirm={togglePublished}
-    onCancel={() => (confirmPublishToggle = false)}
+    onCancel={cancelPublishToggle}
   />
 {/if}

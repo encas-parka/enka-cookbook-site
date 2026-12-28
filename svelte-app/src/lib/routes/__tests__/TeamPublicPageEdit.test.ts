@@ -196,6 +196,14 @@ function action(target: HTMLElement, name: string): HTMLButtonElement {
   return el;
 }
 
+function publishSwitch(target: HTMLElement): HTMLInputElement {
+  const el = target.querySelector<HTMLInputElement>(
+    '[data-action="toggle-publish"]',
+  );
+  if (!el) throw new Error("Switch de publication introuvable");
+  return el;
+}
+
 beforeEach(() => {
   const fake = currentFakePb();
   fake.reset();
@@ -796,9 +804,21 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
     ).toContain("Brouillon");
     expect(target.querySelector('[data-action="open-public-page"]')).toBeNull();
 
-    const toggle = action(target, "toggle-publish");
-    expect(toggle.textContent).toContain("Publier la page");
-    toggle.click();
+    expect(
+      target.querySelector('[data-role="public-page-publish-toggle"]')
+        ?.textContent,
+    ).toContain("Page visible publiquement");
+
+    expect(publishSwitch(target).checked).toBe(false);
+    publishSwitch(target).click();
+    flushSync();
+    // Refus de la confirmation : le switch revient à la valeur serveur.
+    getByText(target, "button", "Annuler").click();
+    flushSync();
+    expect(publishSwitch(target).checked).toBe(false);
+    expect(fake.records("team_pages")[0]?.published).toBe(false);
+
+    publishSwitch(target).click();
     flushSync();
     getByText(target, "button", "Publier").click();
 
@@ -809,6 +829,9 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
       expect(
         target.querySelector('[data-role="public-page-status"]')?.textContent,
       ).toContain("Publiée");
+    });
+    await vi.waitFor(() => {
+      expect(publishSwitch(target).checked).toBe(true);
     });
     flushSync();
 
@@ -821,14 +844,15 @@ describe("TeamPublicPageEdit — bascule Publier/Masquer", () => {
       `${window.location.origin}/cantines/cantine-du-port`,
     );
 
-    const hide = action(target, "toggle-publish");
-    expect(hide.textContent).toContain("Masquer la page");
-    hide.click();
+    publishSwitch(target).click();
     flushSync();
     getByText(target, "button", "Masquer").click();
 
     await vi.waitFor(() => {
       expect(fake.records("team_pages")[0]?.published).toBe(false);
+    });
+    await vi.waitFor(() => {
+      expect(publishSwitch(target).checked).toBe(false);
     });
     await vi.waitFor(() => {
       expect(
@@ -1102,15 +1126,6 @@ describe("TeamPublicPageEdit — champs textes, thème, titres", () => {
     flushSync();
     await vi.waitFor(
       () => apparenceTab.getAttribute("aria-selected") === "true",
-    );
-
-    // Lien Ouvrir la page publique visible car slug existe.
-    const link = target.querySelector<HTMLAnchorElement>(
-      '[data-action="open-public-page"]',
-    );
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute("href")).toBe(
-      `${window.location.origin}/cantines/cantine-du-port`,
     );
 
     // Neuf vignettes radio.

@@ -194,6 +194,18 @@
       transition: none;
     }
   }
+
+  /* Ligne d'interrupteur : `.fieldset` impose `font-size: 0.75rem` à tous ses
+     descendants, d'où un libellé plus petit que sur une carte ; la classe
+     rétablit `text-sm` et n'atténue que le libellé quand l'interrupteur est
+     éteint (pas l'interrupteur, dont l'état se lit déjà). */
+  .toggle-row {
+    @apply flex cursor-pointer items-center gap-3 text-sm;
+  }
+
+  .toggle-row:has(input:not(:checked)) .toggle-row-label {
+    @apply opacity-70;
+  }
 }
 
 /* Champs de saisie : même profondeur que les rangées N3. Les cases et radios

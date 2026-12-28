@@ -45,6 +45,9 @@
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import DocumentsPanel from "$lib/components/documents/DocumentsPanel.svelte";
+  import ResizableSidePanel from "$lib/components/ui/ResizableSidePanel.svelte";
+  import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import PrintButton from "$lib/components/ui/PrintButton.svelte";
@@ -688,253 +691,272 @@
   onReset={resetFilters}
 />
 
-<div class="overflow-x-clip print:hidden">
-  <div class="flex">
-    <div class="shrink-0 print:hidden">
-      <LeftPanel sticky={true}>
-        <EventMaterielFilters
-          bind:filters
-          {availableTypes}
-          {availableWho}
-          {availableWhere}
-          {availableStatuses}
-          {availableTeams}
-          onReset={resetFilters}
-          disabled={eventMaterielStore.loading}
-        />
-      </LeftPanel>
-    </div>
-
-    <div class="min-w-0 flex-1">
-      <PageContent>
-        <!-- Header -->
-        <PageHeader
-          title={currentEvent?.name ?? "Matériel"}
-          dateRange={formatDateRange(
-            currentEvent?.dateStart,
-            currentEvent?.dateEnd,
-          )}
-        >
-          {#snippet badge()}
-            {#if currentEvent}
-              <BadgeEventStatus status={currentEvent.status} />
-            {/if}
-          {/snippet}
-
-          {#snippet meta()}
-            {#if currentEvent}
-              <span class="text-sm">
-                {materielCount} élément{materielCount > 1 ? "s" : ""}
-              </span>
-            {/if}
-          {/snippet}
-        </PageHeader>
-
-        {#if editClosed}
-          <div
-            class="alert alert-soft alert-warning max-sm:alert-vertical mt-4"
-            id="info-closed-event"
-          >
-            <CircleAlert class="size-5 shrink-0" />
-            Événement clôturé : la liste du matériel n'est plus modifiable. Une nouvelle
-            date de repas le rouvre.
-          </div>
-        {/if}
-
-        {#if eventInit.failedFor === eventId && eventMaterielStore.count === 0}
-          <div class="mb-4">
-            <RetryNotice
-              message="Impossible de charger le matériel et aucune copie locale n'est disponible."
-              retrying={eventInit.retrying}
-              onRetry={() => eventInit.retry()}
+<ResizableSidePanel
+  open={documentsAccess.isOpen && documentsAccess.active}
+  persistKey="event-docs-panel-width"
+  sideLabel="Documents"
+  resizerLabel="Redimensionner les documents"
+>
+  {#snippet main()}
+    <div class="overflow-x-clip print:hidden">
+      <div class="flex">
+        <div class="shrink-0 print:hidden">
+          <LeftPanel sticky={true}>
+            <EventMaterielFilters
+              bind:filters
+              {availableTypes}
+              {availableWho}
+              {availableWhere}
+              {availableStatuses}
+              {availableTeams}
+              onReset={resetFilters}
+              disabled={eventMaterielStore.loading}
             />
-          </div>
-        {/if}
+          </LeftPanel>
+        </div>
 
-        <InfoCollapse
-          summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque ligne requise peut recevoir plusieurs apports."
-          class="my-8"
-        >
-          <h3>Ajouter du matériel requis</h3>
-          <ul>
-            <li>
-              <strong>Ajouter du matériel</strong> via la rangée
-              <HelpAction icon={Plus} label="Ajouter du matériel" /> sous la barre
-              de recherche : la modale unifiée permet de compléter la liste de matériel
-              requis, de chercher au catalogue ou de réserver depuis vos équipes.
-            </li>
-            <li>
-              <strong>Importer le matériel d'une équipe</strong>
-              (réservation/prêt) via le menu « Plus d'actions » de la barre mobile,
-              ou depuis l'état vide de la liste.
-            </li>
-          </ul>
+        <div class="min-w-0 flex-1">
+          <PageContent>
+            <!-- Header -->
+            <PageHeader
+              title={currentEvent?.name ?? "Matériel"}
+              dateRange={formatDateRange(
+                currentEvent?.dateStart,
+                currentEvent?.dateEnd,
+              )}
+            >
+              {#snippet badge()}
+                {#if currentEvent}
+                  <BadgeEventStatus status={currentEvent.status} />
+                {/if}
+              {/snippet}
 
-          <h3>Suivre les apports</h3>
-          <ul>
-            <li>
-              Le matériel requis (ex. 5 tables pliantes) se couvre par
-              <strong>plusieurs apports</strong> : une personne en apporte 3, une
-              autre 2.
-            </li>
-            <li>
-              Pour chaque apport, choisissez le statut :
-              <strong>À trouver</strong> (encore recherché),
-              <strong>À vérifier</strong> (une piste à confirmer) ou
-              <strong>Ok</strong> (matériel acquis). Cliquez sur un apport pour l'éditer
-              ou le supprimer.
-            </li>
-            <li>
-              Précisez <strong>qui</strong> apporte le matériel et
-              <strong>d'où</strong> il vient (lieu de stockage).
-            </li>
-          </ul>
+              {#snippet meta()}
+                {#if currentEvent}
+                  <span class="text-sm">
+                    {materielCount} élément{materielCount > 1 ? "s" : ""}
+                  </span>
+                {/if}
+              {/snippet}
+            </PageHeader>
 
-          <h3>Retrouver et exporter</h3>
-          <ul>
-            <li>
-              <strong>Filtrer</strong> par type, statut, qui, lieu ou équipe
-              {#if globalState.isMobile}
-                — le bouton filtres
-                <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
-              {:else}
-                — panneau de gauche
-              {/if}. La <strong>recherche</strong> se fait dans la barre
-              au-dessus de la liste. <strong>Trier</strong> par type ou nom.
-            </li>
-            <li>
-              Les chips « Filtres actifs : » de la barre indiquent les filtres
-              en cours ; cliquez sur une chip pour la retirer, ou utilisez «
-              Tout effacer » quand plusieurs sont actifs.
-            </li>
-            <li>
-              <strong>Exporter</strong> la liste via le bouton export
-              <HelpAction icon={Download} shape="circle" /> — Texte (Markdown), CSV
-              (Excel) — et <strong>l'imprimer</strong> via le bouton impression <HelpAction
-                icon={Printer}
-                shape="circle"
-              />. L'export et l'impression tiennent compte des filtres actifs.
-            </li>
-          </ul>
+            {#if editClosed}
+              <div
+                class="alert alert-soft alert-warning max-sm:alert-vertical mt-4"
+                id="info-closed-event"
+              >
+                <CircleAlert class="size-5 shrink-0" />
+                Événement clôturé : la liste du matériel n'est plus modifiable. Une
+                nouvelle date de repas le rouvre.
+              </div>
+            {/if}
 
-          <h3>Bon à savoir</h3>
-          <ul>
-            <li>Tous les participants invités peuvent modifier le matériel.</li>
-          </ul>
-        </InfoCollapse>
+            {#if eventInit.failedFor === eventId && eventMaterielStore.count === 0}
+              <div class="mb-4">
+                <RetryNotice
+                  message="Impossible de charger le matériel et aucune copie locale n'est disponible."
+                  retrying={eventInit.retrying}
+                  onRetry={() => eventInit.retry()}
+                />
+              </div>
+            {/if}
 
-        <!-- Bloc Documents attachés -->
-        <EventDocumentsBloc
-          {eventId}
-          tag="materiel"
-          tagLabel="Matériel"
-          canEdit={!!canEdit}
-        />
+            <InfoCollapse
+              summary="Lister le matériel requis pour l'événement et suivre ce qui est trouvé, emprunté ou confirmé. Chaque ligne requise peut recevoir plusieurs apports."
+              class="my-8"
+            >
+              <h3>Ajouter du matériel requis</h3>
+              <ul>
+                <li>
+                  <strong>Ajouter du matériel</strong> via la rangée
+                  <HelpAction icon={Plus} label="Ajouter du matériel" /> sous la barre
+                  de recherche : la modale unifiée permet de compléter la liste de
+                  matériel requis, de chercher au catalogue ou de réserver depuis
+                  vos équipes.
+                </li>
+                <li>
+                  <strong>Importer le matériel d'une équipe</strong>
+                  (réservation/prêt) via le menu « Plus d'actions » de la barre mobile,
+                  ou depuis l'état vide de la liste.
+                </li>
+              </ul>
 
-        <!-- Barre d'actions : recherche, tri, filtres actifs -->
-        <ListActionBar
-          search={filters.search}
-          onSearch={(value) => (filters.search = value)}
-          searchPlaceholder="Rechercher du matériel…"
-          searchAriaLabel="Rechercher dans le matériel"
-          sortField={currentSort.field}
-          direction={currentSort.direction}
-          {sortOptions}
-          onSortField={setSortField}
-          onDirection={toggleSortDirection}
-          activeFilters={visibleFilters}
-          onRemoveFilter={removeFilter}
-          onResetFilters={resetFilters}
-          contextAction={emptyAction}
-        />
+              <h3>Suivre les apports</h3>
+              <ul>
+                <li>
+                  Le matériel requis (ex. 5 tables pliantes) se couvre par
+                  <strong>plusieurs apports</strong> : une personne en apporte 3,
+                  une autre 2.
+                </li>
+                <li>
+                  Pour chaque apport, choisissez le statut :
+                  <strong>À trouver</strong> (encore recherché),
+                  <strong>À vérifier</strong> (une piste à confirmer) ou
+                  <strong>Ok</strong> (matériel acquis). Cliquez sur un apport pour
+                  l'éditer ou le supprimer.
+                </li>
+                <li>
+                  Précisez <strong>qui</strong> apporte le matériel et
+                  <strong>d'où</strong> il vient (lieu de stockage).
+                </li>
+              </ul>
 
-        {#if canEdit}
-          <ActionList variant="primary" class="ms-auto w-full lg:max-w-2/3">
-            <ActionRow
-              icon={Plus}
-              title="Ajouter du matériel"
-              description="Complétez ou modifiez la liste de matériel requis pour cet événement, ou réservez-en depuis vos équipes."
-              onActivate={openNeedsModal}
-              variant="primary"
+              <h3>Retrouver et exporter</h3>
+              <ul>
+                <li>
+                  <strong>Filtrer</strong> par type, statut, qui, lieu ou équipe
+                  {#if globalState.isMobile}
+                    — le bouton filtres
+                    <HelpAction icon={Funnel} shape="circle" /> en bas à gauche
+                  {:else}
+                    — panneau de gauche
+                  {/if}. La <strong>recherche</strong> se fait dans la barre
+                  au-dessus de la liste. <strong>Trier</strong> par type ou nom.
+                </li>
+                <li>
+                  Les chips « Filtres actifs : » de la barre indiquent les
+                  filtres en cours ; cliquez sur une chip pour la retirer, ou
+                  utilisez « Tout effacer » quand plusieurs sont actifs.
+                </li>
+                <li>
+                  <strong>Exporter</strong> la liste via le bouton export
+                  <HelpAction icon={Download} shape="circle" /> — Texte (Markdown),
+                  CSV (Excel) — et <strong>l'imprimer</strong> via le bouton
+                  impression <HelpAction icon={Printer} shape="circle" />.
+                  L'export et l'impression tiennent compte des filtres actifs.
+                </li>
+              </ul>
+
+              <h3>Bon à savoir</h3>
+              <ul>
+                <li>
+                  Tous les participants invités peuvent modifier le matériel.
+                </li>
+              </ul>
+            </InfoCollapse>
+
+            <!-- Bloc Documents attachés -->
+            <EventDocumentsBloc
+              {eventId}
+              tag="materiel"
+              tagLabel="Matériel"
+              canEdit={!!canEdit}
             />
-          </ActionList>
-        {/if}
 
-        <!-- Loading -->
-        {#if eventMaterielStore.loading && eventMaterielStore.count === 0}
-          <div class="flex justify-center py-12">
-            <LoaderCircle class="text-base-content/30 h-8 w-8 animate-spin" />
-          </div>
-        {:else if groupedItems.length === 0}
-          <div class="text-base-content/50 py-12 text-center">
-            <Package class="mx-auto mb-2 h-12 w-12 opacity-30" />
-            <p>
-              {#if eventMaterielStore.count === 0}Aucun matériel ajouté{:else}Aucun
-                résultat pour ces filtres{/if}
-            </p>
-            {#if eventMaterielStore.count === 0 && canEdit}
-              <div class="mt-4 flex flex-wrap justify-center gap-2">
-                <button class="btn btn-primary btn-sm" onclick={openNeedsModal}>
-                  <Plus class="h-4 w-4" />
-                  Ajouter un item
-                </button>
-                {#if myTeams.length === 1}
-                  <button
-                    class="btn btn-outline btn-sm"
-                    onclick={() => openImportModal()}
-                  >
-                    <ClipboardCopy class="h-4 w-4" />
-                    Importer depuis {myTeams[0].name}
-                  </button>
-                {:else if myTeams.length > 1}
-                  <!-- Plusieurs équipes : l'appel sans teamId sortirait sans
+            <!-- Barre d'actions : recherche, tri, filtres actifs -->
+            <ListActionBar
+              search={filters.search}
+              onSearch={(value) => (filters.search = value)}
+              searchPlaceholder="Rechercher du matériel…"
+              searchAriaLabel="Rechercher dans le matériel"
+              sortField={currentSort.field}
+              direction={currentSort.direction}
+              {sortOptions}
+              onSortField={setSortField}
+              onDirection={toggleSortDirection}
+              activeFilters={visibleFilters}
+              onRemoveFilter={removeFilter}
+              onResetFilters={resetFilters}
+              contextAction={emptyAction}
+            />
+
+            {#if canEdit}
+              <ActionList variant="primary" class="ms-auto w-full lg:max-w-2/3">
+                <ActionRow
+                  icon={Plus}
+                  title="Ajouter du matériel"
+                  description="Complétez ou modifiez la liste de matériel requis pour cet événement, ou réservez-en depuis vos équipes."
+                  onActivate={openNeedsModal}
+                  variant="primary"
+                />
+              </ActionList>
+            {/if}
+
+            <!-- Loading -->
+            {#if eventMaterielStore.loading && eventMaterielStore.count === 0}
+              <div class="flex justify-center py-12">
+                <LoaderCircle
+                  class="text-base-content/30 h-8 w-8 animate-spin"
+                />
+              </div>
+            {:else if groupedItems.length === 0}
+              <div class="text-base-content/50 py-12 text-center">
+                <Package class="mx-auto mb-2 h-12 w-12 opacity-30" />
+                <p>
+                  {#if eventMaterielStore.count === 0}Aucun matériel ajouté{:else}Aucun
+                    résultat pour ces filtres{/if}
+                </p>
+                {#if eventMaterielStore.count === 0 && canEdit}
+                  <div class="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      class="btn btn-primary btn-sm"
+                      onclick={openNeedsModal}
+                    >
+                      <Plus class="h-4 w-4" />
+                      Ajouter un item
+                    </button>
+                    {#if myTeams.length === 1}
+                      <button
+                        class="btn btn-outline btn-sm"
+                        onclick={() => openImportModal()}
+                      >
+                        <ClipboardCopy class="h-4 w-4" />
+                        Importer depuis {myTeams[0].name}
+                      </button>
+                    {:else if myTeams.length > 1}
+                      <!-- Plusieurs équipes : l'appel sans teamId sortirait sans
                      effet (openImportModal), on laisse choisir l'équipe. -->
-                  <div class="dropdown dropdown-end">
-                    <div
-                      tabindex="0"
-                      role="button"
-                      class="btn btn-outline btn-sm"
-                    >
-                      <ClipboardCopy class="h-4 w-4" />
-                      Importer depuis…
-                      <ChevronDown size={14} class="opacity-50" />
-                    </div>
-                    <ul
-                      class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-52 rounded-xl border p-2 font-medium shadow-xl"
-                    >
-                      {#each myTeams as team (team.id)}
-                        <li>
-                          <button onclick={() => openImportModal(team.id)}>
-                            <ClipboardCopy class="size-4" />
-                            {team.name}
-                          </button>
-                        </li>
-                      {/each}
-                    </ul>
+                      <div class="dropdown dropdown-end">
+                        <div
+                          tabindex="0"
+                          role="button"
+                          class="btn btn-outline btn-sm"
+                        >
+                          <ClipboardCopy class="h-4 w-4" />
+                          Importer depuis…
+                          <ChevronDown size={14} class="opacity-50" />
+                        </div>
+                        <ul
+                          class="menu dropdown-content border-base-200 bg-base-100 z-1 mt-3 w-52 rounded-xl border p-2 font-medium shadow-xl"
+                        >
+                          {#each myTeams as team (team.id)}
+                            <li>
+                              <button onclick={() => openImportModal(team.id)}>
+                                <ClipboardCopy class="size-4" />
+                                {team.name}
+                              </button>
+                            </li>
+                          {/each}
+                        </ul>
+                      </div>
+                    {/if}
                   </div>
                 {/if}
               </div>
+            {:else}
+              <div class="mt-8 grid grid-cols-1 gap-1">
+                {#each groupedItems as group (group.header.id)}
+                  <EventMaterielGroupCard
+                    {group}
+                    {canEdit}
+                    onEditItem={(item) => openEditForm(item.id)}
+                    onAddAllocation={(headerId, status) => {
+                      allocatingForHeaderId = headerId;
+                      allocationPresetStatus = status;
+                    }}
+                  />
+                {/each}
+              </div>
             {/if}
-          </div>
-        {:else}
-          <div class="mt-8 grid grid-cols-1 gap-1">
-            {#each groupedItems as group (group.header.id)}
-              <EventMaterielGroupCard
-                {group}
-                {canEdit}
-                onEditItem={(item) => openEditForm(item.id)}
-                onAddAllocation={(headerId, status) => {
-                  allocatingForHeaderId = headerId;
-                  allocationPresetStatus = status;
-                }}
-              />
-            {/each}
-          </div>
-        {/if}
-      </PageContent>
+          </PageContent>
+        </div>
+      </div>
     </div>
-  </div>
-</div>
+  {/snippet}
+  {#snippet side()}
+    <DocumentsPanel />
+  {/snippet}
+</ResizableSidePanel>
 
 <!-- Vue TABLEAU pour l'impression (print-only) -->
 <div class="print-only w-full">

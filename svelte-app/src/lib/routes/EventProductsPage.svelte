@@ -38,6 +38,9 @@
   import WhoBatchEditModal from "$lib/components/eventProducts/WhoBatchEditModal.svelte";
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import DocumentsPanel from "$lib/components/documents/DocumentsPanel.svelte";
+  import ResizableSidePanel from "$lib/components/ui/ResizableSidePanel.svelte";
+  import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import ExportMenu from "$lib/components/ui/ExportMenu.svelte";
   import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
@@ -405,344 +408,364 @@
 {/snippet}
 <ActiveFiltersIndicator />
 
-<div class="flex">
-  <div class="shrink-0 print:hidden">
-    <LeftPanel sticky={true}>
-      <ProductsFilters />
-    </LeftPanel>
-  </div>
+<ResizableSidePanel
+  open={documentsAccess.isOpen && documentsAccess.active}
+  persistKey="event-docs-panel-width"
+  sideLabel="Documents"
+  resizerLabel="Redimensionner les documents"
+>
+  {#snippet main()}
+    <div class="flex">
+      <div class="shrink-0 print:hidden">
+        <LeftPanel sticky={true}>
+          <ProductsFilters />
+        </LeftPanel>
+      </div>
 
-  <div class="min-w-0 flex-1 overflow-x-clip" transition:fade>
-    <PageContent class="space-y-6">
-      {#if isLoading && !(eventId && productsStore.hasDataFor(eventId))}
-        <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
+      <div class="min-w-0 flex-1 overflow-x-clip" transition:fade>
+        <PageContent class="space-y-6">
+          {#if isLoading && !(eventId && productsStore.hasDataFor(eventId))}
+            <!-- Skeletons pendant le chargement — levés dès que le cache du périmètre
          est rendu (cache-first), sans attendre la fin de la passe réseau. -->
-        <div class="space-y-6">
-          <!-- Skeleton header N0 -->
-          <div class="space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="skeleton h-8 w-64"></div>
-              <div class="skeleton h-6 w-40"></div>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <div class="skeleton h-6 w-24"></div>
-              <div class="skeleton h-6 w-24"></div>
-              <div class="skeleton h-6 w-24"></div>
-            </div>
-          </div>
+            <div class="space-y-6">
+              <!-- Skeleton header N0 -->
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="skeleton h-8 w-64"></div>
+                  <div class="skeleton h-6 w-40"></div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                  <div class="skeleton h-6 w-24"></div>
+                  <div class="skeleton h-6 w-24"></div>
+                  <div class="skeleton h-6 w-24"></div>
+                </div>
+              </div>
 
-          <!-- Skeleton carte de synthèse -->
-          <div class="rounded-box border-line bg-base-100 border p-4 shadow-sm">
-            <div class="skeleton h-14 w-72"></div>
-            <div class="skeleton mt-3 h-6 w-48"></div>
-          </div>
-
-          <!-- Skeleton aide collapse -->
-          <div class="rounded-box border-line bg-base-100 border p-4 shadow-sm">
-            <div class="skeleton mb-2 h-6 w-32"></div>
-            <div class="space-y-2">
-              <div class="skeleton h-4 w-full"></div>
-              <div class="skeleton h-4 w-5/6"></div>
-              <div class="skeleton h-4 w-4/6"></div>
-            </div>
-          </div>
-
-          <!-- Skeleton produits list -->
-          <div class="space-y-4">
-            {#each Array(3) as _, i (i)}
+              <!-- Skeleton carte de synthèse -->
               <div
                 class="rounded-box border-line bg-base-100 border p-4 shadow-sm"
               >
-                <div class="mb-3 flex items-center justify-between">
-                  <div class="skeleton h-6 w-48"></div>
-                  <div class="flex gap-2">
-                    <div class="skeleton h-8 w-8 rounded-full"></div>
-                    <div class="skeleton h-8 w-8 rounded-full"></div>
-                  </div>
+                <div class="skeleton h-14 w-72"></div>
+                <div class="skeleton mt-3 h-6 w-48"></div>
+              </div>
+
+              <!-- Skeleton aide collapse -->
+              <div
+                class="rounded-box border-line bg-base-100 border p-4 shadow-sm"
+              >
+                <div class="skeleton mb-2 h-6 w-32"></div>
+                <div class="space-y-2">
+                  <div class="skeleton h-4 w-full"></div>
+                  <div class="skeleton h-4 w-5/6"></div>
+                  <div class="skeleton h-4 w-4/6"></div>
                 </div>
-                <div
-                  class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-                >
-                  {#each Array(3) as __, j (j)}
-                    <div class="card-compact card bg-base-200">
-                      <div class="card-body">
-                        <div class="skeleton mb-2 h-5 w-32"></div>
-                        <div class="skeleton h-4 w-full"></div>
-                        <div class="skeleton mt-1 h-4 w-3/4"></div>
+              </div>
+
+              <!-- Skeleton produits list -->
+              <div class="space-y-4">
+                {#each Array(3) as _, i (i)}
+                  <div
+                    class="rounded-box border-line bg-base-100 border p-4 shadow-sm"
+                  >
+                    <div class="mb-3 flex items-center justify-between">
+                      <div class="skeleton h-6 w-48"></div>
+                      <div class="flex gap-2">
+                        <div class="skeleton h-8 w-8 rounded-full"></div>
+                        <div class="skeleton h-8 w-8 rounded-full"></div>
                       </div>
                     </div>
-                  {/each}
-                </div>
+                    <div
+                      class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+                    >
+                      {#each Array(3) as __, j (j)}
+                        <div class="card-compact card bg-base-200">
+                          <div class="card-body">
+                            <div class="skeleton mb-2 h-5 w-32"></div>
+                            <div class="skeleton h-4 w-full"></div>
+                            <div class="skeleton mt-1 h-4 w-3/4"></div>
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
               </div>
-            {/each}
-          </div>
-        </div>
-      {:else}
-        <!-- Contenu une fois chargé -->
-        {#if eventInit.failedFor === eventId && !(eventId && productsStore.hasDataFor(eventId))}
-          <div class="mb-4">
-            <RetryNotice
-              message="Impossible de charger les produits et aucune copie locale n'est disponible."
-              retrying={eventInit.retrying}
-              onRetry={() => eventInit.retry()}
-            />
-          </div>
-        {/if}
-        <PageHeader
-          class="print:hidden"
-          title={eventName || "Produits"}
-          dateRange={formatDateRange(startDate, endDate)}
-        >
-          {#snippet badge()}
-            {#if currentEvent}
-              <BadgeEventStatus status={currentEvent.status} />
-            {/if}
-          {/snippet}
-
-          {#snippet meta()}
-            {#if currentEvent}
-              <EventStats {currentEvent} />
-            {/if}
-          {/snippet}
-        </PageHeader>
-
-        <InfoCollapse
-          variant="page"
-          summary="Gérer les produits nécessaires à l'événement, les achats et les dépenses. La liste se met à jour dès que les menus changent."
-        >
-          <h3>Ajouter et filtrer</h3>
-          <ul>
-            <li>
-              <strong>Ajouter un produit hors recettes</strong> avec
-              <HelpAction icon={Plus} label="Ajouter" /> dans la barre de résumé.
-            </li>
-            <li>
-              <strong>Filtrer</strong> par type, température, date, manquant ou
-              magasin — le bouton filtres
-              <HelpAction icon={Funnel} shape="circle" /> en bas à gauche sur mobile,
-              panneau de gauche sur desktop.
-            </li>
-          </ul>
-
-          <h3>Achats, magasins et responsables</h3>
-          <ul>
-            <li>
-              <strong>Déclarer un achat</strong> en cliquant dans la zone
-              d'achat d'un produit, ou via
-              <HelpAction label="manque : …" /> pour la quantité manquante ; pour
-              tout un groupe, utilisez
-              <HelpAction icon={ShoppingCart} label="Achat groupé" />. Un achat
-              peut être une commande avec une date de réception.
-            </li>
-            <li>
-              <strong>Affecter un magasin ou un responsable</strong> avec les
-              boutons magasin <HelpAction icon={Store} /> et responsable
-              <HelpAction icon={Users} />, produit par produit ou pour tout un
-              groupe depuis l'en-tête.
-            </li>
-          </ul>
-
-          <h3>Quantités, dépenses et exports</h3>
-          <ul>
-            <li>
-              <strong>Ajuster la quantité réclamée</strong> d'un produit, et éventuellement
-              le remplacer ; la carte des besoins signale si les quantités calculées
-              ont changé depuis cet ajustement.
-            </li>
-            <li>
-              <strong>Consulter ou ajouter une dépense</strong> via
-              <HelpAction label="Voir, ajouter" /> dans la barre de résumé. Les dépenses
-              sont indépendantes des achats et restent possibles après l'événement.
-            </li>
-            <li>
-              <strong>Exporter</strong> la liste via le bouton export
-              <HelpAction icon={Download} shape="circle" /> — Texte (Markdown), CSV
-              (Excel) — et <strong>l'imprimer</strong> via le bouton impression
-              <HelpAction icon={Printer} shape="circle" />. Les exports
-              reprennent la liste filtrée telle qu'affichée.
-            </li>
-          </ul>
-
-          <h3>Bon à savoir</h3>
-          <ul>
-            <li>
-              Tous les participants invités peuvent modifier les produits, les
-              achats et les dépenses.
-            </li>
-          </ul>
-        </InfoCollapse>
-
-        <!-- Synthèse interactive : carte N1, SummaryBar en N2. -->
-        <div
-          class="rounded-box border-line bg-base-100 border p-4 shadow-sm print:hidden"
-        >
-          <div class="space-y-4">
-            {#if hasUndatedRecipes}
-              <div class="alert alert-soft alert-warning max-sm:alert-vertical">
-                <CircleAlert class="size-5 shrink-0" />
-                <div>
-                  <span class="font-bold">Recettes non planifiées</span>
-                  <p class="text-sm">
-                    Cet événement contient des recettes « mise de côté » sans
-                    date attribuée. Leurs ingrédients ne sont pas comptabilisés
-                    dans les besoins affichés ci-dessous.
-                  </p>
-                </div>
+            </div>
+          {:else}
+            <!-- Contenu une fois chargé -->
+            {#if eventInit.failedFor === eventId && !(eventId && productsStore.hasDataFor(eventId))}
+              <div class="mb-4">
+                <RetryNotice
+                  message="Impossible de charger les produits et aucune copie locale n'est disponible."
+                  retrying={eventInit.retrying}
+                  onRetry={() => eventInit.retry()}
+                />
               </div>
             {/if}
-
-            {#if eventIsPassed}
-              <div
-                class="alert alert-soft alert-warning max-sm:alert-vertical"
-                id="info-past-event"
-              >
-                <CircleAlert class="size-5 shrink-0" />
-                Toutes les dates de cet événement sont passées. Il n'est plus possible
-                de modifier les produits.
-              </div>
-            {/if}
-
-            <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
-            <div
-              class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+            <PageHeader
+              class="print:hidden"
+              title={eventName || "Produits"}
+              dateRange={formatDateRange(startDate, endDate)}
             >
-              <SummaryBar
-                completed={productsStore.completionStats.completed}
-                missing={productsStore.completionStats.missing}
-                total={productsStore.completionStats.total}
-                totalGlobal={productsStore.financialStats.totalGlobal}
-                canEdit={!!canEdit}
-                showProducts={!eventIsPassed}
-                onAddProduct={handleOpenAddProductModal}
-                onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
-              />
+              {#snippet badge()}
+                {#if currentEvent}
+                  <BadgeEventStatus status={currentEvent.status} />
+                {/if}
+              {/snippet}
+
+              {#snippet meta()}
+                {#if currentEvent}
+                  <EventStats {currentEvent} />
+                {/if}
+              {/snippet}
+            </PageHeader>
+
+            <InfoCollapse
+              variant="page"
+              summary="Gérer les produits nécessaires à l'événement, les achats et les dépenses. La liste se met à jour dès que les menus changent."
+            >
+              <h3>Ajouter et filtrer</h3>
+              <ul>
+                <li>
+                  <strong>Ajouter un produit hors recettes</strong> avec
+                  <HelpAction icon={Plus} label="Ajouter" /> dans la barre de résumé.
+                </li>
+                <li>
+                  <strong>Filtrer</strong> par type, température, date, manquant
+                  ou magasin — le bouton filtres
+                  <HelpAction icon={Funnel} shape="circle" /> en bas à gauche sur
+                  mobile, panneau de gauche sur desktop.
+                </li>
+              </ul>
+
+              <h3>Achats, magasins et responsables</h3>
+              <ul>
+                <li>
+                  <strong>Déclarer un achat</strong> en cliquant dans la zone
+                  d'achat d'un produit, ou via
+                  <HelpAction label="manque : …" /> pour la quantité manquante ; pour
+                  tout un groupe, utilisez
+                  <HelpAction icon={ShoppingCart} label="Achat groupé" />. Un
+                  achat peut être une commande avec une date de réception.
+                </li>
+                <li>
+                  <strong>Affecter un magasin ou un responsable</strong> avec
+                  les boutons magasin <HelpAction icon={Store} /> et responsable
+                  <HelpAction icon={Users} />, produit par produit ou pour tout
+                  un groupe depuis l'en-tête.
+                </li>
+              </ul>
+
+              <h3>Quantités, dépenses et exports</h3>
+              <ul>
+                <li>
+                  <strong>Ajuster la quantité réclamée</strong> d'un produit, et éventuellement
+                  le remplacer ; la carte des besoins signale si les quantités calculées
+                  ont changé depuis cet ajustement.
+                </li>
+                <li>
+                  <strong>Consulter ou ajouter une dépense</strong> via
+                  <HelpAction label="Voir, ajouter" /> dans la barre de résumé. Les
+                  dépenses sont indépendantes des achats et restent possibles après
+                  l'événement.
+                </li>
+                <li>
+                  <strong>Exporter</strong> la liste via le bouton export
+                  <HelpAction icon={Download} shape="circle" /> — Texte (Markdown),
+                  CSV (Excel) — et <strong>l'imprimer</strong> via le bouton
+                  impression
+                  <HelpAction icon={Printer} shape="circle" />. Les exports
+                  reprennent la liste filtrée telle qu'affichée.
+                </li>
+              </ul>
+
+              <h3>Bon à savoir</h3>
+              <ul>
+                <li>
+                  Tous les participants invités peuvent modifier les produits,
+                  les achats et les dépenses.
+                </li>
+              </ul>
+            </InfoCollapse>
+
+            <!-- Synthèse interactive : carte N1, SummaryBar en N2. -->
+            <div
+              class="rounded-box border-line bg-base-100 border p-4 shadow-sm print:hidden"
+            >
+              <div class="space-y-4">
+                {#if hasUndatedRecipes}
+                  <div
+                    class="alert alert-soft alert-warning max-sm:alert-vertical"
+                  >
+                    <CircleAlert class="size-5 shrink-0" />
+                    <div>
+                      <span class="font-bold">Recettes non planifiées</span>
+                      <p class="text-sm">
+                        Cet événement contient des recettes « mise de côté »
+                        sans date attribuée. Leurs ingrédients ne sont pas
+                        comptabilisés dans les besoins affichés ci-dessous.
+                      </p>
+                    </div>
+                  </div>
+                {/if}
+
+                {#if eventIsPassed}
+                  <div
+                    class="alert alert-soft alert-warning max-sm:alert-vertical"
+                    id="info-past-event"
+                  >
+                    <CircleAlert class="size-5 shrink-0" />
+                    Toutes les dates de cet événement sont passées. Il n'est plus
+                    possible de modifier les produits.
+                  </div>
+                {/if}
+
+                <!-- Barre résumé produits/dépenses (segment produits masqué si event passé) -->
+                <div
+                  class="flex w-full flex-wrap justify-center gap-10 md:justify-end"
+                >
+                  <SummaryBar
+                    completed={productsStore.completionStats.completed}
+                    missing={productsStore.completionStats.missing}
+                    total={productsStore.completionStats.total}
+                    totalGlobal={productsStore.financialStats.totalGlobal}
+                    canEdit={!!canEdit}
+                    showProducts={!eventIsPassed}
+                    onAddProduct={handleOpenAddProductModal}
+                    onOpenPurchases={() => (GlobalPurchasesModalisOpen = true)}
+                  />
+                </div>
+
+                <!-- Achats groupés -->
+                <GroupedInvoicesBar
+                  canEdit={!!canEdit}
+                  onInvoiceClick={(id) => (openInvoiceId = id)}
+                />
+              </div>
             </div>
 
-            <!-- Achats groupés -->
-            <GroupedInvoicesBar
+            <!-- Bloc Documents attachés -->
+            <EventDocumentsBloc
+              eventId={eventId ?? ""}
+              tag="produit"
+              tagLabel="Produits"
               canEdit={!!canEdit}
-              onInvoiceClick={(id) => (openInvoiceId = id)}
             />
-          </div>
-        </div>
 
-        <!-- Bloc Documents attachés -->
-        <EventDocumentsBloc
-          eventId={eventId ?? ""}
-          tag="produit"
-          tagLabel="Produits"
-          canEdit={!!canEdit}
-        />
+            <!-- header print -->
+            <div class="print-only">
+              <h2 class="text-lg font-bold">
+                Produits pour {eventName}, du {formatDateShort(
+                  productsStore.dateStore.start ?? startDate ?? "",
+                )} au {formatDateShort(
+                  productsStore.dateStore.end ?? endDate ?? "",
+                )}
+              </h2>
+            </div>
 
-        <!-- header print -->
-        <div class="print-only">
-          <h2 class="text-lg font-bold">
-            Produits pour {eventName}, du {formatDateShort(
-              productsStore.dateStore.start ?? startDate ?? "",
-            )} au {formatDateShort(
-              productsStore.dateStore.end ?? endDate ?? "",
-            )}
-          </h2>
-        </div>
+            <ProductsCards
+              bind:viewMode
+              bind:showRecipeDetails
+              {currentEvent}
+              loaded={eventInit.doneFor === eventId}
+              onOpenModal={openModal}
+              onOpenGroupEditModal={openGroupEditModal}
+              onOpenGroupPurchaseModal={openGroupPurchaseModal}
+              onQuickValidation={handleQuickValidation}
+              disabled={!canEdit}
+            />
+          {/if}
 
-        <ProductsCards
-          bind:viewMode
-          bind:showRecipeDetails
-          {currentEvent}
-          loaded={eventInit.doneFor === eventId}
-          onOpenModal={openModal}
-          onOpenGroupEditModal={openGroupEditModal}
-          onOpenGroupPurchaseModal={openGroupPurchaseModal}
-          onQuickValidation={handleQuickValidation}
-          disabled={!canEdit}
-        />
-      {/if}
+          <!-- Vue Mobile Cards -->
 
-      <!-- Vue Mobile Cards -->
+          <ProductModal
+            productId={openModalProductId || ""}
+            initialTab={openModalTab}
+            onClose={closeModal}
+          />
+          <RecipeDetailDrawer />
+          <InvoiceDetailModal
+            invoiceId={openInvoiceId}
+            onClose={() => (openInvoiceId = null)}
+          />
 
-      <ProductModal
-        productId={openModalProductId || ""}
-        initialTab={openModalTab}
-        onClose={closeModal}
-      />
-      <RecipeDetailDrawer />
-      <InvoiceDetailModal
-        invoiceId={openInvoiceId}
-        onClose={() => (openInvoiceId = null)}
-      />
+          {#if whoEditModalOpen}
+            <WhoBatchEditModal
+              productIds={groupEditProductIds}
+              products={groupEditProducts}
+              onClose={() => closeGroupEditModal("who")}
+              onSuccess={handleGroupEditSuccess}
+            />
+          {/if}
 
-      {#if whoEditModalOpen}
-        <WhoBatchEditModal
-          productIds={groupEditProductIds}
-          products={groupEditProducts}
-          onClose={() => closeGroupEditModal("who")}
-          onSuccess={handleGroupEditSuccess}
-        />
-      {/if}
+          {#if storeEditModalOpen}
+            <StoreBatchEditModal
+              productIds={groupEditProductIds}
+              products={groupEditProducts}
+              onClose={() => closeGroupEditModal("store")}
+              onSuccess={handleGroupEditSuccess}
+            />
+          {/if}
 
-      {#if storeEditModalOpen}
-        <StoreBatchEditModal
-          productIds={groupEditProductIds}
-          products={groupEditProducts}
-          onClose={() => closeGroupEditModal("store")}
-          onSuccess={handleGroupEditSuccess}
-        />
-      {/if}
+          {#if groupPurchaseModalOpen}
+            <GroupPurchaseModal
+              products={groupPurchaseProducts}
+              onClose={closeGroupPurchaseModal}
+              onSuccess={handleGroupPurchaseSuccess}
+            />
+          {/if}
 
-      {#if groupPurchaseModalOpen}
-        <GroupPurchaseModal
-          products={groupPurchaseProducts}
-          onClose={closeGroupPurchaseModal}
-          onSuccess={handleGroupPurchaseSuccess}
-        />
-      {/if}
+          <AddProductModal bind:open={isAddProductModalOpen} />
 
-      <AddProductModal bind:open={isAddProductModalOpen} />
+          <GlobalPurchasesModal bind:isOpen={GlobalPurchasesModalisOpen} />
 
-      <GlobalPurchasesModal bind:isOpen={GlobalPurchasesModalisOpen} />
-
-      {#if globalState.isDesktop}
-        <div class="fixed bottom-0 left-0 z-50 transition-all print:hidden">
-          <div
-            class="rounded-tr-box bg-blue-100 text-blue-800 {hoverHelp.isExpanded
-              ? ' w-fit px-4 py-2'
-              : '  cursor-pointer px-3 py-2'}"
-          >
-            {#if hoverHelp.isExpanded}
-              <div class="flex items-center justify-center">
-                <Info class="me-2 size-5" />
-                {hoverHelp.msg}
-
-                <button
-                  class="btn btn-circle btn-ghost btn-xs ms-3"
-                  onclick={() => hoverHelp.collapse()}
-                >
-                  <X class="h-4 w-4" />
-                </button>
-              </div>
-            {:else}
+          {#if globalState.isDesktop}
+            <div class="fixed bottom-0 left-0 z-50 transition-all print:hidden">
               <div
-                class="flex items-center justify-center"
-                role="button"
-                tabindex="0"
-                onclick={() => hoverHelp.expand()}
-                onkeydown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    hoverHelp.expand();
-                  }
-                }}
-                aria-label="Aide"
+                class="rounded-tr-box bg-blue-100 text-blue-800 {hoverHelp.isExpanded
+                  ? ' w-fit px-4 py-2'
+                  : '  cursor-pointer px-3 py-2'}"
               >
-                <Info class="size-6" />
+                {#if hoverHelp.isExpanded}
+                  <div class="flex items-center justify-center">
+                    <Info class="me-2 size-5" />
+                    {hoverHelp.msg}
+
+                    <button
+                      class="btn btn-circle btn-ghost btn-xs ms-3"
+                      onclick={() => hoverHelp.collapse()}
+                    >
+                      <X class="h-4 w-4" />
+                    </button>
+                  </div>
+                {:else}
+                  <div
+                    class="flex items-center justify-center"
+                    role="button"
+                    tabindex="0"
+                    onclick={() => hoverHelp.expand()}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        hoverHelp.expand();
+                      }
+                    }}
+                    aria-label="Aide"
+                  >
+                    <Info class="size-6" />
+                  </div>
+                {/if}
               </div>
-            {/if}
-          </div>
-        </div>
-      {/if}
-    </PageContent>
-  </div>
-</div>
+            </div>
+          {/if}
+        </PageContent>
+      </div>
+    </div>
+  {/snippet}
+  {#snippet side()}
+    <DocumentsPanel />
+  {/snippet}
+</ResizableSidePanel>
 
 <ConfirmModal
   isOpen={printModalOpen}

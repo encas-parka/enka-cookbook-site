@@ -9,6 +9,9 @@
   import { onMount, tick } from "svelte";
   import EventStats from "$lib/components/EventStats.svelte";
   import EventDocumentsBloc from "$lib/components/documents/EventDocumentsBloc.svelte";
+  import DocumentsPanel from "$lib/components/documents/DocumentsPanel.svelte";
+  import ResizableSidePanel from "$lib/components/ui/ResizableSidePanel.svelte";
+  import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import EventRecipeCard from "$lib/components/eventEdit/EventRecipeCard.svelte";
   import RecipeVariants from "$lib/components/recipes/RecipeVariants.svelte";
   import ForkReasonModal from "$lib/components/eventEdit/ForkReasonModal.svelte";
@@ -991,993 +994,1026 @@
   onReset={clearAllFilters}
 />
 
-<div class="overflow-x-clip" in:fade>
-  {#if !loading && eventName}
-    <!-- Toggle calendrier -->
-    {#if !showCalendar}
-      <div class="flex justify-end px-6">
-        <label
-          class={["btn swap btn-ghost", { "swap-active": calendarVisible }]}
-        >
-          <input type="checkbox" bind:checked={calendarVisible} />
-          <CalendarMinus class="swap-on size-6" />
-          <CalendarDays class="swap-off size-6 opacity-40" />
-        </label>
-      </div>
-    {/if}
+<ResizableSidePanel
+  open={documentsAccess.isOpen && documentsAccess.active}
+  persistKey="event-docs-panel-width"
+  sideLabel="Documents"
+  resizerLabel="Redimensionner les documents"
+>
+  {#snippet main()}
+    <div class="overflow-x-clip" in:fade>
+      {#if !loading && eventName}
+        <!-- Toggle calendrier -->
+        {#if !showCalendar}
+          <div class="flex justify-end px-6">
+            <label
+              class={["btn swap btn-ghost", { "swap-active": calendarVisible }]}
+            >
+              <input type="checkbox" bind:checked={calendarVisible} />
+              <CalendarMinus class="swap-on size-6" />
+              <CalendarDays class="swap-off size-6 opacity-40" />
+            </label>
+          </div>
+        {/if}
 
-    <!-- Calendrier (conditionnel) -->
-    {#if calendarVisible}
-      <div
-        class="max-w-9xl mx-auto px-2 py-6 sm:px-4 print:hidden"
-        transition:slide
-      >
-        <EventCalendar
-          columns={calendarColumns}
-          undatedRecipes={undatedCalendarRecipes}
-          selectedRecipeUuid={urlFilter.recipeUuid}
-          selectedMealDate={urlFilter.mealDate}
-          onFilterRecipe={setFilterRecipe}
-          onFilterMeal={setFilterMeal}
-          onClearFilters={clearAllFilters}
-        />
-      </div>
-    {/if}
+        <!-- Calendrier (conditionnel) -->
+        {#if calendarVisible}
+          <div
+            class="max-w-9xl mx-auto px-2 py-6 sm:px-4 print:hidden"
+            transition:slide
+          >
+            <EventCalendar
+              columns={calendarColumns}
+              undatedRecipes={undatedCalendarRecipes}
+              selectedRecipeUuid={urlFilter.recipeUuid}
+              selectedMealDate={urlFilter.mealDate}
+              onFilterRecipe={setFilterRecipe}
+              onFilterMeal={setFilterMeal}
+              onClearFilters={clearAllFilters}
+            />
+          </div>
+        {/if}
 
-    {#if calendarVisible}
-      <!-- Zone LeftPanel sticky + contenu -->
-      <div id="recipes-anchor" class="flex">
-        <div class="shrink-0 print:hidden">
-          <LeftPanel sticky={true}>
-            <!-- Champ de recherche par ingrédient avec autocomplétion -->
-            <button
-              class="absolute -z-50 size-0 opacity-0"
-              tabindex="-1"
-              aria-hidden="true"
-            ></button>
-            <div>
-              <h3 class="mb-3 text-lg font-semibold">
-                Rechercher par ingrédient
-              </h3>
-
-              <div class="relative mb-4">
-                <AutocompleteInput
-                  items={availableIngredientsForAutocomplete}
-                  onSelect={selectIngredient}
-                  placeholder={urlFilter.ingredient ||
-                    "Filtrer par ingrédients..."}
-                  minQueryLength={1}
-                  bind:value={ingredientSearch}
-                />
-                {#if urlFilter.ingredient}
-                  <button
-                    class="btn btn-circle btn-outline btn-error btn-xs absolute top-1/2 right-2 z-10 -translate-y-1/2 opacity-60 hover:opacity-100"
-                    onclick={resetIngredientFilter}
-                    aria-label="Effacer la recherche"
-                  >
-                    <X size={14} />
-                  </button>
-                {/if}
-              </div>
-            </div>
-
-            <!-- Sommaire réactif des recettes avec filtrage -->
-            <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
-              {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
-                {const dateISO = $derived(
-                  Array.from(
-                    (times as Map<string, any[]>).values(),
-                  )[0]?.[0]?.date?.split("T")[0] ?? "",
-                )}
-                <li>
-                  <button
-                    class="btn btn-sm justify-start {urlFilter.mealDate ===
-                      dateISO && !urlFilter.recipeUuid
-                      ? 'btn-accent'
-                      : 'btn-ghost'}"
-                    onclick={() => {
-                      if (
-                        urlFilter.mealDate === dateISO &&
-                        !urlFilter.recipeUuid
-                      ) {
-                        clearAllFilters();
-                      } else {
-                        setFilterMeal(dateISO);
-                      }
-                    }}
-                  >
-                    <span>{date}</span>
-                  </button>
-                </li>
-
-                <ul>
-                  {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
-                    {const mealISO = $derived(meals[0].date)}
-                    <li>
-                      <button
-                        class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
-                          mealISO && !urlFilter.recipeUuid
-                          ? 'btn-accent'
-                          : 'btn-ghost '}"
-                        onclick={() => {
-                          if (
-                            urlFilter.mealDate === mealISO &&
-                            !urlFilter.recipeUuid
-                          ) {
-                            clearAllFilters();
-                          } else {
-                            setFilterMeal(mealISO);
-                          }
-                        }}
-                      >
-                        <span class="flex w-full items-center justify-between">
-                          <span>
-                            {time === "matin"
-                              ? "🌅"
-                              : time === "midi"
-                                ? "☀️"
-                                : "🌙"}
-                            {time}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                    <ul>
-                      {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        {#if recipe}
-                          <li>
-                            <button
-                              class="btn btn-sm mb-1 ml-8 justify-start {urlFilter.recipeUuid ===
-                              mealRecipe.recipeUuid
-                                ? 'btn-accent'
-                                : 'btn-ghost'}"
-                              onclick={() => {
-                                if (
-                                  urlFilter.recipeUuid === mealRecipe.recipeUuid
-                                ) {
-                                  clearAllFilters();
-                                } else {
-                                  setFilterRecipe(
-                                    mealRecipe.recipeUuid,
-                                    mealISO,
-                                  );
-                                }
-                              }}
-                            >
-                              <span
-                                class="truncate text-left leading-none text-wrap"
-                              >
-                                {recipeDisplayName(recipe)}
-                              </span>
-                              {#if recipe.preparation24h}<span
-                                  class="status status-warning status-md pb-2"
-                                ></span>{/if}
-                            </button>
-                          </li>
-                        {/if}
-                      {/each}
-                    </ul>
-                  {/each}
-                </ul>
-              {/each}
-
-              <!-- Section "Mise de côté" dans le sommaire -->
-              {#if undatedMeals.length > 0}
-                <li class="mt-2">
-                  <button
-                    class="btn btn-sm justify-start {urlFilter.mealDate ===
-                      'undated' && !urlFilter.recipeUuid
-                      ? 'btn-accent'
-                      : 'btn-ghost'}"
-                    onclick={() => {
-                      if (
-                        urlFilter.mealDate === "undated" &&
-                        !urlFilter.recipeUuid
-                      ) {
-                        clearAllFilters();
-                      } else {
-                        setFilterMeal("undated");
-                      }
-                    }}
-                  >
-                    <span
-                      >📌 Mise de côté ({undatedMeals.reduce(
-                        (count, m) => count + m.recipes.length,
-                        0,
-                      )})</span
-                    >
-                  </button>
-                </li>
-                {#if urlFilter.mealDate === "undated"}
-                  <ul>
-                    {#each undatedMeals as undatedMeal (undatedMeal.id)}
-                      {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        {#if recipe}
-                          <li>
-                            <button
-                              class="btn btn-sm mb-1 ml-4 justify-start {urlFilter.recipeUuid ===
-                              mealRecipe.recipeUuid
-                                ? 'btn-accent'
-                                : 'btn-ghost'}"
-                              onclick={() => {
-                                if (
-                                  urlFilter.recipeUuid === mealRecipe.recipeUuid
-                                ) {
-                                  clearAllFilters();
-                                } else {
-                                  setFilterRecipe(
-                                    mealRecipe.recipeUuid,
-                                    "undated",
-                                  );
-                                }
-                              }}
-                            >
-                              <span class="truncate text-left text-wrap">
-                                {recipeDisplayName(recipe)}
-                              </span>
-                            </button>
-                          </li>
-                        {/if}
-                      {/each}
-                    {/each}
-                  </ul>
-                {/if}
-              {/if}
-            </ul>
-
-            {#if hasActiveFilter}
-              <div class="my-4">
+        {#if calendarVisible}
+          <!-- Zone LeftPanel sticky + contenu -->
+          <div id="recipes-anchor" class="flex">
+            <div class="shrink-0 print:hidden">
+              <LeftPanel sticky={true}>
+                <!-- Champ de recherche par ingrédient avec autocomplétion -->
                 <button
-                  class="btn btn-block btn-dash btn-primary"
-                  onclick={clearAllFilters}
-                  aria-label="Afficher toutes les recettes"
-                >
-                  <Eye size={18} />
-                  Afficher toutes les recettes
-                </button>
-              </div>
-            {/if}
-          </LeftPanel>
-        </div>
-
-        <!-- Contenu principal, à droite de la sidebar sticky -->
-        <div class="min-w-0 flex-1">
-          <PageContent>
-            {@render eventHeader()}
-
-            {#if urlFilter.ingredient}
-              <!-- Mode recherche par ingrédient -->
-              {#if filteredRecipes.length === 0}
-                <div
-                  class="border-base-300 bg-base-100 rounded-xl border p-8 text-center print:hidden"
-                >
-                  <p class="text-base-content/60 text-lg">
-                    Aucune recette ne contient l'ingrédient "{urlFilter.ingredient}".
-                  </p>
-                </div>
-              {:else}
-                <div class="space-y-8 print:space-y-0">
-                  {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
-                    {const recipesMatchingSearch = $derived(
-                      meal.recipes.filter((mr: any) =>
-                        filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
-                      ),
-                    )}
-                    {#if recipesMatchingSearch.length > 0}
-                      <div
-                        id="meal-{meal.date || 'undated'}"
-                        class="card my-4 flex flex-row items-center justify-center gap-6 px-4 py-2 font-black print:hidden {meal.date
-                          ? 'bg-accent text-accent-content'
-                          : 'bg-warning/20 text-warning-content'}"
-                      >
-                        {#if meal.date}
-                          <div class="">
-                            {formatDateWdDayMonth(meal.date)}
-                          </div>
-                          <div>{extractTime(meal.date)}</div>
-                        {:else}
-                          <div class="flex items-center gap-2">
-                            <span>📌</span>
-                            <span>Mise de côté</span>
-                          </div>
-                        {/if}
-                        <div class="badge badge-outline">
-                          <Utensils class="size-4" />
-                          {meal.guests}
-                        </div>
-                        <div class="badge badge-outline">
-                          <CookingPot class="size-4" />
-                          {recipesMatchingSearch.length}
-                        </div>
-                      </div>
-
-                      {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        <div class="page-break-after mb-8">
-                          {#if recipe}
-                            <EventRecipeCard
-                              {recipe}
-                              {meal}
-                              {mealRecipe}
-                              {totalGuests}
-                              eventId={eventId ?? undefined}
-                              canEdit={canEditRecipe(recipe)}
-                              canAdjust={!!canEdit}
-                              {mergedTargetsByRef}
-                              onForkRequest={openForkModal}
-                              onVariantsRequest={openVariantsDrawer}
-                              onAdjustRequest={openMealAdjustDrawer}
-                            />
-                          {/if}
-                        </div>
-                      {/each}
-                    {/if}
-                  {/each}
-                </div>
-              {/if}
-            {:else}
-              <!-- Mode normal -->
-              {#if filteredMeals.length === 0 && urlFilter.mealDate}
-                <div
-                  class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
-                >
-                  <p class="text-base-content/60 text-lg">
-                    Aucune recette ne correspond aux filtres sélectionnés.
-                  </p>
-                  <button
-                    class="btn btn-primary mt-4"
-                    onclick={clearAllFilters}
-                  >
-                    Réinitialiser les filtres
-                  </button>
-                </div>
-              {:else}
-                <div class="space-y-10 print:space-y-0">
-                  {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
-                    {const mealRecipesToDisplay = $derived(
-                      urlFilter.recipeUuid
-                        ? meal.recipes.filter(
-                            (mr: any) => mr.recipeUuid === urlFilter.recipeUuid,
-                          )
-                        : meal.recipes,
-                    )}
-
-                    {#if mealRecipesToDisplay.length > 0}
-                      <div
-                        id="meal-{meal.date || 'undated'}"
-                        class="card my-4 flex flex-row flex-wrap items-center justify-center gap-4 p-2 font-black shadow-lg sm:gap-6 sm:px-4 sm:py-2 print:hidden {meal.date
-                          ? 'bg-primary text-primary-content'
-                          : 'bg-warning/80 text-warning-content'}"
-                      >
-                        {#if meal.date}
-                          <div class="">
-                            {formatDateWdDayMonth(meal.date)}
-                          </div>
-                          <div>{extractTime(meal.date)}</div>
-                        {:else}
-                          <div class="flex items-center gap-2">
-                            <span>📌</span>
-                            <span>Mise de côté</span>
-                          </div>
-                        {/if}
-                        <div class="badge badge-outline">
-                          <Utensils class="size-4" />
-                          {meal.guests}
-                        </div>
-                        <div class="badge badge-outline">
-                          <CookingPot class="size-4" />
-                          {mealRecipesToDisplay.length}
-                        </div>
-                      </div>
-
-                      {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        <div class="page-break-after">
-                          {#if recipe}
-                            <EventRecipeCard
-                              {recipe}
-                              {meal}
-                              {mealRecipe}
-                              {totalGuests}
-                              eventId={eventId ?? undefined}
-                              canEdit={canEditRecipe(recipe)}
-                              canAdjust={!!canEdit}
-                              {mergedTargetsByRef}
-                              onForkRequest={openForkModal}
-                              onVariantsRequest={openVariantsDrawer}
-                              onAdjustRequest={openMealAdjustDrawer}
-                            />
-                          {/if}
-                        </div>
-                      {/each}
-                    {/if}
-                  {/each}
-                </div>
-                {#if hasActiveFilter}
-                  <button
-                    class="btn btn-block btn-dash my-5"
-                    onclick={clearAllFilters}
-                    aria-label="Afficher toutes les recettes"
-                  >
-                    <Eye class="h-4 w-4" />
-                    Afficher toutes les recettes
-                  </button>
-                {/if}
-              {/if}
-            {/if}
-
-            <!-- Sentinelle pour lazy loading -->
-            {#if paginatedMeals.length < mealsToPaginate.length}
-              <div bind:this={sentinel} class="py-8 text-center print:hidden">
-                <span class="loading loading-md loading-spinner"></span>
-              </div>
-            {/if}
-
-            <!-- Message si pas de recettes du tout -->
-            {#if !urlFilter.ingredient && recipesDetails.length === 0 && !loading}
-              <div
-                class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
-              >
-                <p class="text-base-content/60 text-lg">
-                  Aucune recette n'a encore été ajoutée à cet événement.
-                </p>
-              </div>
-            {/if}
-          </PageContent>
-        </div>
-      </div>
-    {:else}
-      <!-- ═══════════════════════════════════════════════════════════ -->
-      <!-- MODE CLASSIQUE (sans calendrier) : layout original         -->
-      <!-- ═══════════════════════════════════════════════════════════ -->
-
-      <!-- LeftPanel contextuel + contenu : rangée unique, sidebar sticky -->
-      <div id="recipes-anchor" class="flex">
-        <div class="shrink-0 print:hidden">
-          <LeftPanel sticky={true}>
-            <!-- Champ de recherche par ingrédient avec autocomplétion -->
-            <button
-              class="absolute -z-50 size-0 opacity-0"
-              tabindex="-1"
-              aria-hidden="true"
-            ></button>
-            <div>
-              <h3 class="mb-3 text-lg font-semibold">
-                Rechercher par ingrédient
-              </h3>
-
-              <div class="relative mb-4">
-                <AutocompleteInput
-                  items={availableIngredientsForAutocomplete}
-                  onSelect={selectIngredient}
-                  placeholder={urlFilter.ingredient ||
-                    "Filtrer par ingrédients..."}
-                  minQueryLength={1}
-                  bind:value={ingredientSearch}
-                />
-                {#if urlFilter.ingredient}
-                  <button
-                    class="btn btn-circle btn-outline btn-error btn-xs absolute top-1/2 right-2 z-10 -translate-y-1/2 opacity-60 hover:opacity-100"
-                    onclick={resetIngredientFilter}
-                    aria-label="Effacer la recherche"
-                  >
-                    <X size={14} />
-                  </button>
-                {/if}
-              </div>
-            </div>
-
-            <!-- Sommaire réactif des recettes avec filtrage -->
-            <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
-              {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
-                {const dateISO = $derived(
-                  Array.from(
-                    (times as Map<string, any[]>).values(),
-                  )[0]?.[0]?.date?.split("T")[0] ?? "",
-                )}
-                <li>
-                  <button
-                    class="btn btn-sm justify-start {urlFilter.mealDate ===
-                      dateISO && !urlFilter.recipeUuid
-                      ? 'btn-accent'
-                      : 'btn-ghost'}"
-                    onclick={() => {
-                      if (
-                        urlFilter.mealDate === dateISO &&
-                        !urlFilter.recipeUuid
-                      ) {
-                        clearAllFilters();
-                      } else {
-                        setFilterMeal(dateISO);
-                      }
-                    }}
-                  >
-                    <span>{date}</span>
-                  </button>
-                </li>
-
-                <ul>
-                  {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
-                    {const mealISO = $derived(meals[0].date)}
-                    <li>
-                      <button
-                        class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
-                          mealISO && !urlFilter.recipeUuid
-                          ? 'btn-accent'
-                          : 'btn-ghost '}"
-                        onclick={() => {
-                          if (
-                            urlFilter.mealDate === mealISO &&
-                            !urlFilter.recipeUuid
-                          ) {
-                            clearAllFilters();
-                          } else {
-                            setFilterMeal(mealISO);
-                          }
-                        }}
-                      >
-                        <span class="flex w-full items-center justify-between">
-                          <span>
-                            {time === "matin"
-                              ? "🌅"
-                              : time === "midi"
-                                ? "☀️"
-                                : "🌙"}
-                            {time}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                    <ul>
-                      {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        {#if recipe}
-                          <li>
-                            <button
-                              class="btn btn-sm mb-1 ml-8 justify-start {urlFilter.recipeUuid ===
-                              mealRecipe.recipeUuid
-                                ? 'btn-accent'
-                                : 'btn-ghost'}"
-                              onclick={() => {
-                                if (
-                                  urlFilter.recipeUuid === mealRecipe.recipeUuid
-                                ) {
-                                  clearAllFilters();
-                                } else {
-                                  setFilterRecipe(
-                                    mealRecipe.recipeUuid,
-                                    mealISO,
-                                  );
-                                }
-                              }}
-                            >
-                              <span
-                                class="truncate text-left leading-none text-wrap"
-                              >
-                                {recipeDisplayName(recipe)}
-                              </span>
-                            </button>
-                          </li>
-                        {/if}
-                      {/each}
-                    </ul>
-                  {/each}
-                </ul>
-              {/each}
-
-              <!-- Section "Mise de côté" dans le sommaire -->
-              {#if undatedMeals.length > 0}
-                <li class="mt-2">
-                  <button
-                    class="btn btn-sm justify-start {urlFilter.mealDate ===
-                      'undated' && !urlFilter.recipeUuid
-                      ? 'btn-accent'
-                      : 'btn-soft btn-warning'}"
-                    onclick={() => {
-                      if (
-                        urlFilter.mealDate === "undated" &&
-                        !urlFilter.recipeUuid
-                      ) {
-                        clearAllFilters();
-                      } else {
-                        setFilterMeal("undated");
-                      }
-                    }}
-                  >
-                    <span
-                      >📌 Mise de côté ({undatedMeals.reduce(
-                        (count, m) => count + m.recipes.length,
-                        0,
-                      )})</span
-                    >
-                  </button>
-                </li>
-                {#if urlFilter.mealDate === "undated"}
-                  <ul>
-                    {#each undatedMeals as undatedMeal (undatedMeal.id)}
-                      {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
-                        {const recipe = $derived(
-                          recipesDetails.find(
-                            (r) => r.id === mealRecipe.recipeUuid,
-                          ),
-                        )}
-                        {#if recipe}
-                          <li>
-                            <button
-                              class="btn btn-sm mb-1 ml-4 justify-start {urlFilter.recipeUuid ===
-                              mealRecipe.recipeUuid
-                                ? 'btn-accent'
-                                : 'btn-soft btn-warning'}"
-                              onclick={() => {
-                                if (
-                                  urlFilter.recipeUuid === mealRecipe.recipeUuid
-                                ) {
-                                  clearAllFilters();
-                                } else {
-                                  setFilterRecipe(
-                                    mealRecipe.recipeUuid,
-                                    "undated",
-                                  );
-                                }
-                              }}
-                            >
-                              <span class="truncate text-left text-wrap">
-                                {recipeDisplayName(recipe)}
-                              </span>
-                            </button>
-                          </li>
-                        {/if}
-                      {/each}
-                    {/each}
-                  </ul>
-                {/if}
-              {/if}
-            </ul>
-
-            {#if hasActiveFilter}
-              <div class="my-4">
-                <button
-                  class="btn btn-block btn-dash btn-primary"
-                  onclick={clearAllFilters}
-                  aria-label="Afficher toutes les recettes"
-                >
-                  <Eye size={18} />
-                  Afficher toutes les recettes
-                </button>
-              </div>
-            {/if}
-          </LeftPanel>
-        </div>
-
-        <!-- Contenu principal, à droite de la sidebar sticky -->
-        <div class="min-w-0 flex-1">
-          <PageContent>
-            {@render eventHeader()}
-
-            {#if loading}
-              <!-- Skeleton de l'en-tête -->
-              <div class="mb-8 space-y-4 print:hidden">
-                <div class="flex flex-wrap items-center justify-between gap-4">
-                  <div class="space-y-2">
-                    <div class="skeleton h-6 w-64"></div>
-                    <div class="skeleton h-4 w-48"></div>
-                  </div>
-                </div>
-                <div class="flex justify-end p-4">
-                  <div class="skeleton h-10 w-3/4"></div>
-                </div>
-              </div>
-
-              <!-- Skeleton des cartes de recettes -->
-              <div class="space-y-10 print:hidden">
-                {#each Array(3) as _, i (i)}
-                  <div class="space-y-6">
-                    <!-- Skeleton de l'en-tête de repas -->
-                    <div
-                      class="card bg-accent/20 flex flex-row items-center justify-center gap-6 p-4"
-                    >
-                      <div class="skeleton h-6 w-32"></div>
-                      <div class="skeleton h-6 w-20"></div>
-                      <div class="skeleton h-8 w-16 rounded-full"></div>
-                      <div class="skeleton h-8 w-16 rounded-full"></div>
-                    </div>
-
-                    <!-- Skeleton de la carte de recette -->
-                    <div class="card bg-base-100 shadow-xl">
-                      <div class="card-body">
-                        <div class="flex justify-between">
-                          <div class="flex-1">
-                            <div class="mb-4">
-                              <div class="skeleton mb-2 h-8 w-3/4"></div>
-                              <div class="flex gap-2">
-                                <div
-                                  class="skeleton h-5 w-20 rounded-full"
-                                ></div>
-                                <div
-                                  class="skeleton h-5 w-16 rounded-full"
-                                ></div>
-                              </div>
-                            </div>
-
-                            <!-- Skeleton des métadonnées -->
-                            <div class="mb-4 flex flex-wrap gap-4 text-sm">
-                              <div class="skeleton h-4 w-24"></div>
-                              <div class="skeleton h-4 w-24"></div>
-                              <div class="skeleton h-4 w-24"></div>
-                            </div>
-
-                            <!-- Skeleton des ingrédients -->
-                            <div class="mb-6">
-                              <h3
-                                class="mb-2 flex items-center gap-2 font-semibold"
-                                aria-label="Chargement des ingrédients"
-                              >
-                                <div class="skeleton h-5 w-6"></div>
-                                <div class="skeleton h-5 w-32"></div>
-                              </h3>
-                              <div class="space-y-2">
-                                {#each Array(4) as _, j (j)}
-                                  <div class="skeleton h-4 w-full"></div>
-                                {/each}
-                              </div>
-                            </div>
-
-                            <!-- Skeleton de la préparation -->
-                            <div>
-                              <h3
-                                class="mb-2 flex items-center gap-2 font-semibold"
-                                aria-label="Chargement de la préparation"
-                              >
-                                <div class="skeleton h-5 w-6"></div>
-                                <div class="skeleton h-5 w-32"></div>
-                              </h3>
-                              <div class="space-y-2">
-                                {#each Array(3) as _, k (k)}
-                                  <div class="flex gap-2">
-                                    <div
-                                      class="skeleton h-4 w-6 shrink-0"
-                                    ></div>
-                                    <div class="skeleton h-4 w-full"></div>
-                                  </div>
-                                {/each}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {:else if error}
-              <div class="alert alert-error">
+                  class="absolute -z-50 size-0 opacity-0"
+                  tabindex="-1"
+                  aria-hidden="true"
+                ></button>
                 <div>
-                  <h3 class="font-bold">Erreur</h3>
-                  <div>{error}</div>
-                </div>
-              </div>
-            {:else if eventName}
-              <!-- Grille des recettes -->
-              {#if urlFilter.ingredient}
-                <!-- Mode recherche par ingrédient : afficher les recettes filtrées -->
-                {#if filteredRecipes.length === 0}
-                  <div
-                    class="border-base-300 bg-base-100 rounded-xl border p-8 text-center print:hidden"
-                  >
-                    <p class="text-base-content/60 text-lg">
-                      Aucune recette ne contient l'ingrédient "{urlFilter.ingredient}".
-                    </p>
-                  </div>
-                {:else}
-                  <div class="space-y-8 print:space-y-0">
-                    {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
-                      {const recipesMatchingSearch = $derived(
-                        meal.recipes.filter((mr: any) =>
-                          filteredRecipes.some((fr) => fr.id === mr.recipeUuid),
-                        ),
-                      )}
-                      {#if recipesMatchingSearch.length > 0}
-                        <!-- Date break / Mise de côté header -->
-                        <div
-                          id="meal-{meal.date || 'undated'}"
-                          class="card my-4 flex flex-row items-center justify-center gap-6 px-4 py-2 font-black print:hidden {meal.date
-                            ? 'bg-accent text-accent-content'
-                            : 'bg-warning/20 text-warning-content'}"
-                        >
-                          {#if meal.date}
-                            <div class="">
-                              {formatDateWdDayMonth(meal.date)}
-                            </div>
-                            <div>{extractTime(meal.date)}</div>
-                          {:else}
-                            <div class="flex items-center gap-2">
-                              <span>📌</span>
-                              <span>Mise de côté</span>
-                            </div>
-                          {/if}
-                          <div class="badge badge-outline">
-                            <Utensils class="size-4" />
-                            {meal.guests}
-                          </div>
-                          <div class="badge badge-outline">
-                            <CookingPot class="size-4" />
-                            {recipesMatchingSearch.length}
-                          </div>
-                        </div>
+                  <h3 class="mb-3 text-lg font-semibold">
+                    Rechercher par ingrédient
+                  </h3>
 
-                        <!-- Recettes qui correspondent à la recherche -->
-                        {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                          {const recipe = $derived(
-                            recipesDetails.find(
-                              (r) => r.id === mealRecipe.recipeUuid,
-                            ),
-                          )}
-                          <div class="page-break-after mb-8">
+                  <div class="relative mb-4">
+                    <AutocompleteInput
+                      items={availableIngredientsForAutocomplete}
+                      onSelect={selectIngredient}
+                      placeholder={urlFilter.ingredient ||
+                        "Filtrer par ingrédients..."}
+                      minQueryLength={1}
+                      bind:value={ingredientSearch}
+                    />
+                    {#if urlFilter.ingredient}
+                      <button
+                        class="btn btn-circle btn-outline btn-error btn-xs absolute top-1/2 right-2 z-10 -translate-y-1/2 opacity-60 hover:opacity-100"
+                        onclick={resetIngredientFilter}
+                        aria-label="Effacer la recherche"
+                      >
+                        <X size={14} />
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <!-- Sommaire réactif des recettes avec filtrage -->
+                <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
+                  {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
+                    {const dateISO = $derived(
+                      Array.from(
+                        (times as Map<string, any[]>).values(),
+                      )[0]?.[0]?.date?.split("T")[0] ?? "",
+                    )}
+                    <li>
+                      <button
+                        class="btn btn-sm justify-start {urlFilter.mealDate ===
+                          dateISO && !urlFilter.recipeUuid
+                          ? 'btn-accent'
+                          : 'btn-ghost'}"
+                        onclick={() => {
+                          if (
+                            urlFilter.mealDate === dateISO &&
+                            !urlFilter.recipeUuid
+                          ) {
+                            clearAllFilters();
+                          } else {
+                            setFilterMeal(dateISO);
+                          }
+                        }}
+                      >
+                        <span>{date}</span>
+                      </button>
+                    </li>
+
+                    <ul>
+                      {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
+                        {const mealISO = $derived(meals[0].date)}
+                        <li>
+                          <button
+                            class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
+                              mealISO && !urlFilter.recipeUuid
+                              ? 'btn-accent'
+                              : 'btn-ghost '}"
+                            onclick={() => {
+                              if (
+                                urlFilter.mealDate === mealISO &&
+                                !urlFilter.recipeUuid
+                              ) {
+                                clearAllFilters();
+                              } else {
+                                setFilterMeal(mealISO);
+                              }
+                            }}
+                          >
+                            <span
+                              class="flex w-full items-center justify-between"
+                            >
+                              <span>
+                                {time === "matin"
+                                  ? "🌅"
+                                  : time === "midi"
+                                    ? "☀️"
+                                    : "🌙"}
+                                {time}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                        <ul>
+                          {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
                             {#if recipe}
-                              <EventRecipeCard
-                                {recipe}
-                                {meal}
-                                {mealRecipe}
-                                {totalGuests}
-                                eventId={eventId ?? undefined}
-                                canEdit={canEditRecipe(recipe)}
-                                canAdjust={!!canEdit}
-                                {mergedTargetsByRef}
-                                onForkRequest={openForkModal}
-                                onVariantsRequest={openVariantsDrawer}
-                                onAdjustRequest={openMealAdjustDrawer}
-                              />
+                              <li>
+                                <button
+                                  class="btn btn-sm mb-1 ml-8 justify-start {urlFilter.recipeUuid ===
+                                  mealRecipe.recipeUuid
+                                    ? 'btn-accent'
+                                    : 'btn-ghost'}"
+                                  onclick={() => {
+                                    if (
+                                      urlFilter.recipeUuid ===
+                                      mealRecipe.recipeUuid
+                                    ) {
+                                      clearAllFilters();
+                                    } else {
+                                      setFilterRecipe(
+                                        mealRecipe.recipeUuid,
+                                        mealISO,
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <span
+                                    class="truncate text-left leading-none text-wrap"
+                                  >
+                                    {recipeDisplayName(recipe)}
+                                  </span>
+                                  {#if recipe.preparation24h}<span
+                                      class="status status-warning status-md pb-2"
+                                    ></span>{/if}
+                                </button>
+                              </li>
                             {/if}
-                          </div>
+                          {/each}
+                        </ul>
+                      {/each}
+                    </ul>
+                  {/each}
+
+                  <!-- Section "Mise de côté" dans le sommaire -->
+                  {#if undatedMeals.length > 0}
+                    <li class="mt-2">
+                      <button
+                        class="btn btn-sm justify-start {urlFilter.mealDate ===
+                          'undated' && !urlFilter.recipeUuid
+                          ? 'btn-accent'
+                          : 'btn-ghost'}"
+                        onclick={() => {
+                          if (
+                            urlFilter.mealDate === "undated" &&
+                            !urlFilter.recipeUuid
+                          ) {
+                            clearAllFilters();
+                          } else {
+                            setFilterMeal("undated");
+                          }
+                        }}
+                      >
+                        <span
+                          >📌 Mise de côté ({undatedMeals.reduce(
+                            (count, m) => count + m.recipes.length,
+                            0,
+                          )})</span
+                        >
+                      </button>
+                    </li>
+                    {#if urlFilter.mealDate === "undated"}
+                      <ul>
+                        {#each undatedMeals as undatedMeal (undatedMeal.id)}
+                          {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
+                            {#if recipe}
+                              <li>
+                                <button
+                                  class="btn btn-sm mb-1 ml-4 justify-start {urlFilter.recipeUuid ===
+                                  mealRecipe.recipeUuid
+                                    ? 'btn-accent'
+                                    : 'btn-ghost'}"
+                                  onclick={() => {
+                                    if (
+                                      urlFilter.recipeUuid ===
+                                      mealRecipe.recipeUuid
+                                    ) {
+                                      clearAllFilters();
+                                    } else {
+                                      setFilterRecipe(
+                                        mealRecipe.recipeUuid,
+                                        "undated",
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <span class="truncate text-left text-wrap">
+                                    {recipeDisplayName(recipe)}
+                                  </span>
+                                </button>
+                              </li>
+                            {/if}
+                          {/each}
                         {/each}
-                      {/if}
-                    {/each}
+                      </ul>
+                    {/if}
+                  {/if}
+                </ul>
+
+                {#if hasActiveFilter}
+                  <div class="my-4">
+                    <button
+                      class="btn btn-block btn-dash btn-primary"
+                      onclick={clearAllFilters}
+                      aria-label="Afficher toutes les recettes"
+                    >
+                      <Eye size={18} />
+                      Afficher toutes les recettes
+                    </button>
                   </div>
                 {/if}
-              {:else}
-                <!-- Mode normal : afficher les repas filtrés par meal/recette -->
-                {#if filteredMeals.length === 0 && urlFilter.mealDate}
+              </LeftPanel>
+            </div>
+
+            <!-- Contenu principal, à droite de la sidebar sticky -->
+            <div class="min-w-0 flex-1">
+              <PageContent>
+                {@render eventHeader()}
+
+                {#if urlFilter.ingredient}
+                  <!-- Mode recherche par ingrédient -->
+                  {#if filteredRecipes.length === 0}
+                    <div
+                      class="border-base-300 bg-base-100 rounded-xl border p-8 text-center print:hidden"
+                    >
+                      <p class="text-base-content/60 text-lg">
+                        Aucune recette ne contient l'ingrédient "{urlFilter.ingredient}".
+                      </p>
+                    </div>
+                  {:else}
+                    <div class="space-y-8 print:space-y-0">
+                      {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
+                        {const recipesMatchingSearch = $derived(
+                          meal.recipes.filter((mr: any) =>
+                            filteredRecipes.some(
+                              (fr) => fr.id === mr.recipeUuid,
+                            ),
+                          ),
+                        )}
+                        {#if recipesMatchingSearch.length > 0}
+                          <div
+                            id="meal-{meal.date || 'undated'}"
+                            class="card my-4 flex flex-row items-center justify-center gap-6 px-4 py-2 font-black print:hidden {meal.date
+                              ? 'bg-accent text-accent-content'
+                              : 'bg-warning/20 text-warning-content'}"
+                          >
+                            {#if meal.date}
+                              <div class="">
+                                {formatDateWdDayMonth(meal.date)}
+                              </div>
+                              <div>{extractTime(meal.date)}</div>
+                            {:else}
+                              <div class="flex items-center gap-2">
+                                <span>📌</span>
+                                <span>Mise de côté</span>
+                              </div>
+                            {/if}
+                            <div class="badge badge-outline">
+                              <Utensils class="size-4" />
+                              {meal.guests}
+                            </div>
+                            <div class="badge badge-outline">
+                              <CookingPot class="size-4" />
+                              {recipesMatchingSearch.length}
+                            </div>
+                          </div>
+
+                          {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
+                            <div class="page-break-after mb-8">
+                              {#if recipe}
+                                <EventRecipeCard
+                                  {recipe}
+                                  {meal}
+                                  {mealRecipe}
+                                  {totalGuests}
+                                  eventId={eventId ?? undefined}
+                                  canEdit={canEditRecipe(recipe)}
+                                  canAdjust={!!canEdit}
+                                  {mergedTargetsByRef}
+                                  onForkRequest={openForkModal}
+                                  onVariantsRequest={openVariantsDrawer}
+                                  onAdjustRequest={openMealAdjustDrawer}
+                                />
+                              {/if}
+                            </div>
+                          {/each}
+                        {/if}
+                      {/each}
+                    </div>
+                  {/if}
+                {:else}
+                  <!-- Mode normal -->
+                  {#if filteredMeals.length === 0 && urlFilter.mealDate}
+                    <div
+                      class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
+                    >
+                      <p class="text-base-content/60 text-lg">
+                        Aucune recette ne correspond aux filtres sélectionnés.
+                      </p>
+                      <button
+                        class="btn btn-primary mt-4"
+                        onclick={clearAllFilters}
+                      >
+                        Réinitialiser les filtres
+                      </button>
+                    </div>
+                  {:else}
+                    <div class="space-y-10 print:space-y-0">
+                      {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
+                        {const mealRecipesToDisplay = $derived(
+                          urlFilter.recipeUuid
+                            ? meal.recipes.filter(
+                                (mr: any) =>
+                                  mr.recipeUuid === urlFilter.recipeUuid,
+                              )
+                            : meal.recipes,
+                        )}
+
+                        {#if mealRecipesToDisplay.length > 0}
+                          <div
+                            id="meal-{meal.date || 'undated'}"
+                            class="card my-4 flex flex-row flex-wrap items-center justify-center gap-4 p-2 font-black shadow-lg sm:gap-6 sm:px-4 sm:py-2 print:hidden {meal.date
+                              ? 'bg-primary text-primary-content'
+                              : 'bg-warning/80 text-warning-content'}"
+                          >
+                            {#if meal.date}
+                              <div class="">
+                                {formatDateWdDayMonth(meal.date)}
+                              </div>
+                              <div>{extractTime(meal.date)}</div>
+                            {:else}
+                              <div class="flex items-center gap-2">
+                                <span>📌</span>
+                                <span>Mise de côté</span>
+                              </div>
+                            {/if}
+                            <div class="badge badge-outline">
+                              <Utensils class="size-4" />
+                              {meal.guests}
+                            </div>
+                            <div class="badge badge-outline">
+                              <CookingPot class="size-4" />
+                              {mealRecipesToDisplay.length}
+                            </div>
+                          </div>
+
+                          {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
+                            <div class="page-break-after">
+                              {#if recipe}
+                                <EventRecipeCard
+                                  {recipe}
+                                  {meal}
+                                  {mealRecipe}
+                                  {totalGuests}
+                                  eventId={eventId ?? undefined}
+                                  canEdit={canEditRecipe(recipe)}
+                                  canAdjust={!!canEdit}
+                                  {mergedTargetsByRef}
+                                  onForkRequest={openForkModal}
+                                  onVariantsRequest={openVariantsDrawer}
+                                  onAdjustRequest={openMealAdjustDrawer}
+                                />
+                              {/if}
+                            </div>
+                          {/each}
+                        {/if}
+                      {/each}
+                    </div>
+                    {#if hasActiveFilter}
+                      <button
+                        class="btn btn-block btn-dash my-5"
+                        onclick={clearAllFilters}
+                        aria-label="Afficher toutes les recettes"
+                      >
+                        <Eye class="h-4 w-4" />
+                        Afficher toutes les recettes
+                      </button>
+                    {/if}
+                  {/if}
+                {/if}
+
+                <!-- Sentinelle pour lazy loading -->
+                {#if paginatedMeals.length < mealsToPaginate.length}
+                  <div
+                    bind:this={sentinel}
+                    class="py-8 text-center print:hidden"
+                  >
+                    <span class="loading loading-md loading-spinner"></span>
+                  </div>
+                {/if}
+
+                <!-- Message si pas de recettes du tout -->
+                {#if !urlFilter.ingredient && recipesDetails.length === 0 && !loading}
                   <div
                     class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
                   >
                     <p class="text-base-content/60 text-lg">
-                      Aucune recette ne correspond aux filtres sélectionnés.
+                      Aucune recette n'a encore été ajoutée à cet événement.
                     </p>
-                    <button
-                      class="btn btn-primary mt-4"
-                      onclick={clearAllFilters}
-                    >
-                      Réinitialiser les filtres
-                    </button>
                   </div>
-                {:else}
-                  <div class="space-y-10 print:space-y-0">
-                    {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
-                      {const mealRecipesToDisplay = $derived(
-                        urlFilter.recipeUuid
-                          ? meal.recipes.filter(
-                              (mr: any) =>
-                                mr.recipeUuid === urlFilter.recipeUuid,
-                            )
-                          : meal.recipes,
-                      )}
+                {/if}
+              </PageContent>
+            </div>
+          </div>
+        {:else}
+          <!-- ═══════════════════════════════════════════════════════════ -->
+          <!-- MODE CLASSIQUE (sans calendrier) : layout original         -->
+          <!-- ═══════════════════════════════════════════════════════════ -->
 
-                      {#if mealRecipesToDisplay.length > 0}
-                        <!-- Date break / Mise de côté header -->
-                        <div
-                          id="meal-{meal.date || 'undated'}"
-                          class="card my-4 flex flex-row flex-wrap items-center justify-center gap-4 p-2 font-black shadow-lg sm:gap-6 sm:px-4 sm:py-2 print:hidden {meal.date
-                            ? 'bg-primary text-primary-content'
-                            : 'bg-warning/80 text-warning-content'}"
-                        >
-                          {#if meal.date}
-                            <div class="">
-                              {formatDateWdDayMonth(meal.date)}
-                            </div>
-                            <div>{extractTime(meal.date)}</div>
-                          {:else}
-                            <div class="flex items-center gap-2">
-                              <span>📌</span>
-                              <span>Mise de côté</span>
-                            </div>
-                          {/if}
-                          <div class="badge badge-outline">
-                            <Utensils class="size-4" />
-                            {meal.guests}
-                          </div>
-                          <div class="badge badge-outline">
-                            <CookingPot class="size-4" />
-                            {mealRecipesToDisplay.length}
-                          </div>
-                        </div>
+          <!-- LeftPanel contextuel + contenu : rangée unique, sidebar sticky -->
+          <div id="recipes-anchor" class="flex">
+            <div class="shrink-0 print:hidden">
+              <LeftPanel sticky={true}>
+                <!-- Champ de recherche par ingrédient avec autocomplétion -->
+                <button
+                  class="absolute -z-50 size-0 opacity-0"
+                  tabindex="-1"
+                  aria-hidden="true"
+                ></button>
+                <div>
+                  <h3 class="mb-3 text-lg font-semibold">
+                    Rechercher par ingrédient
+                  </h3>
 
-                        <!-- Recettes -->
-                        {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
-                          {const recipe = $derived(
-                            recipesDetails.find(
-                              (r) => r.id === mealRecipe.recipeUuid,
-                            ),
-                          )}
-                          <div class="page-break-after">
+                  <div class="relative mb-4">
+                    <AutocompleteInput
+                      items={availableIngredientsForAutocomplete}
+                      onSelect={selectIngredient}
+                      placeholder={urlFilter.ingredient ||
+                        "Filtrer par ingrédients..."}
+                      minQueryLength={1}
+                      bind:value={ingredientSearch}
+                    />
+                    {#if urlFilter.ingredient}
+                      <button
+                        class="btn btn-circle btn-outline btn-error btn-xs absolute top-1/2 right-2 z-10 -translate-y-1/2 opacity-60 hover:opacity-100"
+                        onclick={resetIngredientFilter}
+                        aria-label="Effacer la recherche"
+                      >
+                        <X size={14} />
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+
+                <!-- Sommaire réactif des recettes avec filtrage -->
+                <ul class="menu rounded-box bg-base-100 w-full drop-shadow-lg">
+                  {#each Array.from(mealsByDate.entries()) as [date, times] (date)}
+                    {const dateISO = $derived(
+                      Array.from(
+                        (times as Map<string, any[]>).values(),
+                      )[0]?.[0]?.date?.split("T")[0] ?? "",
+                    )}
+                    <li>
+                      <button
+                        class="btn btn-sm justify-start {urlFilter.mealDate ===
+                          dateISO && !urlFilter.recipeUuid
+                          ? 'btn-accent'
+                          : 'btn-ghost'}"
+                        onclick={() => {
+                          if (
+                            urlFilter.mealDate === dateISO &&
+                            !urlFilter.recipeUuid
+                          ) {
+                            clearAllFilters();
+                          } else {
+                            setFilterMeal(dateISO);
+                          }
+                        }}
+                      >
+                        <span>{date}</span>
+                      </button>
+                    </li>
+
+                    <ul>
+                      {#each Array.from((times as Map<string, any[]>).entries()) as [time, meals] (time)}
+                        {const mealISO = $derived(meals[0].date)}
+                        <li>
+                          <button
+                            class="btn btn-sm mb-1 h-auto justify-start pl-4 {urlFilter.mealDate ===
+                              mealISO && !urlFilter.recipeUuid
+                              ? 'btn-accent'
+                              : 'btn-ghost '}"
+                            onclick={() => {
+                              if (
+                                urlFilter.mealDate === mealISO &&
+                                !urlFilter.recipeUuid
+                              ) {
+                                clearAllFilters();
+                              } else {
+                                setFilterMeal(mealISO);
+                              }
+                            }}
+                          >
+                            <span
+                              class="flex w-full items-center justify-between"
+                            >
+                              <span>
+                                {time === "matin"
+                                  ? "🌅"
+                                  : time === "midi"
+                                    ? "☀️"
+                                    : "🌙"}
+                                {time}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                        <ul>
+                          {#each meals[0].recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
                             {#if recipe}
-                              <EventRecipeCard
-                                {recipe}
-                                {meal}
-                                {mealRecipe}
-                                {totalGuests}
-                                eventId={eventId ?? undefined}
-                                canEdit={canEditRecipe(recipe)}
-                                canAdjust={!!canEdit}
-                                {mergedTargetsByRef}
-                                onForkRequest={openForkModal}
-                                onVariantsRequest={openVariantsDrawer}
-                                onAdjustRequest={openMealAdjustDrawer}
-                              />
+                              <li>
+                                <button
+                                  class="btn btn-sm mb-1 ml-8 justify-start {urlFilter.recipeUuid ===
+                                  mealRecipe.recipeUuid
+                                    ? 'btn-accent'
+                                    : 'btn-ghost'}"
+                                  onclick={() => {
+                                    if (
+                                      urlFilter.recipeUuid ===
+                                      mealRecipe.recipeUuid
+                                    ) {
+                                      clearAllFilters();
+                                    } else {
+                                      setFilterRecipe(
+                                        mealRecipe.recipeUuid,
+                                        mealISO,
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <span
+                                    class="truncate text-left leading-none text-wrap"
+                                  >
+                                    {recipeDisplayName(recipe)}
+                                  </span>
+                                </button>
+                              </li>
                             {/if}
-                          </div>
+                          {/each}
+                        </ul>
+                      {/each}
+                    </ul>
+                  {/each}
+
+                  <!-- Section "Mise de côté" dans le sommaire -->
+                  {#if undatedMeals.length > 0}
+                    <li class="mt-2">
+                      <button
+                        class="btn btn-sm justify-start {urlFilter.mealDate ===
+                          'undated' && !urlFilter.recipeUuid
+                          ? 'btn-accent'
+                          : 'btn-soft btn-warning'}"
+                        onclick={() => {
+                          if (
+                            urlFilter.mealDate === "undated" &&
+                            !urlFilter.recipeUuid
+                          ) {
+                            clearAllFilters();
+                          } else {
+                            setFilterMeal("undated");
+                          }
+                        }}
+                      >
+                        <span
+                          >📌 Mise de côté ({undatedMeals.reduce(
+                            (count, m) => count + m.recipes.length,
+                            0,
+                          )})</span
+                        >
+                      </button>
+                    </li>
+                    {#if urlFilter.mealDate === "undated"}
+                      <ul>
+                        {#each undatedMeals as undatedMeal (undatedMeal.id)}
+                          {#each undatedMeal.recipes as mealRecipe, recipeIndex (mealRecipe.recipeUuid + "-" + recipeIndex)}
+                            {const recipe = $derived(
+                              recipesDetails.find(
+                                (r) => r.id === mealRecipe.recipeUuid,
+                              ),
+                            )}
+                            {#if recipe}
+                              <li>
+                                <button
+                                  class="btn btn-sm mb-1 ml-4 justify-start {urlFilter.recipeUuid ===
+                                  mealRecipe.recipeUuid
+                                    ? 'btn-accent'
+                                    : 'btn-soft btn-warning'}"
+                                  onclick={() => {
+                                    if (
+                                      urlFilter.recipeUuid ===
+                                      mealRecipe.recipeUuid
+                                    ) {
+                                      clearAllFilters();
+                                    } else {
+                                      setFilterRecipe(
+                                        mealRecipe.recipeUuid,
+                                        "undated",
+                                      );
+                                    }
+                                  }}
+                                >
+                                  <span class="truncate text-left text-wrap">
+                                    {recipeDisplayName(recipe)}
+                                  </span>
+                                </button>
+                              </li>
+                            {/if}
+                          {/each}
                         {/each}
-                      {/if}
-                    {/each}
-                  </div>
-                  {#if hasActiveFilter}
+                      </ul>
+                    {/if}
+                  {/if}
+                </ul>
+
+                {#if hasActiveFilter}
+                  <div class="my-4">
                     <button
-                      class="btn btn-block btn-dash my-5"
+                      class="btn btn-block btn-dash btn-primary"
                       onclick={clearAllFilters}
                       aria-label="Afficher toutes les recettes"
                     >
-                      <Eye class="h-4 w-4" />
+                      <Eye size={18} />
                       Afficher toutes les recettes
                     </button>
+                  </div>
+                {/if}
+              </LeftPanel>
+            </div>
+
+            <!-- Contenu principal, à droite de la sidebar sticky -->
+            <div class="min-w-0 flex-1">
+              <PageContent>
+                {@render eventHeader()}
+
+                {#if loading}
+                  <!-- Skeleton de l'en-tête -->
+                  <div class="mb-8 space-y-4 print:hidden">
+                    <div
+                      class="flex flex-wrap items-center justify-between gap-4"
+                    >
+                      <div class="space-y-2">
+                        <div class="skeleton h-6 w-64"></div>
+                        <div class="skeleton h-4 w-48"></div>
+                      </div>
+                    </div>
+                    <div class="flex justify-end p-4">
+                      <div class="skeleton h-10 w-3/4"></div>
+                    </div>
+                  </div>
+
+                  <!-- Skeleton des cartes de recettes -->
+                  <div class="space-y-10 print:hidden">
+                    {#each Array(3) as _, i (i)}
+                      <div class="space-y-6">
+                        <!-- Skeleton de l'en-tête de repas -->
+                        <div
+                          class="card bg-accent/20 flex flex-row items-center justify-center gap-6 p-4"
+                        >
+                          <div class="skeleton h-6 w-32"></div>
+                          <div class="skeleton h-6 w-20"></div>
+                          <div class="skeleton h-8 w-16 rounded-full"></div>
+                          <div class="skeleton h-8 w-16 rounded-full"></div>
+                        </div>
+
+                        <!-- Skeleton de la carte de recette -->
+                        <div class="card bg-base-100 shadow-xl">
+                          <div class="card-body">
+                            <div class="flex justify-between">
+                              <div class="flex-1">
+                                <div class="mb-4">
+                                  <div class="skeleton mb-2 h-8 w-3/4"></div>
+                                  <div class="flex gap-2">
+                                    <div
+                                      class="skeleton h-5 w-20 rounded-full"
+                                    ></div>
+                                    <div
+                                      class="skeleton h-5 w-16 rounded-full"
+                                    ></div>
+                                  </div>
+                                </div>
+
+                                <!-- Skeleton des métadonnées -->
+                                <div class="mb-4 flex flex-wrap gap-4 text-sm">
+                                  <div class="skeleton h-4 w-24"></div>
+                                  <div class="skeleton h-4 w-24"></div>
+                                  <div class="skeleton h-4 w-24"></div>
+                                </div>
+
+                                <!-- Skeleton des ingrédients -->
+                                <div class="mb-6">
+                                  <h3
+                                    class="mb-2 flex items-center gap-2 font-semibold"
+                                    aria-label="Chargement des ingrédients"
+                                  >
+                                    <div class="skeleton h-5 w-6"></div>
+                                    <div class="skeleton h-5 w-32"></div>
+                                  </h3>
+                                  <div class="space-y-2">
+                                    {#each Array(4) as _, j (j)}
+                                      <div class="skeleton h-4 w-full"></div>
+                                    {/each}
+                                  </div>
+                                </div>
+
+                                <!-- Skeleton de la préparation -->
+                                <div>
+                                  <h3
+                                    class="mb-2 flex items-center gap-2 font-semibold"
+                                    aria-label="Chargement de la préparation"
+                                  >
+                                    <div class="skeleton h-5 w-6"></div>
+                                    <div class="skeleton h-5 w-32"></div>
+                                  </h3>
+                                  <div class="space-y-2">
+                                    {#each Array(3) as _, k (k)}
+                                      <div class="flex gap-2">
+                                        <div
+                                          class="skeleton h-4 w-6 shrink-0"
+                                        ></div>
+                                        <div class="skeleton h-4 w-full"></div>
+                                      </div>
+                                    {/each}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {:else if error}
+                  <div class="alert alert-error">
+                    <div>
+                      <h3 class="font-bold">Erreur</h3>
+                      <div>{error}</div>
+                    </div>
+                  </div>
+                {:else if eventName}
+                  <!-- Grille des recettes -->
+                  {#if urlFilter.ingredient}
+                    <!-- Mode recherche par ingrédient : afficher les recettes filtrées -->
+                    {#if filteredRecipes.length === 0}
+                      <div
+                        class="border-base-300 bg-base-100 rounded-xl border p-8 text-center print:hidden"
+                      >
+                        <p class="text-base-content/60 text-lg">
+                          Aucune recette ne contient l'ingrédient "{urlFilter.ingredient}".
+                        </p>
+                      </div>
+                    {:else}
+                      <div class="space-y-8 print:space-y-0">
+                        {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
+                          {const recipesMatchingSearch = $derived(
+                            meal.recipes.filter((mr: any) =>
+                              filteredRecipes.some(
+                                (fr) => fr.id === mr.recipeUuid,
+                              ),
+                            ),
+                          )}
+                          {#if recipesMatchingSearch.length > 0}
+                            <!-- Date break / Mise de côté header -->
+                            <div
+                              id="meal-{meal.date || 'undated'}"
+                              class="card my-4 flex flex-row items-center justify-center gap-6 px-4 py-2 font-black print:hidden {meal.date
+                                ? 'bg-accent text-accent-content'
+                                : 'bg-warning/20 text-warning-content'}"
+                            >
+                              {#if meal.date}
+                                <div class="">
+                                  {formatDateWdDayMonth(meal.date)}
+                                </div>
+                                <div>{extractTime(meal.date)}</div>
+                              {:else}
+                                <div class="flex items-center gap-2">
+                                  <span>📌</span>
+                                  <span>Mise de côté</span>
+                                </div>
+                              {/if}
+                              <div class="badge badge-outline">
+                                <Utensils class="size-4" />
+                                {meal.guests}
+                              </div>
+                              <div class="badge badge-outline">
+                                <CookingPot class="size-4" />
+                                {recipesMatchingSearch.length}
+                              </div>
+                            </div>
+
+                            <!-- Recettes qui correspondent à la recherche -->
+                            {#each recipesMatchingSearch as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
+                              {const recipe = $derived(
+                                recipesDetails.find(
+                                  (r) => r.id === mealRecipe.recipeUuid,
+                                ),
+                              )}
+                              <div class="page-break-after mb-8">
+                                {#if recipe}
+                                  <EventRecipeCard
+                                    {recipe}
+                                    {meal}
+                                    {mealRecipe}
+                                    {totalGuests}
+                                    eventId={eventId ?? undefined}
+                                    canEdit={canEditRecipe(recipe)}
+                                    canAdjust={!!canEdit}
+                                    {mergedTargetsByRef}
+                                    onForkRequest={openForkModal}
+                                    onVariantsRequest={openVariantsDrawer}
+                                    onAdjustRequest={openMealAdjustDrawer}
+                                  />
+                                {/if}
+                              </div>
+                            {/each}
+                          {/if}
+                        {/each}
+                      </div>
+                    {/if}
+                  {:else}
+                    <!-- Mode normal : afficher les repas filtrés par meal/recette -->
+                    {#if filteredMeals.length === 0 && urlFilter.mealDate}
+                      <div
+                        class="border-base-300 bg-base-100 rounded-xl border p-8 text-center"
+                      >
+                        <p class="text-base-content/60 text-lg">
+                          Aucune recette ne correspond aux filtres sélectionnés.
+                        </p>
+                        <button
+                          class="btn btn-primary mt-4"
+                          onclick={clearAllFilters}
+                        >
+                          Réinitialiser les filtres
+                        </button>
+                      </div>
+                    {:else}
+                      <div class="space-y-10 print:space-y-0">
+                        {#each visibleMeals as meal, mealIndex (meal.id || mealIndex)}
+                          {const mealRecipesToDisplay = $derived(
+                            urlFilter.recipeUuid
+                              ? meal.recipes.filter(
+                                  (mr: any) =>
+                                    mr.recipeUuid === urlFilter.recipeUuid,
+                                )
+                              : meal.recipes,
+                          )}
+
+                          {#if mealRecipesToDisplay.length > 0}
+                            <!-- Date break / Mise de côté header -->
+                            <div
+                              id="meal-{meal.date || 'undated'}"
+                              class="card my-4 flex flex-row flex-wrap items-center justify-center gap-4 p-2 font-black shadow-lg sm:gap-6 sm:px-4 sm:py-2 print:hidden {meal.date
+                                ? 'bg-primary text-primary-content'
+                                : 'bg-warning/80 text-warning-content'}"
+                            >
+                              {#if meal.date}
+                                <div class="">
+                                  {formatDateWdDayMonth(meal.date)}
+                                </div>
+                                <div>{extractTime(meal.date)}</div>
+                              {:else}
+                                <div class="flex items-center gap-2">
+                                  <span>📌</span>
+                                  <span>Mise de côté</span>
+                                </div>
+                              {/if}
+                              <div class="badge badge-outline">
+                                <Utensils class="size-4" />
+                                {meal.guests}
+                              </div>
+                              <div class="badge badge-outline">
+                                <CookingPot class="size-4" />
+                                {mealRecipesToDisplay.length}
+                              </div>
+                            </div>
+
+                            <!-- Recettes -->
+                            {#each mealRecipesToDisplay as mealRecipe, recipeIndex ((meal.id || mealIndex) + "-" + mealRecipe.recipeUuid + "-" + recipeIndex)}
+                              {const recipe = $derived(
+                                recipesDetails.find(
+                                  (r) => r.id === mealRecipe.recipeUuid,
+                                ),
+                              )}
+                              <div class="page-break-after">
+                                {#if recipe}
+                                  <EventRecipeCard
+                                    {recipe}
+                                    {meal}
+                                    {mealRecipe}
+                                    {totalGuests}
+                                    eventId={eventId ?? undefined}
+                                    canEdit={canEditRecipe(recipe)}
+                                    canAdjust={!!canEdit}
+                                    {mergedTargetsByRef}
+                                    onForkRequest={openForkModal}
+                                    onVariantsRequest={openVariantsDrawer}
+                                    onAdjustRequest={openMealAdjustDrawer}
+                                  />
+                                {/if}
+                              </div>
+                            {/each}
+                          {/if}
+                        {/each}
+                      </div>
+                      {#if hasActiveFilter}
+                        <button
+                          class="btn btn-block btn-dash my-5"
+                          onclick={clearAllFilters}
+                          aria-label="Afficher toutes les recettes"
+                        >
+                          <Eye class="h-4 w-4" />
+                          Afficher toutes les recettes
+                        </button>
+                      {/if}
+                    {/if}
+                  {/if}
+
+                  <!-- Sentinelle pour lazy loading -->
+                  {#if paginatedMeals.length < mealsToPaginate.length}
+                    <div
+                      bind:this={sentinel}
+                      class="py-8 text-center print:hidden"
+                    >
+                      <span class="loading loading-md loading-spinner"></span>
+                    </div>
+                  {/if}
+
+                  <!-- Message si pas de recettes du tout -->
+                  {#if !urlFilter.ingredient && recipesDetails.length === 0 && !loading}
+                    <div
+                      class="border-base-300 bg-base-100 my-10 rounded-xl border p-8 text-center"
+                    >
+                      <p class="text-base-content/60 text-lg">
+                        Aucune recette n'a encore été ajoutée à cet événement.
+                      </p>
+                    </div>
                   {/if}
                 {/if}
-              {/if}
-
-              <!-- Sentinelle pour lazy loading -->
-              {#if paginatedMeals.length < mealsToPaginate.length}
-                <div bind:this={sentinel} class="py-8 text-center print:hidden">
-                  <span class="loading loading-md loading-spinner"></span>
-                </div>
-              {/if}
-
-              <!-- Message si pas de recettes du tout -->
-              {#if !urlFilter.ingredient && recipesDetails.length === 0 && !loading}
-                <div
-                  class="border-base-300 bg-base-100 my-10 rounded-xl border p-8 text-center"
-                >
-                  <p class="text-base-content/60 text-lg">
-                    Aucune recette n'a encore été ajoutée à cet événement.
-                  </p>
-                </div>
-              {/if}
-            {/if}
-          </PageContent>
-        </div>
-      </div>
-    {/if}
-  {/if}
-</div>
+              </PageContent>
+            </div>
+          </div>
+        {/if}
+      {/if}
+    </div>
+  {/snippet}
+  {#snippet side()}
+    <DocumentsPanel />
+  {/snippet}
+</ResizableSidePanel>
 
 {#if forkRecipeTarget}
   <ForkReasonModal

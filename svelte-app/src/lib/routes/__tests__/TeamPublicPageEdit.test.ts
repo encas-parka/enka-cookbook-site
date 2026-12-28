@@ -1055,3 +1055,43 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
     );
   });
 });
+
+describe("TeamPublicPageEdit — dirty dérivé (canon)", () => {
+  it("focus puis blur sans saisie : formulaire propre", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const nameInput = field<HTMLInputElement>(target, "public-page-name");
+    nameInput.focus();
+    nameInput.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    flushSync();
+
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+    expect(action(target, "toggle-publish").disabled).toBe(false);
+    const guard = routerMock.state.guard;
+    expect(guard).toBeTypeOf("function");
+    expect(guard!()).toBe(true);
+  });
+
+  it("saisie puis retour à la valeur d'origine : formulaire propre", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const nameInput = field<HTMLInputElement>(target, "public-page-name");
+    const original = nameInput.value;
+    setInputValue(nameInput, "Valeur temporaire");
+    flushSync();
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    setInputValue(nameInput, original);
+    flushSync();
+    expect(action(actions, "public-page-save").disabled).toBe(true);
+    expect(action(target, "toggle-publish").disabled).toBe(false);
+  });
+});

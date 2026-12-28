@@ -9,8 +9,10 @@
    *
    * Desktop : deux zones côte à côte ; le panneau est une carte collée sous la
    * navbar, de la hauteur de son contenu, plafonnée au viewport et scrollable —
-   * `sideHeight="fill"` le fait au contraire remplir la hauteur du viewport sous
-   * la navbar. Le wrapper du panneau est `self-stretch` (et non `self-start`)
+   * `sideHeight="fill"` en fait un panneau à plat qui remplit la hauteur du
+   * viewport sous la navbar (sans bordure, coins arrondis ni ombre, pour ne pas
+   * lire comme une carte posée dans le panneau). Le wrapper du panneau est
+   * `self-stretch` (et non `self-start`)
    * pour que le `sticky` du panneau ait une course dans la page : sinon le
    * panneau défile avec le contenu.
    * Mobile : le contenu principal est masqué, le panneau occupe la largeur et
@@ -37,8 +39,9 @@
     resizerLabel?: string;
     /**
      * Hauteur du panneau sur desktop : `content` (défaut) = carte à la hauteur
-     * de son contenu, plafonnée au viewport ; `fill` = pleine hauteur sous la
-     * navbar (le contenu du panneau remplit tout l'espace disponible).
+     * de son contenu, plafonnée au viewport (coins arrondis, bordure, ombre) ;
+     * `fill` = panneau à plat de pleine hauteur sous la navbar (sans bordure,
+     * coins arrondis ni ombre), le contenu remplit tout l'espace disponible.
      */
     sideHeight?: "content" | "fill";
   }
@@ -59,7 +62,7 @@
 
   const sideScrollClass = $derived(
     sideHeight === "fill"
-      ? "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:border lg:shadow-lg"
+      ? "bg-base-100 sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain"
       : "bg-base-100/80 lg:rounded-box lg:border-line sticky top-12 h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain lg:h-auto lg:max-h-[calc(100dvh-4rem)] lg:border lg:shadow-lg",
   );
 

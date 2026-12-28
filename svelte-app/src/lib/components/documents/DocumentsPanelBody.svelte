@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Corps du panneau documents : liste des docs de la page puis aperçu ou
-   * éditeur du document sélectionné. Partagé par le drawer desktop et la
+   * éditeur du document sélectionné. Partagé par le panneau desktop et la
    * modale mobile ; ni URL, ni navbar, ni status bar.
    */
   import { FileText, ArrowRight } from "@lucide/svelte";
@@ -16,7 +16,7 @@
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Props {
-    /** La modale fournit déjà son padding ; le drawer garde le sien. */
+    /** La modale fournit déjà son padding ; le panneau garde le sien. */
     padded?: boolean;
   }
 

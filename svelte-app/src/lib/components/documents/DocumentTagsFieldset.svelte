@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Sélecteur « Lier aux pages » partagé entre la page d'édition événement et
-   * l'éditeur du tiroir. Aucune logique de route ni de session : le champ est
+   * l'éditeur du panneau. Aucune logique de route ni de session : le champ est
    * bindable, l'hôte possède le brouillon.
    */
   import { PAGE_TAGS, PAGE_TAG_LABELS } from "$lib/documents/page-tags";

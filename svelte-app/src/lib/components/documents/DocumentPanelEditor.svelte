@@ -1,12 +1,12 @@
 <script lang="ts">
   /**
-   * Édition d'un document dans le tiroir. Le montage du composant EST le geste
+   * Édition d'un document dans le panneau. Le montage du composant EST le geste
    * explicite : la session charge puis prend le bail. Aperçu par défaut côté
    * panneau, aucun appel réseau de verrou tant que ce composant n'existe pas.
    *
    * Toute sortie (croix, Échap, backdrop, changement de doc, Annuler) passe par
    * la garde enregistrée sur `documentsAccess` : brouillon sale → confirmation
-   * inline dans le tiroir ; propre → libération directe. Aucune URL, navbar ou
+   * inline dans le panneau ; propre → libération directe. Aucune URL, navbar ou
    * status bar écrite depuis ici.
    */
   import { onDestroy, onMount, untrack } from "svelte";
@@ -86,7 +86,7 @@
     session.scheduleAutosave();
   }
 
-  // Garde unique : la sortie du tiroir et le changement de doc passent ici.
+  // Garde unique : la sortie du panneau et le changement de doc passent ici.
   $effect(() =>
     documentsAccess.registerCloseGuard(
       () =>

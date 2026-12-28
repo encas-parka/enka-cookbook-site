@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Pied d'actions du panneau documents, partagé par le drawer desktop et la
+   * Pied d'actions du panneau documents, partagé par le panneau desktop et la
    * modale mobile. En aperçu : Nouveau à gauche, Éditer à droite. En édition :
    * les actions enregistrées par `DocumentPanelEditor` (Annuler / Enregistrer,
    * garde et état de sauvegarde portés par l'éditeur) — une seule surface,

@@ -22,7 +22,7 @@ export interface DocumentsAccessConfig {
   canEdit: boolean;
 }
 
-/** Actions exposées par l'éditeur au pied partagé (drawer et modale). */
+/** Actions exposées par l'éditeur au pied partagé (panneau et modale). */
 export interface DocumentsEditActions {
   readonly valid: boolean;
   readonly dirty: boolean;
@@ -41,11 +41,11 @@ class DocumentsAccessStore {
   #config = $state.raw<DocumentsAccessConfig | null>(null);
   #isOpen = $state(false);
   #selectedDocId = $state<string | null>(null);
-  /** Mode local du panneau, partagé par le drawer et la modale mobile. */
+  /** Mode local du panneau, partagé par le panneau desktop et la modale mobile. */
   #editingDocId = $state<string | null>(null);
   #token = 0;
   #registeredKey: string | null = null;
-  /** Intercepteur de sortie (éditeur du tiroir) : décide de la confirmation. */
+  /** Intercepteur de sortie (éditeur du panneau) : décide de la confirmation. */
   #closeGuard: (() => Promise<boolean>) | null = null;
   #guardToken = 0;
   /** Surface d'actions de l'éditeur, une seule par surface montée. */
@@ -176,12 +176,12 @@ class DocumentsAccessStore {
     return this.#closeGuard ? this.#closeGuard() : true;
   }
 
-  /** Sortie d'édition sans fermer le tiroir (retour à l'aperçu). */
+  /** Sortie d'édition sans fermer le panneau (retour à l'aperçu). */
   requestExit(): Promise<boolean> {
     return this.#runGuard();
   }
 
-  /** Fermeture du tiroir (croix, Échap, backdrop) : garde puis fermeture. */
+  /** Fermeture du panneau (croix, fond de la modale mobile) : garde puis fermeture. */
   async requestClose(): Promise<boolean> {
     if (!this.#isOpen) return false;
     const proceed = await this.#runGuard();

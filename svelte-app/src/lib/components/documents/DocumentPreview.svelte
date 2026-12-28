@@ -8,7 +8,7 @@
    * est propre à la page, rendu sous la rangée du titre (badges de tags côté
    * équipe, rien côté événement).
    *
-   * `compact` est réservé au tiroir : marges réduites et carte qui occupe la
+   * `compact` est réservé au panneau : marges réduites et carte qui occupe la
    * hauteur disponible. Les pages gardent le rendu historique par défaut.
    */
   interface Props {

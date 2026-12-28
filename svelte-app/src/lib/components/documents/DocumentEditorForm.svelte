@@ -15,7 +15,7 @@
     canEdit: boolean;
     maxLength: number;
     titleMaxLength?: number;
-    /** Transmis à la surface Tiptap (le tiroir utilise une surface compacte). */
+    /** Transmis à la surface Tiptap (le panneau utilise une surface compacte). */
     contentClass?: string;
     between?: Snippet;
   }

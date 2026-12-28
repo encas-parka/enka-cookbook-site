@@ -4,12 +4,26 @@
    * partagés avec la modale mobile. Aperçu par défaut, aucune acquisition de
    * bail tant que l'éditeur n'est pas monté.
    */
-  import { PanelRightClose, X } from "@lucide/svelte";
+  import { ArrowUpRight, X } from "@lucide/svelte";
+  import { tooltip } from "$lib/attachments/tooltip.svelte";
+  import { navigate } from "$lib/router";
   import { documentsAccess } from "$lib/documents/documents-access.svelte";
   import DocumentsPanelBody from "./DocumentsPanelBody.svelte";
   import DocumentsPanelFooter from "./DocumentsPanelFooter.svelte";
 
   const title = $derived(documentsAccess.title);
+  const selected = $derived(documentsAccess.selectedDoc);
+  const config = $derived(documentsAccess.config);
+
+  // Lien vers la page du document : en édition, la garde de sortie du panneau
+  // décide (brouillon sale → confirmation) avant de quitter la page.
+  async function openDocumentPage(event: MouseEvent): Promise<void> {
+    event.preventDefault();
+    if (!selected || !config) return;
+    const proceed = await documentsAccess.requestExit();
+    if (!proceed) return;
+    navigate(`/event/${config.eventId}/document/${selected.id}`);
+  }
 </script>
 
 <div class="bg-base-100 flex h-full min-h-0 flex-col">
@@ -23,6 +37,21 @@
     >
       <X class="size-5 shrink-0" />
     </button>
+    {#if selected && config}
+      <a
+        class="btn btn-ghost btn-sm btn-circle"
+        href={`/event/${config.eventId}/document/${selected.id}`}
+        aria-label="Ouvrir la page du document"
+        data-action="panel-open-page"
+        {@attach tooltip({
+          text: "Ouvrir la page du document",
+          placement: "bottom",
+        })}
+        onclick={openDocumentPage}
+      >
+        <ArrowUpRight class="size-5 shrink-0" aria-hidden="true" />
+      </a>
+    {/if}
   </div>
 
   <DocumentsPanelBody />

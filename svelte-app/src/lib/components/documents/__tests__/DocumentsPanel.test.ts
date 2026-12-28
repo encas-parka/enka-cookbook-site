@@ -254,6 +254,41 @@ describe("DocumentsPanel", () => {
     expect(target.querySelector('[data-action="panel-create"]')).toBeNull();
   });
 
+  it("l'en-tête mène à la page du document sélectionné", async () => {
+    const target = mountPanel();
+    expect(
+      target
+        .querySelector('[data-action="panel-open-page"]')
+        ?.getAttribute("href"),
+    ).toBe("/event/evt1/document/new");
+
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-doc-id="old"]'),
+    );
+    expect(
+      target
+        .querySelector('[data-action="panel-open-page"]')
+        ?.getAttribute("href"),
+    ).toBe("/event/evt1/document/old");
+  });
+
+  it("lien en-tête : brouillon sale → confirmation, pas de sortie", async () => {
+    ctx.dirty = true;
+    const target = mountPanel();
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-action="panel-edit"]'),
+    );
+    const link = target.querySelector<HTMLAnchorElement>(
+      '[data-action="panel-open-page"]',
+    );
+    if (!link) throw new Error("Lien introuvable");
+    link.click();
+    await waitForTick(4);
+    flushSync();
+
+    expect(target.querySelector('[role="alertdialog"]')).not.toBeNull();
+  });
+
   it("Enregistrer ramène à l'aperçu", async () => {
     ctx.dirty = true;
     const target = mountPanel();

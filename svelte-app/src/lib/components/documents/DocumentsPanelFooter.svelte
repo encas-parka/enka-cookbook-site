@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
    * Pied d'actions du panneau documents, partagé par le panneau desktop et la
-   * modale mobile. En aperçu : Nouveau à gauche, Éditer à droite. En édition :
-   * les actions enregistrées par `DocumentPanelEditor` (Annuler / Enregistrer,
-   * garde et état de sauvegarde portés par l'éditeur) — une seule surface,
-   * sans doublon de barre dans le corps.
+   * modale mobile. En aperçu : Nouveau à gauche, Éditer à droite. En édition
+   * ou en création : les actions enregistrées par l'éditeur ou le créateur
+   * (Annuler / Enregistrer ou Créer, garde et état de sauvegarde portés par
+   * l'hôte) — une seule surface, sans doublon de barre dans le corps.
    */
   import { Plus, Pencil, Save, XCircle } from "@lucide/svelte";
   import { documentsAccess } from "$lib/documents/documents-access.svelte";
@@ -19,6 +19,7 @@
   const config = $derived(documentsAccess.config);
   const selected = $derived(documentsAccess.selectedDoc);
   const actions = $derived(documentsAccess.editActions);
+  const creating = $derived(documentsAccess.creating);
   const rootClass = $derived(
     bare
       ? "flex shrink-0 flex-wrap items-center gap-2"
@@ -48,19 +49,20 @@
           {:else}
             <Save class="h-4 w-4" />
           {/if}
-          Enregistrer
+          {actions.submitLabel ?? "Enregistrer"}
         </button>
       </div>
-    {:else}
+    {:else if !creating}
       {#if config.canEdit}
-        <a
+        <button
+          type="button"
           class="btn btn-primary btn-sm"
           data-action="panel-create"
-          href={`/event/${config.eventId}/document/create?tag=${config.tag}`}
+          onclick={() => void documentsAccess.startCreate()}
         >
           <Plus class="size-4 shrink-0" />
           Nouveau
-        </a>
+        </button>
       {/if}
       {#if selected && config.canEdit}
         <div class="ml-auto flex items-center gap-2">

@@ -22,11 +22,13 @@ export interface DocumentsAccessConfig {
   canEdit: boolean;
 }
 
-/** Actions exposées par l'éditeur au pied partagé (panneau et modale). */
+/** Actions exposées par l'éditeur ou le créateur au pied partagé. */
 export interface DocumentsEditActions {
   readonly valid: boolean;
   readonly dirty: boolean;
   readonly saving: boolean;
+  /** Libellé du bouton de soumission (défaut « Enregistrer »). */
+  readonly submitLabel?: string;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -43,6 +45,8 @@ class DocumentsAccessStore {
   #selectedDocId = $state<string | null>(null);
   /** Mode local du panneau, partagé par le panneau desktop et la modale mobile. */
   #editingDocId = $state<string | null>(null);
+  /** Mode création du panneau : le document n'existe pas encore, aucun bail. */
+  #creating = $state(false);
   #token = 0;
   #registeredKey: string | null = null;
   /** Intercepteur de sortie (éditeur du panneau) : décide de la confirmation. */
@@ -79,6 +83,10 @@ class DocumentsAccessStore {
     return this.#editingDocId;
   }
 
+  get creating(): boolean {
+    return this.#creating;
+  }
+
   /** Le montage de l'éditeur est le geste explicite : aucun bail avant ici. */
   startEdit(docId: string): void {
     if (this.#config?.canEdit && this.docs.some((doc) => doc.id === docId)) {
@@ -90,6 +98,39 @@ class DocumentsAccessStore {
     this.#editingDocId = null;
     this.#editActions = null;
     this.#actionsToken++;
+  }
+
+  /**
+   * Ouvre la surface en création, même sans document sur la page — cas où
+   * `open()` refuse. La garde de sortie passe d'abord : créer depuis une
+   * édition au brouillon sale demande confirmation. Aucun bail n'est pris : le
+   * document n'existe pas encore.
+   */
+  async startCreate(): Promise<boolean> {
+    if (!this.#config?.canEdit) return false;
+    const proceed = await this.#runGuard();
+    if (!proceed) return false;
+    this.#creating = true;
+    this.#editingDocId = null;
+    this.#isOpen = true;
+    return true;
+  }
+
+  exitCreate(): void {
+    this.#creating = false;
+    this.#editActions = null;
+    this.#actionsToken++;
+  }
+
+  /**
+   * Fin de création : le nouveau document devient la sélection, retour à
+   * l'aperçu. La sélection par id ne dépend pas du moment où le bridge Dexie
+   * publie le document — `selectedDoc` le résout dès qu'il est dans la vue.
+   */
+  finishCreate(doc: Teamdocs): void {
+    this.exitCreate();
+    this.#selectedDocId = doc.id;
+    documentsSeen.markSeen(doc, globalState.userId || "");
   }
 
   get editActions(): DocumentsEditActions | null {
@@ -138,6 +179,7 @@ class DocumentsAccessStore {
       this.#isOpen = false;
       this.#selectedDocId = null;
       this.#editingDocId = null;
+      this.#creating = false;
     }
     return () => {
       if (this.#token === token) {
@@ -146,6 +188,7 @@ class DocumentsAccessStore {
         this.#isOpen = false;
         this.#selectedDocId = null;
         this.#editingDocId = null;
+        this.#creating = false;
       }
     };
   }
@@ -163,6 +206,7 @@ class DocumentsAccessStore {
   close(): void {
     this.#isOpen = false;
     this.#editingDocId = null;
+    this.#creating = false;
   }
 
   /**
@@ -203,6 +247,7 @@ class DocumentsAccessStore {
     if (!proceed) return false;
     this.select(docId);
     this.#editingDocId = null;
+    this.#creating = false;
     return true;
   }
 
@@ -220,6 +265,7 @@ class DocumentsAccessStore {
     this.#isOpen = false;
     this.#selectedDocId = null;
     this.#editingDocId = null;
+    this.#creating = false;
     this.#editActions = null;
     this.#actionsToken++;
     this.#guardToken++;

@@ -213,15 +213,16 @@
         </a>
       {/if}
       {#if canEdit}
-        <a
+        <button
+          type="button"
           class="btn btn-soft btn-primary border-primary/30 btn-sm shrink-0"
           data-action="create-document"
-          href={`/event/${eventId}/document/create?tag=${tag}`}
           aria-label={`Nouveau document ${tagLabel}`}
+          onclick={() => void documentsAccess.startCreate()}
         >
           <Plus class="size-3 shrink-0" />
           <span class="hidden sm:inline">Nouveau</span>
-        </a>
+        </button>
       {/if}
     </div>
   </div>

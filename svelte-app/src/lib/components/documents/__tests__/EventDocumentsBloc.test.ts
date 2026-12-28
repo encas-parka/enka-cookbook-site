@@ -42,6 +42,7 @@ vi.mock("$lib/stores/TeamdocsStore.svelte", () => ({
 
 import EventDocumentsBloc from "../EventDocumentsBloc.svelte";
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import {
   makeTeamdocsRecord,
   TEST_EVENT_ID,
@@ -157,18 +158,23 @@ describe("EventDocumentsBloc", () => {
     expect(target.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
   });
 
-  it("Nouveau est un lien de création porteur du tag et de data-action", () => {
+  it("Nouveau ouvre la surface des documents en création", async () => {
     const target = mountSvelte(EventDocumentsBloc, PROPS);
 
-    const create = target.querySelector<HTMLAnchorElement>(
+    const create = target.querySelector<HTMLButtonElement>(
       '[data-action="create-document"]',
     );
-    expect(create?.getAttribute("href")).toBe(
-      `/event/${TEST_EVENT_ID}/document/create?tag=produit`,
-    );
+    expect(create?.tagName).toBe("BUTTON");
     expect(create?.getAttribute("aria-label")).toBe(
       "Nouveau document Produits",
     );
+
+    create?.click();
+    await waitForTick(2);
+    flushSync();
+
+    expect(documentsAccess.isOpen).toBe(true);
+    expect(documentsAccess.creating).toBe(true);
   });
 
   it("non-éditeur : les documents et Tout voir restent visibles, Nouveau est gaté", () => {

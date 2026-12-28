@@ -21,6 +21,7 @@
   } from "$lib/documents/document-edit-session.svelte";
   import DocumentEditorForm from "./DocumentEditorForm.svelte";
   import DocumentTagsFieldset from "./DocumentTagsFieldset.svelte";
+  import DocumentDraftConfirm from "./DocumentDraftConfirm.svelte";
 
   interface Props {
     docId: string;
@@ -230,29 +231,11 @@
   </div>
 
   {#if showConfirm}
-    <div
-      class="alert alert-warning alert-soft max-md:alert-vertical m-3 mb-0 flex-col items-start gap-2"
-      role="alertdialog"
-      aria-label="Quitter sans enregistrer"
-    >
-      <span class="text-sm">
-        Vous avez des modifications non enregistrées. Voulez-vous quitter sans
-        sauvegarder ?
-      </span>
-      <div class="flex flex-wrap gap-2">
-        <button
-          class="btn btn-sm btn-outline max-md:btn-block"
-          onclick={() => answerConfirm(false)}
-        >
-          Continuer l'édition
-        </button>
-        <button
-          class="btn btn-warning btn-sm max-md:btn-block"
-          onclick={() => answerConfirm(true)}
-        >
-          Quitter sans sauvegarder
-        </button>
-      </div>
-    </div>
+    <DocumentDraftConfirm
+      message="Vous avez des modifications non enregistrées. Voulez-vous quitter sans sauvegarder ?"
+      stayLabel="Continuer l'édition"
+      onStay={() => answerConfirm(false)}
+      onLeave={() => answerConfirm(true)}
+    />
   {/if}
 </div>

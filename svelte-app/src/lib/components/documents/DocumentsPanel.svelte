@@ -14,6 +14,7 @@
   const title = $derived(documentsAccess.title);
   const selected = $derived(documentsAccess.selectedDoc);
   const config = $derived(documentsAccess.config);
+  const creating = $derived(documentsAccess.creating);
 
   // Lien vers la page du document : en édition, la garde de sortie du panneau
   // décide (brouillon sale → confirmation) avant de quitter la page.
@@ -29,15 +30,8 @@
 <div class="bg-base-100 flex h-full min-h-0 flex-col">
   <div class="border-line flex shrink-0 items-center gap-2 border-b px-2 py-2">
     <h2 class="min-w-0 flex-1 truncate text-base font-semibold">{title}</h2>
-    <button
-      type="button"
-      class="btn btn-ghost btn-sm btn-circle"
-      aria-label="Replier le panneau des documents"
-      onclick={() => void documentsAccess.requestClose()}
-    >
-      <X class="size-5 shrink-0" />
-    </button>
-    {#if selected && config}
+
+    {#if selected && config && !creating}
       <a
         class="btn btn-ghost btn-sm btn-circle"
         href={`/event/${config.eventId}/document/${selected.id}`}
@@ -52,6 +46,14 @@
         <ArrowUpRight class="size-5 shrink-0" aria-hidden="true" />
       </a>
     {/if}
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm btn-circle"
+      aria-label="Replier le panneau des documents"
+      onclick={() => void documentsAccess.requestClose()}
+    >
+      <X class="size-5 shrink-0" />
+    </button>
   </div>
 
   <DocumentsPanelBody />

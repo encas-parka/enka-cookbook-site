@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Corps du panneau documents : liste des docs de la page puis aperçu ou
-   * éditeur du document sélectionné. Partagé par le panneau desktop et la
+   * Corps du panneau documents : liste des docs de la page puis aperçu,
+   * éditeur ou création du document. Partagé par le panneau desktop et la
    * modale mobile ; ni URL, ni navbar, ni status bar.
    */
   import { FileText, ArrowRight } from "@lucide/svelte";
@@ -13,6 +13,7 @@
   import { formatDateRelativeShort } from "$lib/utils/date-helpers";
   import DocumentPreview from "./DocumentPreview.svelte";
   import DocumentPanelEditor from "./DocumentPanelEditor.svelte";
+  import DocumentPanelCreator from "./DocumentPanelCreator.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
 
   interface Props {
@@ -32,6 +33,7 @@
   const docs = $derived(documentsAccess.docs);
   const selected = $derived(documentsAccess.selectedDoc);
   const editingDocId = $derived(documentsAccess.editingDocId);
+  const creating = $derived(documentsAccess.creating);
   // Convention des cartes dashboard : le bridge Dexie porte le cache, le
   // spinner ne masque jamais des documents présents et l'état vide n'est
   // affirmé qu'après une passe tranchée.
@@ -44,7 +46,17 @@
 </script>
 
 <div class={rootClass}>
-  {#if isLoading}
+  {#if creating && config}
+    <!-- La création occupe tout le corps : la liste des documents n'a pas de
+         rôle pendant la saisie (Annuler rend la surface à l'aperçu). -->
+    <DocumentPanelCreator
+      eventId={config.eventId}
+      tag={config.tag}
+      canEdit={config.canEdit}
+      onCreated={(doc) => documentsAccess.finishCreate(doc)}
+      onExit={() => documentsAccess.exitCreate()}
+    />
+  {:else if isLoading}
     <div class="flex justify-center" role="status">
       <span class="loading loading-spinner loading-md"></span>
     </div>

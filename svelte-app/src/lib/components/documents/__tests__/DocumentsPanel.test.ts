@@ -19,6 +19,23 @@ const ctx = vi.hoisted(() => ({
   loading: false,
   syncFailed: false as boolean | null,
   retry: vi.fn(async () => {}),
+  createEventDocument: vi.fn(
+    async (data: Partial<Teamdocs>, eventId: string): Promise<Teamdocs> => {
+      const doc = {
+        id: "createdDoc",
+        created: "2026-06-10 00:00:00.000Z",
+        updated: "2026-06-10 00:00:00.000Z",
+        title: data.title ?? "",
+        content: data.content ?? null,
+        status: "doc",
+        teamId: null,
+        eventId,
+        tags: data.tags ?? null,
+      } as Teamdocs;
+      ctx.documents = [...ctx.documents, doc];
+      return doc;
+    },
+  ),
 }));
 
 const sessionMock = vi.hoisted(() => ({
@@ -57,6 +74,7 @@ vi.mock("$lib/stores/TeamdocsStore.svelte", () => ({
       ctx.documents.filter(
         (doc) => doc.eventId === eventId && doc.tags?.includes(tag),
       ),
+    createEventDocument: ctx.createEventDocument,
   },
 }));
 
@@ -65,6 +83,16 @@ vi.mock("$lib/stores/EventsStore.svelte", () => ({
     getEventById: () => ({ id: "evt1", name: "Événement test" }),
   },
 }));
+
+vi.mock("$lib/utils/write-guard.svelte", () => ({
+  allowWrite: () => true,
+  isOnline: () => true,
+}));
+
+vi.mock("$lib/services/toast.service.svelte", async () => {
+  const { mockToastService } = await import("$lib/test/toast-stub");
+  return mockToastService();
+});
 
 vi.mock("$lib/documents/document-edit-session.svelte", () => ({
   createDocumentEditSession: () => ({
@@ -123,6 +151,7 @@ vi.mock("$lib/documents/document-edit-session.svelte", () => ({
 }));
 
 import { mountSvelte, cleanupSvelte } from "$lib/test/mount-svelte";
+import { toastStub } from "$lib/test/toast-stub";
 import { waitForTick } from "$lib/stores/__tests__/harness/wait-for-tick";
 import { makeTeamdocsRecord } from "$lib/stores/__tests__/harness/fixtures";
 import { documentsAccess } from "$lib/documents/documents-access.svelte";
@@ -161,6 +190,8 @@ describe("DocumentsPanel", () => {
     ctx.loading = false;
     ctx.syncFailed = false;
     ctx.retry.mockClear();
+    ctx.createEventDocument.mockClear();
+    toastStub.reset();
     sessionMock.tags = [];
     for (const fn of [
       sessionMock.load,
@@ -233,16 +264,15 @@ describe("DocumentsPanel", () => {
     );
   });
 
-  it("liens d'aperçu : création pré-taguée, index, Éditer est un bouton", async () => {
+  it("liens d'aperçu : index, Éditer et Nouveau sont des boutons", async () => {
     const target = mountPanel();
-    expect(
-      target
-        .querySelector('[data-action="panel-create"]')
-        ?.getAttribute("href"),
-    ).toBe("/event/evt1/document/create?tag=produit");
     expect(
       target.querySelector('[data-action="panel-all"]')?.getAttribute("href"),
     ).toBe("/event/evt1/documents");
+    expect(
+      target.querySelector<HTMLButtonElement>('[data-action="panel-create"]')
+        ?.tagName,
+    ).toBe("BUTTON");
     const edit = target.querySelector<HTMLButtonElement>(
       '[data-action="panel-edit"]',
     );
@@ -252,6 +282,57 @@ describe("DocumentsPanel", () => {
     expect(sessionMock.enterEdit).toHaveBeenCalledTimes(1);
     expect(target.querySelector('[data-action="editor-save"]')).not.toBeNull();
     expect(target.querySelector('[data-action="panel-create"]')).toBeNull();
+  });
+
+  it("création : tag de la page pré-coché, Créer écrit puis revient à l'aperçu", async () => {
+    const target = mountPanel();
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-action="panel-create"]'),
+    );
+
+    expect(documentsAccess.creating).toBe(true);
+    const titleInput = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Titre du document"]',
+    );
+    if (!titleInput) throw new Error("Champ titre introuvable");
+    titleInput.value = "Nouveau doc";
+    titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-action="editor-save"]'),
+    );
+
+    expect(ctx.createEventDocument).toHaveBeenCalledWith(
+      { title: "Nouveau doc", content: "", tags: ["produit"] },
+      "evt1",
+      expect.anything(),
+    );
+    expect(documentsAccess.creating).toBe(false);
+    expect(documentsAccess.selectedDocId).toBe("createdDoc");
+    expect(target.textContent).toContain("Nouveau doc");
+  });
+
+  it("création abandonnée sur brouillon sale : confirmation avant de quitter", async () => {
+    const target = mountPanel();
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-action="panel-create"]'),
+    );
+    const titleInput = target.querySelector<HTMLInputElement>(
+      'input[placeholder="Titre du document"]',
+    );
+    if (!titleInput) throw new Error("Champ titre introuvable");
+    titleInput.value = "Brouillon";
+    titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+
+    await clickAndSettle(
+      target.querySelector<HTMLButtonElement>('[data-action="editor-cancel"]'),
+    );
+
+    expect(target.querySelector('[role="alertdialog"]')).not.toBeNull();
+    expect(documentsAccess.creating).toBe(true);
+    expect(ctx.createEventDocument).not.toHaveBeenCalled();
   });
 
   it("l'en-tête mène à la page du document sélectionné", async () => {

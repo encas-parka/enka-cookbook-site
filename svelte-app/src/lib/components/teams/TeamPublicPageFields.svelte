@@ -116,6 +116,7 @@
         {disabled}
         aria-label="Région"
         data-role="public-page-region"
+        onchange={() => onTouch?.("public-page-region")}
       >
         <option value="">Choisir une région…</option>
         {#each TEAM_PAGE_REGIONS as option (option.slug)}
@@ -134,6 +135,7 @@
             itemToString={departmentLabel}
             onSelect={(item) => {
               department = item.label;
+              onTouch?.("public-page-department");
             }}
             placeholder="Ex : Gironde"
             ariaLabel="Département"
@@ -154,6 +156,7 @@
           {disabled}
           aria-label="Ville"
           data-role="public-page-city"
+          oninput={() => onTouch?.("public-page-city")}
         />
       </fieldset>
     </div>
@@ -174,7 +177,9 @@
         maxlength={TEAM_PAGE_SUMMARY_MAX}
         {disabled}
         aria-label="Votre cantine, en quelques mots"
-        data-role="public-page-summary"></textarea>
+        data-role="public-page-summary"
+        oninput={() => onTouch?.("public-page-summary")}
+      ></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît en tête de votre page, sur votre carte dans l'annuaire des
@@ -195,7 +200,9 @@
         maxlength={TEAM_PAGE_BODY_MAX}
         {disabled}
         aria-label="Présentation"
-        data-role="public-page-body"></textarea>
+        data-role="public-page-body"
+        oninput={() => onTouch?.("public-page-body")}
+      ></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans la section « À propos » de votre page, sous le résumé.</span
@@ -215,7 +222,9 @@
         maxlength={TEAM_PAGE_ANNONCES_MAX}
         {disabled}
         aria-label="Annonces"
-        data-role="public-page-annonces"></textarea>
+        data-role="public-page-annonces"
+        oninput={() => onTouch?.("public-page-annonces")}
+      ></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans une section « Annonces » de votre page, juste après la
@@ -242,6 +251,7 @@
           bind:checked={publicEventsEnabled}
           {disabled}
           data-role="public-page-events-toggle"
+          onchange={() => onTouch?.("public-page-events-toggle")}
         />
         <span>Afficher les prochaines cantines</span>
       </label>
@@ -268,6 +278,7 @@
           bind:checked={contactFormEnabled}
           {disabled}
           data-role="public-page-contact-toggle"
+          onchange={() => onTouch?.("public-page-contact-toggle")}
         />
         <span>Afficher le formulaire de contact</span>
       </label>
@@ -319,6 +330,7 @@
           bind:checked={replyViaContactEmail}
           {disabled}
           data-role="public-page-reply-via-email-toggle"
+          onchange={() => onTouch?.("public-page-reply-via-email-toggle")}
         />
         <span>Recevoir les réponses par email</span>
       </label>

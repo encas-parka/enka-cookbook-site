@@ -48,14 +48,7 @@
       (m) => m.id === globalState.userId || m.userId === globalState.userId,
     );
   });
-  const isOwner = $derived.by(() => {
-    if (!isMember) return false;
-    if (globalState.isTeamOwner(teamId)) return true;
-    const current = team?.members.find(
-      (m) => m.id === globalState.userId || m.userId === globalState.userId,
-    );
-    return current?.roles?.includes("owner") ?? false;
-  });
+  const isOwner = $derived(isMember && globalState.isTeamOwner(teamId));
 
   // --- Formulaire ---------------------------------------------------------
   let name = $state("");
@@ -69,7 +62,6 @@
   let contactEmail = $state("");
   let publicEventsEnabled = $state(true);
   let replyViaContactEmail = $state(false);
-  let baseline = $state("");
   let initializedFor = $state<string | null>(null);
   let saving = $state(false);
   let publishBusy = $state(false);
@@ -81,6 +73,7 @@
   } | null>(null);
   let touchedName = $state(false);
   let touchedEmail = $state(false);
+  let isDirty = $state(false);
 
   type Tab = "contenu" | "apparence";
   let activeTab = $state<Tab>("contenu");
@@ -90,7 +83,7 @@
   const loading = $derived(teamId ? teamPageStore.isLoading(teamId) : false);
   const readError = $derived(teamId ? teamPageStore.readError(teamId) : null);
 
-  const dirty = $derived(initializedFor !== null && signature() !== baseline);
+  const dirty = $derived(initializedFor !== null && isDirty);
 
   const nameValid = $derived(name.trim().length > 0);
   const contactEmailValid = $derived(
@@ -132,6 +125,7 @@
     page ? `${window.location.origin}/cantines/${page.slug}` : "",
   );
   const showActions = $derived(!!team && isOwner);
+  // debug effect removed
 
   // L'identité est notifiée au store (le store ne lit ni globalState ni
   // pb.authStore). Un changement vide son cache.
@@ -161,11 +155,11 @@
     const ready = loaded;
     const current = page;
     const member = isMember;
-    if (!id || !member || !ready || initializedFor === id) return;
+    if (!id || !member || !ready || initializedFor === id || saving) return;
     untrack(() => {
       initializedFor = id;
       fillFormFrom(current);
-      baseline = signature();
+      isDirty = false;
     });
   });
 
@@ -206,6 +200,7 @@
     contactEmail = source?.contactEmail ?? "";
     publicEventsEnabled = source?.publicEventsEnabled ?? true;
     replyViaContactEmail = source?.replyViaContactEmail ?? false;
+    isDirty = false;
   }
 
   function currentPageInput(): TeamPageInput {
@@ -231,6 +226,7 @@
   function touchField(role: string): void {
     if (role === "public-page-name") touchedName = true;
     if (role === "public-page-contact-email") touchedEmail = true;
+    isDirty = true;
   }
 
   /** Validation locale ordonnée avant écriture : nom public, puis email si formulaire actif. */
@@ -290,9 +286,10 @@
       const saved = page
         ? await teamPageStore.update(teamId, page.id, input)
         : await teamPageStore.create(teamId, input);
-      fillFormFrom(saved);
-      baseline = signature();
       initializedFor = teamId;
+      fillFormFrom(saved);
+      await tick();
+      isDirty = false;
       toastService.success(
         "Les changements sont visibles publiquement d'ici 5 minutes.",
       );

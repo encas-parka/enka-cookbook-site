@@ -848,3 +848,210 @@ describe("TeamPublicPageEdit — garde de sortie", () => {
     expect(guard!()).toBe(true);
   });
 });
+
+describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation", () => {
+  it("owner sans brouillon : bascule rendue désactivée avec raison, puis actionnable après création", async () => {
+    const fake = currentFakePb();
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const toggle = action(target, "toggle-publish");
+    expect(toggle.disabled).toBe(true);
+    expect(
+      target.querySelector('[data-role="publish-block-reason"]')?.textContent ?? "",
+    ).toContain("Enregistrez la page pour pouvoir la publier");
+
+    setInputValue(field<HTMLInputElement>(target, "public-page-city"), "Lorient");
+    setInputValue(field<HTMLInputElement>(target, "public-page-contact-email"), "equipe@example.test");
+    flushSync();
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+    action(actions, "public-page-save").click();
+
+    await vi.waitFor(() => fake.records("team_pages").length === 1);
+    for (let i = 0; i < 50; i++) {
+      flushSync();
+      if (!action(target, "toggle-publish").disabled) break;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    flushSync();
+    expect(action(target, "toggle-publish").disabled).toBe(false);
+  });
+
+  it("membre non owner : écran lisible, contrôles désactivés, hint affiché, aucune écriture", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    globalStateMock.isTeamOwner.mockReturnValue(false);
+
+    const target = mountPage(OWNER_TEAM);
+    await waitForForm(target);
+
+    expect(
+      target.querySelector('[data-role="public-page-readonly-hint"]')?.textContent ?? "",
+    ).toContain("Seuls les responsables de l'équipe peuvent modifier la page publique.");
+    expect(
+      target.querySelector('[data-role="public-page-name"]'),
+    ).not.toBeNull();
+    expect(action(target, "toggle-publish").disabled).toBe(true);
+    expect(
+      field<HTMLInputElement>(target, "public-page-name").disabled,
+    ).toBe(true);
+    expect(
+      field<HTMLInputElement>(target, "public-page-contact-email").disabled,
+    ).toBe(true);
+    expect(
+      field<HTMLTextAreaElement>(target, "public-page-summary").disabled,
+    ).toBe(true);
+    expect(target.querySelector('[data-action="public-page-save"]')).toBeNull();
+    expect(fake.records("team_pages")).toHaveLength(1);
+  });
+
+  it("onglets : navigation clavier, Enregistrer unique, garde de sortie dans l'autre onglet", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const contenuTab = target.querySelector<HTMLElement>('[data-tab="contenu"]')!;
+    const apparenceTab = target.querySelector<HTMLElement>(
+      '[data-tab="apparence"]',
+    )!;
+
+    expect(contenuTab.getAttribute("aria-selected")).toBe("true");
+    expect(
+      target.querySelector('[data-tabpanel="apparence"]'),
+    ).toBeNull();
+
+    contenuTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    flushSync();
+    await vi.waitFor(() =>
+      apparenceTab.getAttribute("aria-selected") === "true",
+    );
+    expect(
+      target.querySelector('[data-tabpanel="apparence"]'),
+    ).not.toBeNull();
+    expect(
+      target.querySelector('[data-tabpanel="contenu"]'),
+    ).toBeNull();
+
+    apparenceTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    );
+    flushSync();
+    await vi.waitFor(() =>
+      contenuTab.getAttribute("aria-selected") === "true",
+    );
+
+    contenuTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "End", bubbles: true }),
+    );
+    flushSync();
+    await vi.waitFor(() =>
+      apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    apparenceTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Home", bubbles: true }),
+    );
+    flushSync();
+    await vi.waitFor(() =>
+      contenuTab.getAttribute("aria-selected") === "true",
+    );
+
+    setInputValue(
+      field<HTMLTextAreaElement>(target, "public-page-summary"),
+      "Modifié dans l'autre onglet",
+    );
+    flushSync();
+    contenuTab.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+    flushSync();
+    await vi.waitFor(() =>
+      apparenceTab.getAttribute("aria-selected") === "true",
+    );
+    const guard = routerMock.state.guard;
+    expect(guard).toBeTypeOf("function");
+    expect(guard!()).toBe(false);
+  });
+
+  it("validation réactive : aucune erreur au chargement, erreur après interaction", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord({ name: "  " })]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    const nameInput = field<HTMLInputElement>(target, "public-page-name");
+    expect(nameInput.getAttribute("aria-invalid")).toBe("false");
+    expect(target.querySelector("#public-page-name-error")).toBeNull();
+
+    nameInput.dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    flushSync();
+    expect(nameInput.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      target.querySelector("#public-page-name-error")?.textContent,
+    ).toContain("nom public");
+  });
+
+  it("validation : bascule d'onglet et focus sur le champ invalide de l'autre onglet", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord({ name: "  " })]);
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    setInputValue(
+      field<HTMLInputElement>(target, "public-page-city"),
+      "Lorient",
+    );
+    flushSync();
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(() =>
+      apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    action(actions, "public-page-save").click();
+    await vi.waitFor(
+      () =>
+        document.activeElement ===
+        field<HTMLInputElement>(target, "public-page-name"),
+    );
+    flushSync();
+    expect(
+      target.querySelector('[data-tab="contenu"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(
+      target.querySelector('[data-tabpanel="contenu"]'),
+    ).not.toBeNull();
+  });
+
+  it("hint « d'ici 5 minutes » dans la publication et dans le toast de succès", async () => {
+    const fake = currentFakePb();
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    expect(
+      target
+        .querySelector('[data-role="public-page-publish-toggle"]')
+        ?.textContent,
+    ).toContain("d'ici 5 minutes");
+
+    setInputValue(field<HTMLInputElement>(target, "public-page-city"), "Lorient");
+    flushSync();
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() =>
+      toastStub.success.mock.calls.some((call) =>
+        String(call[0]).includes("5 minutes"),
+      ),
+    );
+  });
+});

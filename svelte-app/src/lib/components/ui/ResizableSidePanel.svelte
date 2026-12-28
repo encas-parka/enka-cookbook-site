@@ -179,7 +179,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
-      class="bg-primary/10 hover:bg-primary/20 focus-visible:bg-primary/30 border-line sticky top-12 hidden h-[calc(100dvh-3rem)] w-2 shrink-0 cursor-col-resize self-start border-x transition-colors lg:block {dragging
+      class="group bg-primary/10 hover:bg-primary/20 focus-visible:bg-primary/30 border-line sticky top-12 hidden h-[calc(100dvh-3rem)] w-2 shrink-0 cursor-col-resize self-start border-x transition-colors lg:block {dragging
         ? 'bg-primary/30'
         : ''}"
       role="separator"
@@ -195,7 +195,17 @@
       onpointerup={endDrag}
       onpointercancel={endDrag}
       onkeydown={handleKeydown}
-    ></div>
+    >
+      <!-- Ancre visible au milieu de la barre : signale la poignée de
+           redimensionnement sans texte ni icône. -->
+      <span
+        class="pointer-events-none absolute top-1/2 left-1/2 h-10 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors {dragging
+          ? 'bg-primary'
+          : 'bg-base-content/25 group-hover:bg-primary/70 group-focus-visible:bg-primary/70'}"
+        aria-hidden="true"
+        data-role="side-resizer-grip"
+      ></span>
+    </div>
 
     <div
       class="z-40 w-full self-stretch lg:w-[var(--panel-width)] lg:shrink-0"

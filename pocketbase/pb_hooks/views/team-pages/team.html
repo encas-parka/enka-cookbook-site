@@ -1,6 +1,8 @@
 {{define "body"}}
 <article class="team-page">
+{{if .page.bannerUrl}}<div class="banner-band"><img class="banner-image" src="{{.page.bannerUrl}}" alt="" loading="lazy"></div>{{end}}
 <header class="page-header">
+{{if .page.logoUrl}}<img class="page-logo" src="{{.page.logoUrl}}" alt="" loading="lazy">{{end}}
 <h1>{{.page.name}}</h1>
 {{if .page.meta}}<p class="page-meta">{{.page.meta}}</p>{{end}}
 </header>

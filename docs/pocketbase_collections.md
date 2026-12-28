@@ -532,8 +532,10 @@ public unique et immuable (index unique `idx_team_pages_slug`, pattern
 `^[a-z0-9]+(-[a-z0-9]+)*$`, max 60). Migrations `1797800000_team_pages.js`,
 `1797800400_team_pages_public_identity.js`,
 `1797800600_team_pages_summary_events_toggle.js`,
-`1797800900_team_contact_conversation.js` (`replyViaContactEmail`) et
-`1797801200_team_pages_members_can_read.js` (lecture ouverte aux membres).
+`1797800900_team_contact_conversation.js` (`replyViaContactEmail`),
+`1797801200_team_pages_members_can_read.js` (lecture ouverte aux membres),
+`1797801300_team_pages_personalisation.js` (textes, thème, titres) et
+`1797801400_team_pages_images.js` (logo, bannière).
 **Hors moteur de sync**
 (ADR 0027) : ni registre, ni tombstone, ni table
 Dexie ; service direct `svelte-app/src/lib/services/pb-team-pages.ts` + store
@@ -563,6 +565,17 @@ sitemap et aux données internes (emails de contact).
 | `publicEventsEnabled`| bool               | défaut effectif vrai (posé par le hook de création sauf `false` explicite ; backfill vrai) ; faux = bloc « Nos prochaines cantines » absent de la page publique et événements exclus du `<lastmod>` |
 | `replyViaContactEmail`| bool               | facultatif, défaut effectif faux ; vrai = opt-out de la conversation par lien : réponse de l'équipe avec `Reply-To = contactEmail`, sans bouton vers la page de conversation (la conversation quitte l'application) |
 | `region`            | select mono         | 18 régions françaises (slugs ci-dessous) ; facultative, y compris à la publication ; utilisée par le filtre par région de l'annuaire |
+| `theme`             | text                | slug de thème (enka, ocean, foret, ambre, aubergine, corail, ardoise, nuit, cave) ; vide/inconnu → enka au rendu ; max 40 |
+| `headingSize`       | text                | taille des titres h1/h2 : compact \| normal \| large ; vide/inconnu → normal |
+| `headingUnderline`  | bool                | soulignement des h1/h2 ; défaut vrai |
+| `headingCapitalize` | bool                | majuscules sur h1/h2 ; défaut faux |
+| `sectionAboutTitle` | text                | titre de la section « À propos » (max 40, vide → défaut) |
+| `sectionAnnoncesTitle` | text             | titre de la section « Annonces » (max 40, vide → défaut) |
+| `sectionCantinesTitle` | text             | titre de la section « Nos prochaines cantines » (max 40, vide → défaut) |
+| `sectionContactTitle` | text             | titre de la section « Nous contacter » (max 40, vide → défaut) |
+| `contactFormIntro`  | text                | introduction du formulaire de contact (max 300, vide → défaut) |
+| `logo`              | file (unique)       | logo de l'équipe, jpeg/png/webp, 2 Mo max, non protégé, sans miniatures ; servi par `/api/files/team_pages/{id}/{fichier}` ; affiché à côté du nom et dans la carte d'annuaire |
+| `banner`            | file (unique)       | bannière en bande 3:1, jpeg/png/webp, 2 Mo max, non protégé, sans miniatures ; sert d'`og:image` quand elle existe |
 | `created`/`updated` | autodate            | —                                                                                                                              |
 
 Régions (`region`) : `auvergne-rhone-alpes`, `bourgogne-franche-comte`,

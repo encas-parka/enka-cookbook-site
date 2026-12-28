@@ -276,12 +276,14 @@ routerAdd("GET", "/cantines", function (e) {
   for (var j = 0; j < pages.length; j++) {
     var page = pages[j];
     directoryPages.push({
+      id: page.id || page.getId(),
       name: page.getString("name") || "",
       city: page.getString("city") || "",
       department: page.getString("department") || "",
       region: page.getString("region") || "",
       summary: page.getString("summary") || "",
       slug: page.getString("slug") || "",
+      logo: page.getString("logo") || "",
     });
   }
 
@@ -401,6 +403,7 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
         region: page.getString("region") || "",
         summary: page.getString("summary") || "",
         body: page.getString("body") || "",
+        id: page.id || page.getId(),
         slug: page.getString("slug") || "",
         contactFormEnabled: page.getBool("contactFormEnabled"),
         theme: page.getString("theme") || "",
@@ -412,6 +415,8 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
         sectionCantinesTitle: page.getString("sectionCantinesTitle") || "",
         sectionContactTitle: page.getString("sectionContactTitle") || "",
         contactFormIntro: page.getString("contactFormIntro") || "",
+        logo: page.getString("logo") || "",
+        banner: page.getString("banner") || "",
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,

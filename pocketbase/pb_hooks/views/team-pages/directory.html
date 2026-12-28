@@ -79,6 +79,7 @@
     {{range .cards}}
     <li class="card" data-region="{{.region}}">
       <img class="card-watermark" src="{{.assetBase}}/images/logo.svg" alt="" aria-hidden="true">
+      {{if .logoUrl}}<img class="card-logo" src="{{.logoUrl}}" alt="" loading="lazy">{{end}}
       <h2 class="card-title"><a href="{{.pageUrl}}">{{.name}}</a></h2>
       {{if .meta}}<p class="card-meta">{{.meta}}</p>{{end}}
       {{if .summary}}<p class="card-summary">{{.summary}}</p>{{end}}

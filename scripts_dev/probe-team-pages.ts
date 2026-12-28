@@ -266,6 +266,42 @@ function header(res: Resp, name: string): string {
   return res.headers.get(name) ?? "";
 }
 
+// PNG 1x1 minimal (67 octets) pour les tests d'upload.
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+function tinyPngBlob(): Blob {
+  const bytes = Buffer.from(TINY_PNG_BASE64, "base64");
+  return new Blob([bytes], { type: "image/png" });
+}
+
+async function uploadField(
+  recordId: string,
+  fieldName: string,
+  blob: Blob,
+  filename: string,
+  token: string,
+): Promise<Resp> {
+  const form = new FormData();
+  form.append(fieldName, blob, filename);
+  const res = await fetch(
+    `${BASE}/api/collections/team_pages/records/${recordId}`,
+    {
+      method: "PATCH",
+      headers: { Authorization: token },
+      body: form,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    },
+  );
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // reponse non JSON
+  }
+  return { status: res.status, headers: res.headers, text, json };
+}
+
 function expectedSlugDateTime(value: string): string {
   return new Date(String(value).replace(" ", "T")).toISOString();
 }
@@ -1322,6 +1358,135 @@ async function main(): Promise<void> {
       xssJsonName === `<script>alert("team")</script> & Cie`,
       `nom JSON-LD parse="${xssJsonName}"`,
     );
+
+    // --- 7b. Images (logo, banniere) -------------------------------------
+    if (pageA) {
+      // Televersement d'une petite image PNG sur la banniere et le logo.
+      const pngBlob = tinyPngBlob();
+      const bannerRes = await uploadField(
+        pageA.id,
+        "banner",
+        pngBlob,
+        "banner-probe.png",
+        owner.token,
+      );
+      const bannerFilename = bannerRes.json?.banner ?? pageA.banner;
+      check(
+        failures,
+        "image-banner-upload-accepte",
+        bannerRes.status === 200 &&
+          typeof bannerFilename === "string" &&
+          bannerFilename.length > 0,
+        `upload banner -> ${bannerRes.status} ${bannerRes.text.slice(0, 120)}`,
+      );
+
+      const logoRes = await uploadField(
+        pageA.id,
+        "logo",
+        pngBlob,
+        "logo-probe.png",
+        owner.token,
+      );
+      const logoFilename = logoRes.json?.logo ?? pageA.logo;
+      check(
+        failures,
+        "image-logo-upload-accepte",
+        logoRes.status === 200 &&
+          typeof logoFilename === "string" &&
+          logoFilename.length > 0,
+        `upload logo -> ${logoRes.status} ${logoRes.text.slice(0, 120)}`,
+      );
+
+      // URL publique de la banniere en anonyme (200, image/png).
+      if (typeof bannerFilename === "string" && bannerFilename.length > 0) {
+        const fileUrl = `/api/files/team_pages/${pageA.id}/${bannerFilename}`;
+        const fileRes = await fetch(`${BASE}${fileUrl}`, {
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        check(
+          failures,
+          "image-fichier-public-anonyme",
+          fileRes.status === 200 &&
+            (fileRes.headers.get("content-type") ?? "").startsWith("image/"),
+          `GET ${fileUrl} -> ${fileRes.status} content-type=${fileRes.headers.get("content-type")}`,
+        );
+      }
+
+      // Page publique : presence des <img> et og:image = banniere.
+      const pageWithImgRes = await request(`/cantines/${pageA.slug}`);
+      const pageWithImgHtml = pageWithImgRes.text;
+      check(
+        failures,
+        "page-image-banner-presente",
+        pageWithImgHtml.includes('class="banner-image"') &&
+          pageWithImgHtml.includes('class="page-logo"'),
+        `banner-image=${pageWithImgHtml.includes('class="banner-image"')}, page-logo=${pageWithImgHtml.includes('class="page-logo"')}`,
+      );
+      if (typeof bannerFilename === "string" && bannerFilename.length > 0) {
+        const bannerAbs = `${baseUrlEnv}/api/files/team_pages/${pageA.id}/${bannerFilename}`;
+        check(
+          failures,
+          "page-og-image-banniere",
+          pageWithImgHtml.includes(`content="${bannerAbs}"`),
+          `og:image banniere presente=${pageWithImgHtml.includes(`content="${bannerAbs}"`)}`,
+        );
+        // pas de width/height mensongers
+        check(
+          failures,
+          "page-og-image-sans-dimensions",
+          !pageWithImgHtml.includes('property="og:image:width"') &&
+            !pageWithImgHtml.includes('property="og:image:height"'),
+          `width present=${pageWithImgHtml.includes('property="og:image:width"')}, height present=${pageWithImgHtml.includes('property="og:image:height"')}`,
+        );
+      }
+
+      // Annuaire : logo dans la carte.
+      const directoryWithLogoRes = await request("/cantines");
+      const directoryWithLogoHtml = directoryWithLogoRes.text;
+      check(
+        failures,
+        "annuaire-logo-carte",
+        directoryWithLogoHtml.includes('class="card-logo"'),
+        `card-logo present=${directoryWithLogoHtml.includes('class="card-logo"')}`,
+      );
+
+      // SVG refuse a l'upload.
+      const svgBlob = new Blob(
+        ['<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+        { type: "image/svg+xml" },
+      );
+      const svgRes = await uploadField(
+        pageA.id,
+        "banner",
+        svgBlob,
+        "bad.svg",
+        owner.token,
+      );
+      check(
+        failures,
+        "image-svg-refuse",
+        svgRes.status === 400,
+        `upload SVG -> ${svgRes.status} ${svgRes.text.slice(0, 120)}`,
+      );
+
+      // Fichier > 2 Mo refuse a l'upload.
+      const bigBlob = new Blob([new Uint8Array(2 * 1024 * 1024 + 1024)], {
+        type: "image/png",
+      });
+      const bigRes = await uploadField(
+        pageA.id,
+        "banner",
+        bigBlob,
+        "big.png",
+        owner.token,
+      );
+      check(
+        failures,
+        "image-trop-gros-refuse",
+        bigRes.status === 400,
+        `upload >2Mo -> ${bigRes.status} ${bigRes.text.slice(0, 120)}`,
+      );
+    }
 
     // --- 8. Annuaire ------------------------------------------------------
     const directoryRes = await request("/cantines");

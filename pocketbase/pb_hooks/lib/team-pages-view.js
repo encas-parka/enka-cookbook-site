@@ -243,8 +243,17 @@ function regionOptions(pages) {
   return result;
 }
 
-function buildSocialMeta(title, description, canonical, baseUrl) {
-  var image = baseUrl + DEFAULT_OG_IMAGE_PATH;
+function buildSocialMeta(
+  title,
+  description,
+  canonical,
+  baseUrl,
+  bannerUrl,
+  pageName,
+) {
+  var hasBanner = Boolean(bannerUrl);
+  var image = hasBanner ? bannerUrl : baseUrl + DEFAULT_OG_IMAGE_PATH;
+  var imageAlt = hasBanner ? String(pageName || "") : OG_IMAGE_ALT;
   return {
     og: {
       title: title,
@@ -254,9 +263,9 @@ function buildSocialMeta(title, description, canonical, baseUrl) {
       siteName: SITE_NAME,
       locale: "fr_FR",
       image: image,
-      imageWidth: OG_IMAGE_WIDTH,
-      imageHeight: OG_IMAGE_HEIGHT,
-      imageAlt: OG_IMAGE_ALT,
+      imageWidth: hasBanner ? 0 : OG_IMAGE_WIDTH,
+      imageHeight: hasBanner ? 0 : OG_IMAGE_HEIGHT,
+      imageAlt: imageAlt,
     },
     twitter: {
       card: "summary_large_image",
@@ -355,6 +364,19 @@ function buildTeamPageModel(options) {
   var contactFormIntro = keepParagraphs(pageInput.contactFormIntro);
   if (!contactFormIntro) contactFormIntro = DEFAULT_CONTACT_FORM_INTRO;
 
+  var recordId = String(pageInput.id || "").trim();
+  var logoFile = String(pageInput.logo || "").trim();
+  var bannerFile = String(pageInput.banner || "").trim();
+  var logoUrl =
+    recordId && logoFile
+      ? "/api/files/team_pages/" + recordId + "/" + logoFile
+      : "";
+  var bannerUrl =
+    recordId && bannerFile
+      ? "/api/files/team_pages/" + recordId + "/" + bannerFile
+      : "";
+  var bannerAbsoluteUrl = bannerUrl ? baseUrl + bannerUrl : "";
+
   var bodyClasses = ["theme-" + theme, "heading-size-" + headingSize];
   if (headingUnderline) bodyClasses.push("heading-underline");
   if (headingCapitalize) bodyClasses.push("heading-uppercase");
@@ -373,7 +395,14 @@ function buildTeamPageModel(options) {
   );
   var canonical = errorPage ? "" : baseUrl + DIRECTORY_PATH + "/" + slug;
   var pageUrl = baseUrl + DIRECTORY_PATH + "/" + slug;
-  var social = buildSocialMeta(title, metaDescription, pageUrl, baseUrl);
+  var social = buildSocialMeta(
+    title,
+    metaDescription,
+    pageUrl,
+    baseUrl,
+    bannerAbsoluteUrl,
+    name,
+  );
 
   var organization = {
     "@context": "https://schema.org",
@@ -485,6 +514,8 @@ function buildTeamPageModel(options) {
     sectionCantinesTitle: sectionCantinesTitle,
     sectionContactTitle: sectionContactTitle,
     contactFormIntro: contactFormIntro,
+    logoUrl: logoUrl,
+    bannerUrl: bannerUrl,
   };
   model.contactFormEnabled = contactFormEnabled;
   model.contactAction = DIRECTORY_PATH + "/" + slug + "/contact";
@@ -559,6 +590,12 @@ function buildDirectoryModel(options) {
     if (cardCity) cardMetaParts.push(cardCity);
     if (cardDepartment) cardMetaParts.push(cardDepartment);
     if (cardRegionLabel) cardMetaParts.push(cardRegionLabel);
+    var cardRecordId = String(page.id || "").trim();
+    var cardLogoFile = String(page.logo || "").trim();
+    var cardLogoUrl =
+      cardRecordId && cardLogoFile
+        ? "/api/files/team_pages/" + cardRecordId + "/" + cardLogoFile
+        : "";
     cards.push({
       name: cleanText(page.name),
       city: cardCity,
@@ -569,6 +606,7 @@ function buildDirectoryModel(options) {
       summary: keepParagraphs(page.summary),
       slug: slug,
       pageUrl: baseUrl + DIRECTORY_PATH + "/" + slug,
+      logoUrl: cardLogoUrl,
     });
   }
 

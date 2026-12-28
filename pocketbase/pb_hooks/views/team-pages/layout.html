@@ -18,8 +18,8 @@
 <meta property="og:site_name" content="{{.og.siteName}}">
 <meta property="og:locale" content="{{.og.locale}}">
 <meta property="og:image" content="{{.og.image}}">
-<meta property="og:image:width" content="{{.og.imageWidth}}">
-<meta property="og:image:height" content="{{.og.imageHeight}}">
+{{if .og.imageWidth}}<meta property="og:image:width" content="{{.og.imageWidth}}">{{end}}
+{{if .og.imageHeight}}<meta property="og:image:height" content="{{.og.imageHeight}}">{{end}}
 <meta property="og:image:alt" content="{{.og.imageAlt}}">
 {{end}}
 {{if .twitter}}

@@ -136,6 +136,19 @@ describe("team_pages — coherence du schema", () => {
     expect(updated.onUpdate).toBe(true);
   });
 
+  it("champs fichier logo et banner", () => {
+    for (const name of ["logo", "banner"]) {
+      const f = pages.fields.getByName(name);
+      expect(f.type).toBe("file");
+      expect(f.required).toBe(false);
+      expect(f.maxSelect).toBe(1);
+      expect(f.maxSize).toBe(2097152);
+      expect(f.mimeTypes).toEqual(["image/jpeg", "image/png", "image/webp"]);
+      expect(f.protected).toBe(false);
+      expect(f.thumbs).toEqual([]);
+    }
+  });
+
   it("champs de personnalisation (textes, theme, titres)", () => {
     const theme = pages.fields.getByName("theme");
     expect(theme.type).toBe("text");

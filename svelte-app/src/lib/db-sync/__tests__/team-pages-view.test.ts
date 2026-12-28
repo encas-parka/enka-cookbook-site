@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import * as viewModule from "../../../../../pocketbase/pb_hooks/lib/team-pages-view.js";
 
 interface PageInput {
+  id?: string;
   name: string;
   city?: string;
   department?: string;
@@ -26,15 +27,19 @@ interface PageInput {
   sectionCantinesTitle?: string;
   sectionContactTitle?: string;
   contactFormIntro?: string;
+  logo?: string;
+  banner?: string;
 }
 
 interface DirectoryPageInput {
+  id?: string;
   name: string;
   city?: string;
   department?: string;
   region?: string;
   summary?: string;
   slug: string;
+  logo?: string;
 }
 
 interface ViewModel {
@@ -673,6 +678,93 @@ describe("truncateText et regions", () => {
     expect(view.REGIONS).toHaveLength(18);
     expect(view.isKnownRegion("bretagne")).toBe(true);
     expect(view.isKnownRegion("inconnue")).toBe(false);
+  });
+});
+
+describe("personnalisation : images", () => {
+  it("derive les URLs d'images quand id et fichier sont presents", () => {
+    const model = pageModel({
+      page: {
+        name: "Cantine",
+        slug: "cantine",
+        id: "rec123",
+        logo: "logo_abc.png",
+        banner: "banner_xyz.webp",
+      },
+    });
+    expect(model.page?.logoUrl).toBe(
+      "/api/files/team_pages/rec123/logo_abc.png",
+    );
+    expect(model.page?.bannerUrl).toBe(
+      "/api/files/team_pages/rec123/banner_xyz.webp",
+    );
+  });
+
+  it("pas d'URL quand id ou fichier absent", () => {
+    const model = pageModel({
+      page: { name: "Cantine", slug: "cantine", logo: "logo.png" },
+    });
+    expect(model.page?.logoUrl).toBe("");
+    expect(model.page?.bannerUrl).toBe("");
+  });
+
+  it("og:image = banniere absolue sans dimensions quand elle existe", () => {
+    const model = pageModel({
+      page: {
+        name: "Cantine du Port",
+        slug: "cantine-du-port",
+        id: "rec123",
+        banner: "banner_xyz.webp",
+      },
+    });
+    expect(model.og?.image).toBe(
+      "https://enka.test/api/files/team_pages/rec123/banner_xyz.webp",
+    );
+    expect(model.twitter?.image).toBe(
+      "https://enka.test/api/files/team_pages/rec123/banner_xyz.webp",
+    );
+    expect(model.og?.imageWidth).toBeFalsy();
+    expect(model.og?.imageHeight).toBeFalsy();
+    expect(model.og?.imageAlt).toBe("Cantine du Port");
+  });
+
+  it("image par defaut avec dimensions sinon", () => {
+    const model = pageModel({
+      page: { name: "Cantine", slug: "cantine" },
+    });
+    expect(model.og?.image).toBe("https://enka.test/images/og-default.png");
+    expect(model.og?.imageWidth).toBe(1200);
+    expect(model.og?.imageHeight).toBe(630);
+    expect(model.og?.imageAlt).toBe("Enka Cookbook — cantines solidaires");
+  });
+
+  it("directory : logoUrl dans la carte quand present", () => {
+    const pages = [
+      {
+        id: "rec1",
+        name: "Cantine A",
+        city: "Rennes",
+        region: "bretagne",
+        summary: "s",
+        slug: "cantine-a",
+        logo: "logo_a.png",
+      },
+      {
+        name: "Cantine B",
+        city: "Lyon",
+        region: "auvergne-rhone-alpes",
+        summary: "s2",
+        slug: "cantine-b",
+      },
+    ];
+    const model = view.buildDirectoryModel({
+      pages,
+      baseUrl: "https://enka.test",
+      associationEmail: "contact@enka.test",
+    });
+    const cards = model.cards as Array<Record<string, unknown>>;
+    expect(cards[0].logoUrl).toBe("/api/files/team_pages/rec1/logo_a.png");
+    expect(cards[1].logoUrl).toBe("");
   });
 });
 

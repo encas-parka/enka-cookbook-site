@@ -777,6 +777,8 @@ export type TeamPagesRegionOptions = typeof TeamPagesRegionOptions[keyof typeof 
 export type TeamPagesRecord = {
 	/** Annonces publiques multi-ligne (section Annonces de la page, juste apres A propos). */
 	annonces?: string
+	/** Banniere en bande 3:1 (jpeg/png/webp, 2 Mo max). */
+	banner?: FileNameString
 	/** Presentation publique en texte simple (paragraphes sur lignes vides). */
 	body?: string
 	/** Ville publique affichee sur la page et dans l'annuaire. */
@@ -797,6 +799,8 @@ export type TeamPagesRecord = {
 	/** Soulignement des h1/h2 (defaut vrai). */
 	headingUnderline?: boolean
 	id: string
+	/** Logo de l'equipe (jpeg/png/webp, 2 Mo max). */
+	logo?: FileNameString
 	/** Nom public affiche sur la page et dans l'annuaire ; requis pour publier. */
 	name?: string
 	/** Afficher le bloc des prochaines cantines publiees sur la page (defaut vrai). */

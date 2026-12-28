@@ -30,7 +30,7 @@
 {{end}}
 {{if .jsonLd}}<script type="application/ld+json">{{.jsonLd}}</script>{{end}}
 </head>
-<body>
+<body{{if .bodyClass}} class="{{.bodyClass}}"{{end}}>
 <a class="skip-link" href="#contenu">Aller au contenu</a>
 <main id="contenu" class="page">
 {{template "body" .}}

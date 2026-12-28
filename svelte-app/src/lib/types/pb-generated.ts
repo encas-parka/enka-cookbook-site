@@ -785,9 +785,17 @@ export type TeamPagesRecord = {
 	contactEmail?: string
 	/** Formulaire de contact actif sur la page publiee (defaut vrai a la creation). */
 	contactFormEnabled?: boolean
+	/** Introduction du formulaire de contact (300 max, vide -> defaut). */
+	contactFormIntro?: string
 	created: IsoAutoDateString
 	/** Libelle du departement tel que saisi (ex. Gironde) ; texte libre, aucune liste serveur. */
 	department?: string
+	/** Majuscules sur les h1/h2 (defaut faux). */
+	headingCapitalize?: boolean
+	/** Taille des titres h1/h2 : compact | normal | large (defaut normal). */
+	headingSize?: string
+	/** Soulignement des h1/h2 (defaut vrai). */
+	headingUnderline?: boolean
 	id: string
 	/** Nom public affiche sur la page et dans l'annuaire ; requis pour publier. */
 	name?: string
@@ -799,12 +807,22 @@ export type TeamPagesRecord = {
 	region?: TeamPagesRegionOptions
 	/** Recevoir les reponses des visiteurs par email a contactEmail (defaut faux : lien vers la page de conversation). */
 	replyViaContactEmail?: boolean
+	/** Titre de la section A propos (40 max, vide -> defaut). */
+	sectionAboutTitle?: string
+	/** Titre de la section Annonces (40 max, vide -> defaut). */
+	sectionAnnoncesTitle?: string
+	/** Titre de la section Nos prochaines cantines (40 max, vide -> defaut). */
+	sectionCantinesTitle?: string
+	/** Titre de la section Nous contacter (40 max, vide -> defaut). */
+	sectionContactTitle?: string
 	/** Slug public de la page, genere cote serveur a la creation et immuable ensuite. */
 	slug: string
 	/** Votre cantine, en quelques mots ; resume public (meta description et carte d'annuaire) */
 	summary?: string
 	/** Equipe proprietaire de la page (une page au plus par equipe). */
 	team: RecordIdString
+	/** Slug de theme de couleur (enka, ocean, foret, ambre, aubergine, corail, ardoise, nuit, cave) ; vide ou inconnu -> Enka. */
+	theme?: string
 	updated: IsoAutoDateString
 }
 

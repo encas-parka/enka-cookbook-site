@@ -51,6 +51,15 @@ onRecordCreateRequest(function (e) {
     body.publicEventsEnabled === false || body.publicEventsEnabled === "false";
   record.set("publicEventsEnabled", eventsExplicitFalse ? false : true);
 
+  if (body.headingUnderline === undefined || body.headingUnderline === null) {
+    record.set("headingUnderline", true);
+  } else {
+    record.set(
+      "headingUnderline",
+      body.headingUnderline === true || body.headingUnderline === "true",
+    );
+  }
+
   var teamId = record.getString("team") || body.team || "";
   var teamName = "";
   if (teamId) {
@@ -105,6 +114,17 @@ onRecordValidate(function (e) {
   var body = String(record.getString("body") || "");
   var slug = String(record.getString("slug") || "");
   var team = String(record.getString("team") || "");
+  var sectionAboutTitle = String(record.getString("sectionAboutTitle") || "");
+  var sectionAnnoncesTitle = String(
+    record.getString("sectionAnnoncesTitle") || "",
+  );
+  var sectionCantinesTitle = String(
+    record.getString("sectionCantinesTitle") || "",
+  );
+  var sectionContactTitle = String(
+    record.getString("sectionContactTitle") || "",
+  );
+  var contactFormIntro = String(record.getString("contactFormIntro") || "");
 
   if (name.length > 50) {
     throw new BadRequestError(
@@ -134,6 +154,31 @@ onRecordValidate(function (e) {
   if (body.length > 2000) {
     throw new BadRequestError(
       "La présentation publique ne doit pas dépasser 2000 caractères.",
+    );
+  }
+  if (sectionAboutTitle.length > 40) {
+    throw new BadRequestError(
+      "Le titre de la section À propos ne doit pas dépasser 40 caractères.",
+    );
+  }
+  if (sectionAnnoncesTitle.length > 40) {
+    throw new BadRequestError(
+      "Le titre de la section Annonces ne doit pas dépasser 40 caractères.",
+    );
+  }
+  if (sectionCantinesTitle.length > 40) {
+    throw new BadRequestError(
+      "Le titre de la section Nos prochaines cantines ne doit pas dépasser 40 caractères.",
+    );
+  }
+  if (sectionContactTitle.length > 40) {
+    throw new BadRequestError(
+      "Le titre de la section Nous contacter ne doit pas dépasser 40 caractères.",
+    );
+  }
+  if (contactFormIntro.length > 300) {
+    throw new BadRequestError(
+      "L'introduction du formulaire de contact ne doit pas dépasser 300 caractères.",
     );
   }
   if (published && !name.trim()) {
@@ -358,6 +403,15 @@ routerAdd("GET", "/cantines/{slug}", function (e) {
         body: page.getString("body") || "",
         slug: page.getString("slug") || "",
         contactFormEnabled: page.getBool("contactFormEnabled"),
+        theme: page.getString("theme") || "",
+        headingSize: page.getString("headingSize") || "",
+        headingUnderline: page.get("headingUnderline"),
+        headingCapitalize: page.get("headingCapitalize"),
+        sectionAboutTitle: page.getString("sectionAboutTitle") || "",
+        sectionAnnoncesTitle: page.getString("sectionAnnoncesTitle") || "",
+        sectionCantinesTitle: page.getString("sectionCantinesTitle") || "",
+        sectionContactTitle: page.getString("sectionContactTitle") || "",
+        contactFormIntro: page.getString("contactFormIntro") || "",
       },
       baseUrl: baseUrl,
       associationEmail: associationEmail,

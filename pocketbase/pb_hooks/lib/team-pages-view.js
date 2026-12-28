@@ -22,6 +22,30 @@
  */
 
 var SITE_NAME = "Enka Cookbook";
+
+// Slugs de theme connus (vide/inconnu -> enka).
+var KNOWN_THEMES = [
+  "enka",
+  "ocean",
+  "foret",
+  "ambre",
+  "aubergine",
+  "corail",
+  "ardoise",
+  "nuit",
+  "cave",
+];
+// Tailles de titre connues (vide/inconnu -> normal).
+var KNOWN_HEADING_SIZES = ["compact", "normal", "large"];
+
+// Textes par defaut des sections — definis une seule fois ici, exportes pour
+// que l'ecran client les pre-remplisse a l'identique.
+var DEFAULT_SECTION_ABOUT_TITLE = "À propos";
+var DEFAULT_SECTION_ANNONCES_TITLE = "Annonces";
+var DEFAULT_SECTION_CANTINES_TITLE = "Nos prochaines cantines";
+var DEFAULT_SECTION_CONTACT_TITLE = "Nous contacter";
+var DEFAULT_CONTACT_FORM_INTRO =
+  "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.";
 var DEFAULT_OG_IMAGE_PATH = "/images/og-default.png";
 var OG_IMAGE_WIDTH = 1200;
 var OG_IMAGE_HEIGHT = 630;
@@ -162,6 +186,40 @@ function isKnownRegion(slug) {
   return REGION_SLUGS.indexOf(String(slug || "")) !== -1;
 }
 
+function isKnownTheme(slug) {
+  return (
+    KNOWN_THEMES.indexOf(
+      String(slug || "")
+        .trim()
+        .toLowerCase(),
+    ) !== -1
+  );
+}
+
+function resolveTheme(slug) {
+  var value = String(slug === undefined || slug === null ? "" : slug)
+    .trim()
+    .toLowerCase();
+  return isKnownTheme(value) ? value : "enka";
+}
+
+function isKnownHeadingSize(size) {
+  return (
+    KNOWN_HEADING_SIZES.indexOf(
+      String(size || "")
+        .trim()
+        .toLowerCase(),
+    ) !== -1
+  );
+}
+
+function resolveHeadingSize(size) {
+  var value = String(size === undefined || size === null ? "" : size)
+    .trim()
+    .toLowerCase();
+  return isKnownHeadingSize(value) ? value : "normal";
+}
+
 function getRegionLabel(slug) {
   for (var i = 0; i < REGIONS.length; i++) {
     if (REGIONS[i].slug === slug) return REGIONS[i].label;
@@ -223,6 +281,8 @@ function baseModel(associationEmail) {
     jsonLd: null,
     /** Prefixe des URLs d'assets (vide en page publique = relatif). */
     assetBase: "",
+    /** Classes de <body> (theme, taille, soulignement, majuscules). */
+    bodyClass: "",
   };
 }
 
@@ -276,6 +336,29 @@ function buildTeamPageModel(options) {
   var summary = keepParagraphs(pageInput.summary);
   var body = keepParagraphs(pageInput.body);
   var contactFormEnabled = pageInput.contactFormEnabled !== false;
+
+  var theme = resolveTheme(pageInput.theme);
+  var headingSize = resolveHeadingSize(pageInput.headingSize);
+  var headingUnderline = pageInput.headingUnderline !== false;
+  var headingCapitalize = pageInput.headingCapitalize === true;
+
+  var sectionAboutTitle = cleanText(pageInput.sectionAboutTitle);
+  if (!sectionAboutTitle) sectionAboutTitle = DEFAULT_SECTION_ABOUT_TITLE;
+  var sectionAnnoncesTitle = cleanText(pageInput.sectionAnnoncesTitle);
+  if (!sectionAnnoncesTitle)
+    sectionAnnoncesTitle = DEFAULT_SECTION_ANNONCES_TITLE;
+  var sectionCantinesTitle = cleanText(pageInput.sectionCantinesTitle);
+  if (!sectionCantinesTitle)
+    sectionCantinesTitle = DEFAULT_SECTION_CANTINES_TITLE;
+  var sectionContactTitle = cleanText(pageInput.sectionContactTitle);
+  if (!sectionContactTitle) sectionContactTitle = DEFAULT_SECTION_CONTACT_TITLE;
+  var contactFormIntro = keepParagraphs(pageInput.contactFormIntro);
+  if (!contactFormIntro) contactFormIntro = DEFAULT_CONTACT_FORM_INTRO;
+
+  var bodyClasses = ["theme-" + theme, "heading-size-" + headingSize];
+  if (headingUnderline) bodyClasses.push("heading-underline");
+  if (headingCapitalize) bodyClasses.push("heading-uppercase");
+  var bodyClass = bodyClasses.join(" ");
   var publicEventsEnabled =
     (input.publicEventsEnabled !== undefined
       ? input.publicEventsEnabled
@@ -372,6 +455,12 @@ function buildTeamPageModel(options) {
   model.canonical = canonical;
   model.robots = errorPage ? "noindex" : "";
   model.assetBase = "";
+  model.bodyClass = bodyClass;
+  model.sectionAboutTitle = sectionAboutTitle;
+  model.sectionAnnoncesTitle = sectionAnnoncesTitle;
+  model.sectionCantinesTitle = sectionCantinesTitle;
+  model.sectionContactTitle = sectionContactTitle;
+  model.contactFormIntro = contactFormIntro;
   model.og = errorPage ? null : social.og;
   model.twitter = errorPage ? null : social.twitter;
   model.jsonLd = errorPage ? null : organization;
@@ -387,6 +476,15 @@ function buildTeamPageModel(options) {
     body: body,
     slug: slug,
     pageUrl: pageUrl,
+    theme: theme,
+    headingSize: headingSize,
+    headingUnderline: headingUnderline,
+    headingCapitalize: headingCapitalize,
+    sectionAboutTitle: sectionAboutTitle,
+    sectionAnnoncesTitle: sectionAnnoncesTitle,
+    sectionCantinesTitle: sectionCantinesTitle,
+    sectionContactTitle: sectionContactTitle,
+    contactFormIntro: contactFormIntro,
   };
   model.contactFormEnabled = contactFormEnabled;
   model.contactAction = DIRECTORY_PATH + "/" + slug + "/contact";
@@ -630,9 +728,20 @@ module.exports = {
   SITE_NAME: SITE_NAME,
   REGIONS: REGIONS,
   REGION_SLUGS: REGION_SLUGS,
+  KNOWN_THEMES: KNOWN_THEMES,
+  KNOWN_HEADING_SIZES: KNOWN_HEADING_SIZES,
   isKnownRegion: isKnownRegion,
+  isKnownTheme: isKnownTheme,
+  resolveTheme: resolveTheme,
+  isKnownHeadingSize: isKnownHeadingSize,
+  resolveHeadingSize: resolveHeadingSize,
   getRegionLabel: getRegionLabel,
   truncateText: truncateText,
+  DEFAULT_SECTION_ABOUT_TITLE: DEFAULT_SECTION_ABOUT_TITLE,
+  DEFAULT_SECTION_ANNONCES_TITLE: DEFAULT_SECTION_ANNONCES_TITLE,
+  DEFAULT_SECTION_CANTINES_TITLE: DEFAULT_SECTION_CANTINES_TITLE,
+  DEFAULT_SECTION_CONTACT_TITLE: DEFAULT_SECTION_CONTACT_TITLE,
+  DEFAULT_CONTACT_FORM_INTRO: DEFAULT_CONTACT_FORM_INTRO,
   buildTeamPageModel: buildTeamPageModel,
   buildConversationModel: buildConversationModel,
   buildDirectoryModel: buildDirectoryModel,

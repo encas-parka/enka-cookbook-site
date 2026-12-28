@@ -6,7 +6,7 @@
 </header>
 
 <section class="section" aria-labelledby="a-propos">
-<h2 id="a-propos">À propos</h2>
+<h2 id="a-propos">{{.page.sectionAboutTitle}}</h2>
 {{if .page.summary}}<p class="summary">{{.page.summary}}</p>{{end}}
 {{if .page.body}}<p class="body-text">{{.page.body}}</p>{{end}}
 {{if and (not .page.summary) (not .page.body)}}<p class="muted">Cette équipe n'a pas encore rédigé de présentation.</p>{{end}}
@@ -14,14 +14,14 @@
 
 {{if .page.annonces}}
 <section class="section" aria-labelledby="annonces">
-<h2 id="annonces">Annonces</h2>
+<h2 id="annonces">{{.page.sectionAnnoncesTitle}}</h2>
 <p class="body-text">{{.page.annonces}}</p>
 </section>
 {{end}}
 
 {{if .publicEventsEnabled}}
 <section class="section" aria-labelledby="prochaines-cantines">
-<h2 id="prochaines-cantines">Nos prochaines cantines</h2>
+<h2 id="prochaines-cantines">{{.page.sectionCantinesTitle}}</h2>
 {{if .eventsEmpty}}
 <p class="muted">Aucun événement confirmé à venir pour le moment.</p>
 {{else}}
@@ -41,8 +41,8 @@
 
 {{if .contactFormEnabled}}
 <section class="section" aria-labelledby="nous-contacter">
-<h2 id="nous-contacter"><svg class="icon icon-heading" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg> Nous contacter</h2>
-<p class="form-intro">Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.</p>
+<h2 id="nous-contacter"><svg class="icon icon-heading" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg> {{.page.sectionContactTitle}}</h2>
+<p class="form-intro">{{.page.contactFormIntro}}</p>
 {{if .contactErrorList}}
 <div class="error-summary" role="alert" tabindex="-1">
 <h3>Le message n'a pas pu être envoyé</h3>

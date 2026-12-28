@@ -136,6 +136,42 @@ describe("team_pages — coherence du schema", () => {
     expect(updated.onUpdate).toBe(true);
   });
 
+  it("champs de personnalisation (textes, theme, titres)", () => {
+    const theme = pages.fields.getByName("theme");
+    expect(theme.type).toBe("text");
+    expect(theme.required).toBe(false);
+    expect(theme.max).toBe(40);
+
+    const headingSize = pages.fields.getByName("headingSize");
+    expect(headingSize.type).toBe("text");
+    expect(headingSize.required).toBe(false);
+
+    const headingUnderline = pages.fields.getByName("headingUnderline");
+    expect(headingUnderline.type).toBe("bool");
+    expect(headingUnderline.required).toBe(false);
+
+    const headingCapitalize = pages.fields.getByName("headingCapitalize");
+    expect(headingCapitalize.type).toBe("bool");
+    expect(headingCapitalize.required).toBe(false);
+
+    for (const name of [
+      "sectionAboutTitle",
+      "sectionAnnoncesTitle",
+      "sectionCantinesTitle",
+      "sectionContactTitle",
+    ]) {
+      const f = pages.fields.getByName(name);
+      expect(f.type).toBe("text");
+      expect(f.required).toBe(false);
+      expect(f.max).toBe(40);
+    }
+
+    const intro = pages.fields.getByName("contactFormIntro");
+    expect(intro.type).toBe("text");
+    expect(intro.required).toBe(false);
+    expect(intro.max).toBe(300);
+  });
+
   it("teams ne porte plus city (identite publique sur team_pages)", () => {
     const teams = app.findCollectionByNameOrId("teams");
     expect(() => teams.fields.getByName("city")).toThrow(

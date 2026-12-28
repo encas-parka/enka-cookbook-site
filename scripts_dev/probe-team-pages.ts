@@ -744,6 +744,12 @@ async function main(): Promise<void> {
       team: teamXss.id,
       name: `<script>alert("team")</script> & Cie`,
       city: `<img src=x onerror=alert(1)>`,
+      theme: "inconnu",
+      headingSize: "large",
+      headingCapitalize: true,
+      headingUnderline: false,
+      sectionAboutTitle: `<script>alert(1)</script>`,
+      contactFormIntro: "Intro <b>gras</b>",
     });
     const pageXss = createdRecord(pageXssRes, "create-page-xss");
     check(
@@ -949,6 +955,19 @@ async function main(): Promise<void> {
           (res) => res.status === 400,
         ),
         `name=${longName.status}, city=${longCity.status}, department=${longDepartment.status}, annonces=${longAnnonces.status}`,
+      );
+
+      const longSectionTitle = await patchPage(pageA.id, {
+        sectionAboutTitle: "x".repeat(41),
+      });
+      const longIntro = await patchPage(pageA.id, {
+        contactFormIntro: "x".repeat(301),
+      });
+      check(
+        failures,
+        "reject-bornes-personnalisation",
+        longSectionTitle.status === 400 && longIntro.status === 400,
+        `sectionAboutTitle=${longSectionTitle.status}, contactFormIntro=${longIntro.status}`,
       );
 
       const published = await patchPage(pageA.id, {
@@ -1274,6 +1293,29 @@ async function main(): Promise<void> {
         xssHtml.includes("&lt;b&gt;gras&lt;/b&gt;"),
       `status=${xssRes.status}, raw script present=${xssHtml.includes("<script>alert")}, raw img present=${xssHtml.includes("<img src=x")}`,
     );
+    check(
+      failures,
+      "page-body-class-theme-inconnu-enka",
+      xssHtml.includes("theme-enka") &&
+        xssHtml.includes("heading-size-large") &&
+        xssHtml.includes("heading-uppercase") &&
+        !xssHtml.includes("heading-underline"),
+      `body class=${(xssHtml.match(/<body[^>]*class="([^"]*)"/) || [])[1]}`,
+    );
+    check(
+      failures,
+      "page-titre-saisi-echappe",
+      xssHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;") &&
+        !xssHtml.includes("<script>alert(1)</script>"),
+      `titre echappe present=${xssHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;")}`,
+    );
+    check(
+      failures,
+      "page-body-class-default",
+      pageHtml.includes("theme-enka"),
+      `body class present=${pageHtml.includes("theme-enka")}`,
+    );
+
     check(
       failures,
       "xss-jsonld-sain",

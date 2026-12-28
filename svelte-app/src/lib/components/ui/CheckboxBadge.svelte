@@ -24,6 +24,8 @@
     title?: string; // Tooltip optionnel
     /** Valeur métier de la case, exposée en `data-value` (jamais en `value`). */
     value?: string;
+    /** Marque l'input comme item d'un groupe à roving tabindex. */
+    rovingItem?: boolean;
     onchange: () => void;
   }
 
@@ -40,6 +42,7 @@
     size = "sm",
     title,
     value,
+    rovingItem = false,
     onchange,
   }: Props = $props();
 
@@ -127,6 +130,7 @@
     type="checkbox"
     class="checkbox {sizeClass} bg-base-100"
     data-value={value}
+    data-roving-item={rovingItem ? "" : undefined}
     {checked}
     {onchange}
     {disabled}

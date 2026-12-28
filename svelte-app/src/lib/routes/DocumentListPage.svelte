@@ -8,6 +8,7 @@
   import { normalizeText } from "$lib/utils/normalize-text";
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
   import ListActionBar from "$lib/components/ui/ListActionBar.svelte";
   import ActiveFiltersIndicator from "$lib/components/ui/ActiveFiltersIndicator.svelte";
@@ -252,8 +253,16 @@
 <ActiveFiltersIndicator filters={activeFilterLabels} onReset={resetFilters} />
 
 <!-- Contenu principal -->
-<div class="p-4" transition:fade>
-  <div class="mx-auto max-w-4xl">
+<div transition:fade>
+  <DocumentsPageShell
+    docs={allDocs}
+    readPath={(id) => `/documents/${teamId}/${id}`}
+    listPath={`/documents/${teamId}`}
+    createPath={`/createdocument/${teamId}/new`}
+    canCreate={true}
+    width="full"
+    class="max-w-4xl"
+  >
     <div class="mb-10 space-y-6">
       <!-- Barre d'actions : recherche, tri, ligne de filtres togglables -->
       <ListActionBar
@@ -331,5 +340,5 @@
         </div>
       {/if}
     {/if}
-  </div>
+  </DocumentsPageShell>
 </div>

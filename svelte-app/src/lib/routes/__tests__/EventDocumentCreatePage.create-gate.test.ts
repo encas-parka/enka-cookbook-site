@@ -178,6 +178,13 @@ describe("EventDocumentCreatePage — gate d'édition RSVP", () => {
       expect.anything(),
     );
     expect(toastStub.success).toHaveBeenCalledWith("Document créé avec succès");
+    const createdUrl = vi
+      .mocked(navigate)
+      .mock.calls.map((call) => call[0])
+      .find((url) => url.startsWith(`/event/${EVENT_ID}/document/`));
+    expect(createdUrl).toMatch(
+      new RegExp(`^/event/${EVENT_ID}/document/[^/]+$`),
+    );
   });
 
   it("un contenu au-delà de la limite serveur désactive la création", async () => {

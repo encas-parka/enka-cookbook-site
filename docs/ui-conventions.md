@@ -172,6 +172,15 @@ Un composant, posé au-dessus du titre de la page :
   modification est trompeur ; le back le remplace. Les actions destructrices
   contextuelles (ex. « Annuler la réservation ») restent près de leur
   contexte, dans la page.
+- **Exception pages documents** : `PageBack` n'y est pas posé. Le
+  [`LeftPanel`](../svelte-app/src/lib/components/ui/LeftPanel.svelte) affiche
+  le menu de tous les documents de l'équipe ou de l'événement
+  ([`DocumentsPageShell`](../svelte-app/src/lib/components/documents/DocumentsPageShell.svelte)),
+  en lecture, création, édition et liste. « Voir tout » couvre le retour vers
+  la liste, le document courant est marqué `aria-current="page"`, et les
+  sorties depuis un brouillon sale passent par `UnsavedChangesGuard`.
+  `DocumentModeSwitch` (« Lire » / « Éditer ») remplace « Éditer » dans la
+  navbar des pages de lecture.
 
 ## Formulaires d'édition
 
@@ -234,10 +243,27 @@ Un composant, posé au-dessus du titre de la page :
   brouillon est sale, et remet alors les champs à la version persistée.
   Référence : `EditDocumentPage` / `EventDocumentEditPage` ; pendant du modèle
   inline d'`EventEditPage`.
-- **Passage en aperçu** : basculer en aperçu commite le brouillon sale
-  (écriture, toast, puis verrou rendu) ; en cas d'échec (hors ligne, validation,
-  serveur), l'aperçu s'ouvre quand même avec le brouillon et le verrou
-  conservés. Un autosave en vol diffère la demande (`pendingManualSave`).
+- **Passage en aperçu dans le panneau** : basculer en aperçu commite le brouillon
+  sale (écriture, toast, puis verrou rendu) ; en cas d'échec (hors ligne,
+  validation, serveur), l'aperçu s'ouvre quand même avec le brouillon et le
+  verrou conservés. Un autosave en vol diffère la demande (`pendingManualSave`).
+- **Pages documents — ordre de tab, tags et bascule Lire/Éditer** :
+  [`MarkdownEditorAdvanced`](../svelte-app/src/lib/components/MarkdownEditorAdvanced.svelte)
+  porte `role="toolbar"` avec [`rovingTabindex`](../svelte-app/src/lib/attachments/rovingTabindex.svelte.ts) :
+  un seul arrêt Tab pour toute la toolbar, puis `ArrowLeft`/`ArrowRight`,
+  `Home`/`End`. Les tags sont placés **sous le titre** via le snippet `between`
+  de `DocumentEditorForm` et forment un seul arrêt Tab (`rovingTabindex`) ;
+  le vocabulaire reste propre à chaque domaine (« Lier aux pages » côté
+  événement, « Tags » côté équipe). L'ordre Tab est donc titre → groupe de tags
+  → toolbar → zone d'édition. La bascule
+  [`DocumentModeSwitch`](../svelte-app/src/lib/components/documents/DocumentModeSwitch.svelte)
+  (`btn-group` de `btn-sm`) est collée en haut à droite de l'éditeur via
+  `toolbarActions` et de l'aperçu via `headerActions` ; « Éditer » disparaît de
+  la navbar en lecture. « Lire » depuis l'édition suit le même contrat que
+  `requestCancelEdit` : confirmation si le brouillon est sale, puis retour à la
+  lecture sans écrire — « Enregistrer » reste le seul chemin d'écriture.
+  Après une création réussie, la page navigue vers la lecture (aperçu), sans
+  prendre le bail.
 - **Création de document dans le panneau** (pages événement) : le bouton
   Nouveau du panneau et celui du bloc de page ouvrent la surface en mode
   création (`documentsAccess.startCreate()`), sans route. Le formulaire occupe
@@ -472,7 +498,10 @@ Un composant, posé au-dessus du titre de la page :
   de l'archétype de la page, pas du domaine :
   - **liste ou fiche de lecture** — export texte, plus CSV pour les tableaux,
     et impression quand la page est construite pour le papier
-    (`EventProductsPage`, `EventMaterielPage`, fiche recette) ; l'onglet
+    (`EventProductsPage`, `EventMaterielPage`, fiche recette, pages de lecture
+    de document `EventDocumentPage` / `TeamDocumentPage` : export Markdown +
+    `PrintButton`, boutons `print:hidden` et bordure `print:border-0` sur
+    l'aperçu) ; l'onglet
     Recettes d'un événement (`EventRecipesPage`) expose l'export Markdown (et
     chaque carte, celui de son occurrence) en plus de l'impression, sur le même
     périmètre filtré ; le catalogue recettes ne porte ni l'un ni l'autre
@@ -551,9 +580,14 @@ Conséquences pour une mise en page imprimée :
   survivre à l'impression passe par `flex` — `print:flex-row` et largeurs
   `print:w-<fraction>` — comme la carte recette d'event (`EventRecipeCard`) et
   la fiche recette (`RecipeDetailPage`).
-- Une ligne à deux champs côte à côte (« nom : quantité ») se pose en `flex`
-  (`flex items-baseline`, nom `min-w-0 truncate`, valeur `min-w-0 flex-1`),
-  jamais en `grid grid-cols-[auto_1fr]` : cf. `RecipeIngredientsList`.
+- Une ligne à deux champs côte à côte (« nom : quantité ») se pose en `flex
+  flex-wrap` : nom `min-w-0` (bloc `flex min-w-0 flex-wrap`, libellé
+  `truncate`), quantité `min-w-0 flex-auto` — sa base `auto` la fait passer
+  sous le nom quand la ligne ne tient plus (`flex-1`, base 0, la laisse sur
+  la même ligne et l'écrase). Jamais en `grid grid-cols-[auto_1fr]` : cf.
+  `RecipeIngredientsList`. Les `fieldset` d'une colonne portent `min-w-0`
+  (`Fieldset.svelte`) : leur `min-width: min-content` par défaut les élargit
+  au-delà de la colonne au lieu de rétrécir.
 - `print:hidden` retire ce qui n'a pas de sens sur papier (chrome, actions,
   surfaces interactives) ; `print-only` fait l'inverse. `print-xs`,
   `print-xxs`, `print-sm` réduisent un sous-arbre par `zoom`.

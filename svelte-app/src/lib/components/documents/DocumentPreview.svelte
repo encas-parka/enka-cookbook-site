@@ -18,6 +18,7 @@
     contextLabel: string;
     contextName?: string;
     meta?: Snippet;
+    headerActions?: Snippet;
     compact?: boolean;
   }
 
@@ -27,18 +28,19 @@
     contextLabel,
     contextName,
     meta,
+    headerActions,
     compact = false,
   }: Props = $props();
 
   const headerClass = $derived(
     compact
-      ? "mb-2 flex items-center justify-between"
-      : "mb-6 flex items-center justify-between",
+      ? "mb-2 flex items-center justify-between gap-4"
+      : "mb-6 flex items-center justify-between gap-4",
   );
   const cardClass = $derived(
     compact
       ? "prose max-w-none min-h-0 flex-1 overflow-auto p-2"
-      : "prose bg-base-100 max-w-none rounded-lg p-6 shadow-lg",
+      : "prose bg-base-100 max-w-none rounded-lg p-6 shadow border-neutral/20 border print:border-0",
   );
 </script>
 
@@ -56,6 +58,11 @@
   </div>
 </div>
 <div class={cardClass}>
+  {#if headerActions}
+    <div class="-mt-5 -mr-5 flex shrink-0 justify-end print:hidden">
+      {@render headerActions()}
+    </div>
+  {/if}
   {#if content}
     <SvelteMarkdown source={content} />
   {:else}

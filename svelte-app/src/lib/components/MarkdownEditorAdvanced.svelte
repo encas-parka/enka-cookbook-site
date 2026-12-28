@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, type Snippet } from "svelte";
+  import { rovingTabindex } from "$lib/attachments/rovingTabindex.svelte";
   import { Editor } from "@tiptap/core";
   import StarterKit from "@tiptap/starter-kit";
   import { Markdown } from "tiptap-markdown";
@@ -41,6 +42,8 @@
      * le tiroir peut passer une surface compacte sans toucher aux pages.
      */
     contentClass?: string;
+    /** Actions collées à droite de la toolbar (ex. bascule Lire/Éditer). */
+    toolbarActions?: Snippet;
   }
 
   let {
@@ -51,6 +54,7 @@
     id,
     maxLength,
     contentClass,
+    toolbarActions,
   }: Props = $props();
 
   let element = $state<HTMLElement | null>(null);
@@ -163,7 +167,7 @@
 
   <div
     class={[
-      "border-neutral/20 bg-base-100 overflow-hidden rounded-lg border shadow-lg transition-all",
+      "border-neutral/20 bg-base-100 overflow-hidden rounded-lg border shadow transition-all",
       { "border-error": error },
     ]}
   >
@@ -171,12 +175,15 @@
     {#if editor}
       <div
         class="border-base-200 bg-base-100 flex flex-wrap items-center gap-1 border-b p-1"
+        role="toolbar"
+        aria-label="Mise en forme"
+        {@attach rovingTabindex()}
       >
         <!-- Heading Dropdown -->
         <div class={["dropdown", { "dropdown-open": showHeadingDropdown }]}>
           <button
             type="button"
-            tabindex="0"
+            data-roving-item
             class="btn btn-ghost btn-sm gap-1"
             onclick={() => (showHeadingDropdown = !showHeadingDropdown)}
             title="Titre"
@@ -194,7 +201,7 @@
 
           <ul
             tabindex="-1"
-            class="menu dropdown-content rounded-box bg-base-100 z-50 w-52 shadow-xl"
+            class="menu dropdown-content rounded-box bg-base-100 z-50 w-52 shadow-md"
           >
             <li>
               <button type="button" onclick={() => setHeading(0)}>
@@ -224,6 +231,7 @@
         <!-- Text Formatting -->
         <button
           type="button"
+          data-roving-item
           class={[
             "btn btn-square btn-ghost btn-sm",
             {
@@ -237,6 +245,7 @@
         </button>
         <button
           type="button"
+          data-roving-item
           class={[
             "btn btn-square btn-ghost btn-sm",
             {
@@ -250,6 +259,7 @@
         </button>
         <button
           type="button"
+          data-roving-item
           class={[
             "btn btn-square btn-ghost btn-sm",
             {
@@ -281,6 +291,7 @@
         <!-- Lists -->
         <button
           type="button"
+          data-roving-item
           class={[
             "btn btn-square btn-ghost btn-sm",
             {
@@ -294,6 +305,7 @@
         </button>
         <button
           type="button"
+          data-roving-item
           class={[
             "btn btn-square btn-ghost btn-sm",
             {
@@ -312,6 +324,7 @@
         <!-- Horizontal Rule -->
         <button
           type="button"
+          data-roving-item
           class="btn btn-square btn-ghost btn-sm"
           onclick={insertHorizontalRule}
           title="Ligne horizontale"
@@ -324,6 +337,7 @@
         <!-- Undo/Redo -->
         <button
           type="button"
+          data-roving-item
           class="btn btn-square btn-ghost btn-sm"
           onclick={() => editor!.chain().focus().undo().run()}
           disabled={!(updateTrigger >= 0 && editor.can().undo())}
@@ -333,6 +347,7 @@
         </button>
         <button
           type="button"
+          data-roving-item
           class="btn btn-square btn-ghost btn-sm"
           onclick={() => editor!.chain().focus().redo().run()}
           disabled={!(updateTrigger >= 0 && editor.can().redo())}
@@ -340,6 +355,12 @@
         >
           <RotateCw class="h-4 w-4" />
         </button>
+
+        {#if toolbarActions}
+          <div class="ms-auto flex items-center gap-1">
+            {@render toolbarActions()}
+          </div>
+        {/if}
       </div>
     {/if}
 
@@ -348,9 +369,9 @@
   </div>
 
   {#if maxLength !== undefined}
-    <div class="label justify-end">
+    <div class="label flex justify-end">
       <span
-        class="text-xs {isOverMaxLength
+        class="pt-1 text-xs {isOverMaxLength
           ? 'text-error'
           : 'text-base-content/60'}"
         data-teamdoc-count

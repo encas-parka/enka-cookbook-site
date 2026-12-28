@@ -12,11 +12,10 @@
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save, PlusIcon } from "@lucide/svelte";
-  import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
+  import DocumentEditorForm from "$lib/components/documents/DocumentEditorForm.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
-  import PageBack from "$lib/components/ui/PageBack.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { online } from "svelte/reactivity/window";
 
@@ -168,8 +167,8 @@
 
       toastService.success("Document créé avec succès");
 
-      // Rediriger vers la page d'édition
-      navigate(`/documents/${teamId}/${doc.id}/edit`);
+      // Rediriger vers la lecture (aperçu du document créé)
+      navigate(`/documents/${teamId}/${doc.id}`);
     } catch (error) {
       reportActionError(error, { context: "CreateDocumentPage.create" });
     } finally {
@@ -186,10 +185,6 @@
       e.preventDefault();
       handleCreate();
     }
-  }
-
-  function goBack(): void {
-    navigate(`/documents/${teamId}`);
   }
 
   // ============================================================================
@@ -230,73 +225,59 @@
 />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div onkeydown={handleKeydown} role="region" tabindex="-1" transition:fade>
-  <PageContent width="reading">
-    <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
-
-    <!-- Formulaire -->
+<div role="region" tabindex="-1" transition:fade>
+  <DocumentsPageShell
+    docs={teamId ? teamdocsStore.getTeamDocuments(teamId) : []}
+    readPath={(id) => `/documents/${teamId}/${id}`}
+    listPath={`/documents/${teamId}`}
+  >
     <div class="space-y-4">
-      <!-- Titre -->
-      <fieldset class="fieldset flex">
-        <label class="input input-lg w-full">
-          <span class="label">Nom</span>
-          <input
-            type="text"
-            bind:value={title}
-            placeholder="Titre du document"
-            disabled={isSaving}
-            maxlength="50"
-            required
-          />
-        </label>
-      </fieldset>
-
-      <!-- Contenu -->
-      <fieldset class="fieldset">
-        <MarkdownEditorAdvanced
-          bind:value={content}
-          placeholder="Commencez à rédiger votre document..."
-          maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
-          error={contentError ?? undefined}
-        />
-      </fieldset>
-
-      <!-- Tags -->
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend">Tags</legend>
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {#if availableTags.length > 0}
-            <div class="">
-              <BtnGroupCheck
-                items={availableTags}
-                onToggleItem={(tagId) => toggleTag(tagId)}
-                size="md"
-                showStats={false}
-              />
+      <DocumentEditorForm
+        bind:title
+        bind:content
+        {contentError}
+        canEdit={!!canEdit}
+        maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
+      >
+        {#snippet between()}
+          <!-- Tags : sous le titre, un seul arrêt Tab sur le groupe -->
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Tags</legend>
+            <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+              {#if availableTags.length > 0}
+                <BtnGroupCheck
+                  items={availableTags}
+                  onToggleItem={(tagId) => toggleTag(tagId)}
+                  size="md"
+                  showStats={false}
+                  roving={true}
+                  groupLabel="Tags"
+                />
+              {/if}
+              <label class="input w-80">
+                <input
+                  type="text"
+                  bind:value={newTag}
+                  placeholder="Nouveau tag..."
+                  onkeydown={handleTagKeydown}
+                  disabled={isSaving}
+                  maxlength="30"
+                />
+                <button
+                  class="btn btn-primary btn-sm"
+                  onclick={addTag}
+                  disabled={isSaving || !newTag.trim()}
+                >
+                  <PlusIcon class="h-4 w-4" />
+                  Ajouter
+                </button>
+              </label>
             </div>
-          {/if}
-          <label class="input w-80">
-            <input
-              type="text"
-              bind:value={newTag}
-              placeholder="Nouveau tag..."
-              onkeydown={handleTagKeydown}
-              disabled={isSaving}
-              maxlength="30"
-            />
-            <button
-              class="btn btn-primary btn-sm"
-              onclick={addTag}
-              disabled={isSaving || !newTag.trim()}
-            >
-              <PlusIcon class="h-4 w-4" />
-              Ajouter
-            </button>
-          </label>
-        </div>
-      </fieldset>
+          </fieldset>
+        {/snippet}
+      </DocumentEditorForm>
     </div>
-  </PageContent>
+  </DocumentsPageShell>
 </div>
 
 <style>

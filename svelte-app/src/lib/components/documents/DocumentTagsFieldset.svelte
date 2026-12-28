@@ -5,6 +5,7 @@
    * bindable, l'hôte possède le brouillon.
    */
   import { PAGE_TAGS, PAGE_TAG_LABELS } from "$lib/documents/page-tags";
+  import { rovingTabindex } from "$lib/attachments/rovingTabindex.svelte";
   import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
 
   interface Props {
@@ -24,13 +25,19 @@
 
 <fieldset class="fieldset">
   <legend class="fieldset-legend">Lier aux pages</legend>
-  <div class="flex flex-wrap gap-2">
+  <div
+    class="flex flex-wrap gap-2"
+    role="group"
+    aria-label="Lier aux pages"
+    {@attach rovingTabindex()}
+  >
     {#each PAGE_TAGS as tag (tag)}
       <CheckboxBadge
         checked={tags.includes(tag)}
         label={PAGE_TAG_LABELS[tag]}
         value={tag}
         color="primary"
+        rovingItem={true}
         onchange={() => toggleTag(tag)}
       />
     {/each}

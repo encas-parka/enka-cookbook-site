@@ -13,11 +13,12 @@
   import { navigate, route } from "$lib/router";
   import { onDestroy, onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import { Lock as LockIcon, Edit3, Download } from "@lucide/svelte";
+  import { Lock as LockIcon, Download } from "@lucide/svelte";
   import DocumentPreview from "$lib/components/documents/DocumentPreview.svelte";
-  import PageBack from "$lib/components/ui/PageBack.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
+  import DocumentModeSwitch from "$lib/components/documents/DocumentModeSwitch.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import ExportButton from "$lib/components/ui/ExportButton.svelte";
+  import PrintButton from "$lib/components/ui/PrintButton.svelte";
   import type { ExportEntry } from "$lib/components/ui/export-entry";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
@@ -75,10 +76,6 @@
     statusBarStore.clearLockStatus();
   });
 
-  function goBack(): void {
-    navigate(`/event/${eventId}/documents`);
-  }
-
   function goToEdit(): void {
     navigate(`/event/${eventId}/document/${docId}/edit`);
   }
@@ -123,18 +120,11 @@
     dockIcon={surface === "dock"}
     ariaLabel="Exporter le document"
   />
-  <button
-    class="btn btn-primary btn-sm"
-    onclick={goToEdit}
-    disabled={!canEdit || lockedByOther}
-    aria-label={editDisabledReason
-      ? `Édition indisponible : ${editDisabledReason}`
-      : "Éditer le document"}
-    title={editDisabledReason || undefined}
-  >
-    <Edit3 class="h-4 w-4" />
-    <span>Éditer</span>
-  </button>
+  <PrintButton
+    label="Imprimer le document"
+    dockIcon={surface === "dock"}
+    onclick={() => window.print()}
+  />
 {/snippet}
 
 {#snippet navActions()}
@@ -148,9 +138,14 @@
 {/snippet}
 
 <div class="bg-base-200 min-h-lvh" transition:fade>
-  <PageContent width="reading">
-    <PageBack label="Retour aux documents" go={goBack} />
-
+  <DocumentsPageShell
+    docs={teamdocsStore.getEventDocuments(eventId)}
+    currentDocId={docId}
+    readPath={(id) => `/event/${eventId}/document/${id}`}
+    listPath={`/event/${eventId}/documents`}
+    createPath={canEdit ? `/event/${eventId}/document/create` : undefined}
+    canCreate={canEdit}
+  >
     {#if lockedByOther}
       <div class="alert alert-warning max-md:alert-vertical mb-4">
         <LockIcon class="h-5 w-5" />
@@ -175,7 +170,17 @@
         content={storeDoc.content || ""}
         contextLabel="Événement"
         contextName={currentEvent?.name || ""}
-      />
+      >
+        {#snippet headerActions()}
+          <DocumentModeSwitch
+            mode="read"
+            canEdit={canEdit && !lockedByOther}
+            disabledReason={editDisabledReason}
+            onRead={() => {}}
+            onEdit={goToEdit}
+          />
+        {/snippet}
+      </DocumentPreview>
     {/if}
-  </PageContent>
+  </DocumentsPageShell>
 </div>

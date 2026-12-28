@@ -17,6 +17,8 @@
     titleMaxLength?: number;
     /** Transmis à la surface Tiptap (le panneau utilise une surface compacte). */
     contentClass?: string;
+    /** Actions collées à droite de la toolbar markdown (bascule Lire/Éditer). */
+    toolbarActions?: Snippet;
     between?: Snippet;
   }
 
@@ -28,13 +30,14 @@
     maxLength,
     titleMaxLength = 50,
     contentClass,
+    toolbarActions,
     between,
   }: Props = $props();
 </script>
 
 <fieldset class="fieldset flex">
   <label class="input w-full">
-    <span class="label">Nom</span>
+    <span class="label me-2">Nom</span>
     <input
       type="text"
       bind:value={title}
@@ -48,12 +51,13 @@
 
 {@render between?.()}
 
-<fieldset class="fieldset">
+<fieldset class="fieldset min-h-2/3">
   <MarkdownEditorAdvanced
     bind:value={content}
     placeholder="Commencez à rédiger votre document..."
     {maxLength}
     {contentClass}
+    {toolbarActions}
     error={contentError ?? undefined}
   />
 </fieldset>

@@ -8,8 +8,8 @@
   import { navigate } from "$lib/router";
   import { PlusIcon } from "@lucide/svelte";
   import DocCard from "$lib/components/documents/DocCard.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import ListSearchInput from "$lib/components/ui/ListSearchInput.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import BadgeEventStatus from "$lib/components/ui/BadgeEventStatus.svelte";
   import RetryNotice from "$lib/components/ui/RetryNotice.svelte";
@@ -109,7 +109,13 @@
 </script>
 
 <div class="min-h-lvh" transition:fade>
-  <PageContent width="reading">
+  <DocumentsPageShell
+    docs={allDocs}
+    readPath={(id) => `/event/${eventId}/document/${id}`}
+    listPath={`/event/${eventId}/documents`}
+    createPath={canEdit ? `/event/${eventId}/document/create` : undefined}
+    canCreate={canEdit}
+  >
     <!-- Header -->
     <PageHeader
       title={currentEvent?.name ?? "Documents"}
@@ -204,5 +210,5 @@
         </div>
       {/if}
     {/if}
-  </PageContent>
+  </DocumentsPageShell>
 </div>

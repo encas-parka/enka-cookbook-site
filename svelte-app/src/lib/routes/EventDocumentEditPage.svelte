@@ -18,8 +18,8 @@
     RotateCcw,
   } from "@lucide/svelte";
   import DocumentEditorForm from "$lib/components/documents/DocumentEditorForm.svelte";
-  import PageBack from "$lib/components/ui/PageBack.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
+  import DocumentModeSwitch from "$lib/components/documents/DocumentModeSwitch.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
@@ -265,16 +265,15 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-  class="bg-base-200 min-h-lvh"
-  onkeydown={handleKeydown}
-  role="region"
-  tabindex="-1"
-  transition:fade
->
-  <PageContent width="reading">
-    <PageBack label="Retour à la lecture" go={goToRead} disabled={isSaving} />
-
+<div class="bg-base-200 min-h-lvh" role="region" tabindex="-1" transition:fade>
+  <DocumentsPageShell
+    docs={teamdocsStore.getEventDocuments(eventId)}
+    currentDocId={docId}
+    readPath={(id) => `/event/${eventId}/document/${id}`}
+    listPath={`/event/${eventId}/documents`}
+    createPath={canEditEvent ? `/event/${eventId}/document/create` : undefined}
+    canCreate={canEditEvent}
+  >
     {#if isBlocked}
       <div class="alert alert-warning max-md:alert-vertical mb-4">
         <LockIcon class="h-5 w-5" />
@@ -334,10 +333,21 @@
           {#snippet between()}
             <DocumentTagsFieldset bind:tags={session.tags} />
           {/snippet}
+          {#snippet toolbarActions()}
+            <DocumentModeSwitch
+              mode="edit"
+              canEdit={canEdit && !isBlocked}
+              disabledReason={isBlocked
+                ? "Document verrouillé ou édition impossible"
+                : ""}
+              onRead={requestCancelEdit}
+              onEdit={() => {}}
+            />
+          {/snippet}
         </DocumentEditorForm>
       </div>
     {/if}
-  </PageContent>
+  </DocumentsPageShell>
 </div>
 
 <UnsavedChangesGuard

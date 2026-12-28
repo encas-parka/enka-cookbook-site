@@ -1,6 +1,7 @@
 <script lang="ts">
   import { X, RotateCcw, Check, PlusIcon } from "@lucide/svelte";
   import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
+  import { rovingTabindex } from "$lib/attachments/rovingTabindex.svelte";
 
   // Interface générique pour les items
   interface BadgeItem {
@@ -26,6 +27,9 @@
     badgeStyle?: string;
     onToggleItem?: (itemId: string) => void;
     showStats?: boolean;
+    /** Un seul arrêt Tab pour le groupe, navigation par flèches. */
+    roving?: boolean;
+    groupLabel?: string;
   }
 
   let {
@@ -34,6 +38,8 @@
     color = "primary",
     onToggleItem = () => {},
     showStats = false,
+    roving = false,
+    groupLabel = "Tags",
   }: Props = $props();
 
   // État local pour gérer les items actifs/inactifs
@@ -65,7 +71,12 @@
   );
 </script>
 
-<div class="flex flex-wrap gap-2">
+<div
+  class="flex flex-wrap gap-2"
+  role={roving ? "group" : undefined}
+  aria-label={roving ? groupLabel : undefined}
+  {@attach roving ? rovingTabindex() : undefined}
+>
   {#each items as item (item.id)}
     {const isActive = $derived(itemStates[item.id])}
     {const isDisabled = $derived(item.disabled)}
@@ -76,6 +87,7 @@
       badge={item.badge}
       {size}
       disabled={isDisabled}
+      rovingItem={roving}
       onchange={() => !isDisabled && handleToggleItem(item.id)}
       title={item.title}
     />

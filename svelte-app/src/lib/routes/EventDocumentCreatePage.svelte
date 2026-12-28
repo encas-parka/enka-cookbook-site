@@ -13,18 +13,13 @@
   import { navigate } from "$lib/router";
   import { fade } from "svelte/transition";
   import { Save } from "@lucide/svelte";
-  import MarkdownEditorAdvanced from "$lib/components/MarkdownEditorAdvanced.svelte";
-  import PageBack from "$lib/components/ui/PageBack.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
+  import DocumentEditorForm from "$lib/components/documents/DocumentEditorForm.svelte";
+  import DocumentTagsFieldset from "$lib/components/documents/DocumentTagsFieldset.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
-  import CheckboxBadge from "$lib/components/ui/CheckboxBadge.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { route, searchParams } from "$lib/router";
-  import {
-    PAGE_TAGS,
-    PAGE_TAG_LABELS,
-    isPageTag,
-  } from "$lib/documents/page-tags";
+  import { isPageTag } from "$lib/documents/page-tags";
 
   let eventId = $derived(route.params.id || "");
 
@@ -115,7 +110,7 @@
       );
       createIntent.clear();
       toastService.success("Document créé avec succès");
-      navigate(`/event/${eventId}/document/${doc.id}/edit`);
+      navigate(`/event/${eventId}/document/${doc.id}`);
     } catch (error) {
       reportActionError(error, { context: "EventDocumentCreatePage.create" });
     } finally {
@@ -128,10 +123,6 @@
       e.preventDefault();
       handleCreate();
     }
-  }
-
-  function goBack(): void {
-    navigate(`/event/${eventId}/documents`);
   }
 
   $effect(() => {
@@ -162,66 +153,26 @@
 />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-  class="bg-base-200 min-h-lvh"
-  onkeydown={handleKeydown}
-  role="region"
-  tabindex="-1"
-  transition:fade
->
-  <PageContent width="reading">
-    <PageBack label="Retour aux documents" go={goBack} disabled={isSaving} />
-
+<div class="bg-base-200 min-h-lvh" role="region" tabindex="-1" transition:fade>
+  <DocumentsPageShell
+    docs={teamdocsStore.getEventDocuments(eventId)}
+    readPath={(id) => `/event/${eventId}/document/${id}`}
+    listPath={`/event/${eventId}/documents`}
+  >
     <div class="space-y-4">
-      <fieldset class="fieldset flex">
-        <label class="input input-lg w-full">
-          <span class="label">Nom</span>
-          <input
-            type="text"
-            bind:value={title}
-            placeholder="Titre du document"
-            disabled={isSaving}
-            maxlength="50"
-            required
-          />
-        </label>
-      </fieldset>
-
-      <fieldset class="fieldset">
-        <MarkdownEditorAdvanced
-          bind:value={content}
-          placeholder="Commencez à rédiger votre document..."
-          maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
-          error={contentError ?? undefined}
-        />
-      </fieldset>
-
-      <!-- Sélecteur de tags -->
-      <fieldset class="fieldset">
-        <legend class="fieldset-legend">Lier aux pages</legend>
-        <div class="flex flex-wrap gap-2">
-          {#each PAGE_TAGS as tag (tag)}
-            <CheckboxBadge
-              checked={selectedTags.includes(tag)}
-              label={PAGE_TAG_LABELS[tag]}
-              value={tag}
-              color="primary"
-              onchange={() => {
-                if (selectedTags.includes(tag)) {
-                  selectedTags = selectedTags.filter((t) => t !== tag);
-                } else {
-                  selectedTags = [...selectedTags, tag];
-                }
-              }}
-            />
-          {/each}
-        </div>
-        <p class="text-base-content/60 text-xs">
-          Sélectionnez les pages où ce document apparaîtra
-        </p>
-      </fieldset>
+      <DocumentEditorForm
+        bind:title
+        bind:content
+        {contentError}
+        canEdit={!isSaving && canEditEvent}
+        maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
+      >
+        {#snippet between()}
+          <DocumentTagsFieldset bind:tags={selectedTags} />
+        {/snippet}
+      </DocumentEditorForm>
     </div>
-  </PageContent>
+  </DocumentsPageShell>
 </div>
 
 <style>

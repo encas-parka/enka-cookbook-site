@@ -19,11 +19,11 @@
   } from "@lucide/svelte";
   import { fade } from "svelte/transition";
   import DocumentEditorForm from "$lib/components/documents/DocumentEditorForm.svelte";
+  import DocumentModeSwitch from "$lib/components/documents/DocumentModeSwitch.svelte";
+  import DocumentsPageShell from "$lib/components/documents/DocumentsPageShell.svelte";
   import BtnGroupCheck from "$lib/components/ui/BtnGroupCheck.svelte";
   import UnsavedChangesGuard from "$lib/components/ui/UnsavedChangesGuard.svelte";
   import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
-  import PageBack from "$lib/components/ui/PageBack.svelte";
-  import PageContent from "$lib/components/ui/PageContent.svelte";
   import { navBarStore } from "$lib/stores/NavBarStore.svelte";
   import { statusBarStore } from "$lib/stores/StatusBarStore.svelte";
   import { route } from "$lib/router";
@@ -306,10 +306,15 @@
 {/snippet}
 
 <!-- svelte-ignore /a11y_no_noninteractive_element_interactions  -->
-<div onkeydown={handleKeydown} role="region" tabindex="-1" transition:fade>
-  <PageContent width="reading">
-    <PageBack label="Retour à la lecture" go={goToRead} disabled={isSaving} />
-
+<div role="region" tabindex="-1" transition:fade>
+  <DocumentsPageShell
+    docs={teamId ? teamdocsStore.getTeamDocuments(teamId) : []}
+    currentDocId={docId}
+    readPath={(id) => `/documents/${teamId}/${id}`}
+    listPath={`/documents/${teamId}`}
+    createPath={team ? `/createdocument/${teamId}/new` : undefined}
+    canCreate={!!team}
+  >
     <!-- Alertes -->
     {#if isBlocked}
       <div class="alert alert-warning max-md:alert-vertical mb-4">
@@ -360,52 +365,64 @@
       </div>
     {:else if storeDoc}
       <div class="space-y-4">
-        <!-- Titre et contenu -->
         <DocumentEditorForm
           bind:title={session.title}
           bind:content={session.content}
           {contentError}
           {canEdit}
           maxLength={TEAMDOC_CONTENT_MAX_LENGTH}
-        />
-
-        <!-- Tags -->
-        <fieldset class="fieldset">
-          <legend class="fieldset-legend">Tags</legend>
-          <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {#if availableTags.length > 0}
-              <div class="">
-                <BtnGroupCheck
-                  items={availableTags}
-                  onToggleItem={(tagId) => toggleTag(tagId)}
-                  size="md"
-                  showStats={false}
-                />
+        >
+          {#snippet between()}
+            <!-- Tags : sous le titre, un seul arrêt Tab sur le groupe -->
+            <fieldset class="fieldset">
+              <legend class="fieldset-legend">Tags</legend>
+              <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+                {#if availableTags.length > 0}
+                  <BtnGroupCheck
+                    items={availableTags}
+                    onToggleItem={(tagId) => toggleTag(tagId)}
+                    size="md"
+                    showStats={false}
+                    roving={true}
+                    groupLabel="Tags"
+                  />
+                {/if}
+                <label class="input w-80">
+                  <input
+                    type="text"
+                    bind:value={newTag}
+                    placeholder="Nouveau tag..."
+                    onkeydown={handleTagKeydown}
+                    disabled={!canEdit}
+                    maxlength="30"
+                  />
+                  <button
+                    class="btn btn-primary btn-sm"
+                    onclick={addTag}
+                    disabled={!canEdit || !newTag.trim()}
+                  >
+                    <PlusIcon class="h-4 w-4" />
+                    Ajouter
+                  </button>
+                </label>
               </div>
-            {/if}
-            <label class="input w-80">
-              <input
-                type="text"
-                bind:value={newTag}
-                placeholder="Nouveau tag..."
-                onkeydown={handleTagKeydown}
-                disabled={!canEdit}
-                maxlength="30"
-              />
-              <button
-                class="btn btn-primary btn-sm"
-                onclick={addTag}
-                disabled={!canEdit || !newTag.trim()}
-              >
-                <PlusIcon class="h-4 w-4" />
-                Ajouter
-              </button>
-            </label>
-          </div>
-        </fieldset>
+            </fieldset>
+          {/snippet}
+          {#snippet toolbarActions()}
+            <DocumentModeSwitch
+              mode="edit"
+              canEdit={canEdit && !isBlocked}
+              disabledReason={isBlocked
+                ? "Document verrouillé ou édition impossible"
+                : ""}
+              onRead={requestCancelEdit}
+              onEdit={() => {}}
+            />
+          {/snippet}
+        </DocumentEditorForm>
       </div>
     {/if}
-  </PageContent>
+  </DocumentsPageShell>
 </div>
 
 <!-- Guard pour les modifications non sauvegardées -->

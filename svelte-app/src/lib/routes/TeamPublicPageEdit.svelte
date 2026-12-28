@@ -8,11 +8,11 @@
    * brouillon est créé au premier enregistrement ; la publication est une
    * bascule explicite confirmée par `ConfirmModal`.
    *
-   * Cadre (ticket 04) : accès owner/membre/non-membre, bascule de publication
+   * Cadre : accès owner/membre/non-membre, bascule de publication
    * toujours rendue en tête, deux onglets `Contenu`/`Apparence`, validation
    * réactive avec bascule d'onglet + focus.
    */
-  import { untrack, tick } from "svelte";
+  import { untrack, tick, onDestroy } from "svelte";
   import { Copy, ExternalLink, Globe, Save, Store } from "@lucide/svelte";
   import { navigate, route } from "$lib/router";
   import { globalState } from "$lib/stores/GlobalState.svelte";
@@ -22,6 +22,9 @@
   import {
     isTeamPageRegion,
     isValidTeamPageContactEmail,
+    teamPageFileUrl,
+    TEAM_PAGE_THEMES,
+    TEAM_PAGE_HEADING_SIZES,
     TEAM_PAGE_NAME_MAX,
     DEFAULT_SECTION_ABOUT_TITLE,
     DEFAULT_SECTION_ANNONCES_TITLE,
@@ -45,7 +48,6 @@
   import TeamPublicPageAppearance from "$lib/components/teams/TeamPublicPageAppearance.svelte";
   import TeamPublicPageMedia from "$lib/components/teams/TeamPublicPageMedia.svelte";
   import { prepareImage } from "$lib/utils/prepare-image";
-  import { onDestroy } from "svelte";
 
   const teamId = $derived(String(route.params.teamId ?? ""));
   const team = $derived(teamId ? teamsStore.getTeamById(teamId) : undefined);
@@ -119,7 +121,9 @@
   const publishBlockReason = $derived.by(() => {
     if (!isOwner)
       return "Seuls les responsables de l'équipe peuvent modifier la page publique.";
+    if (saving || publishBusy) return "Enregistrement en cours…";
     if (dirty) return "Enregistrez vos modifications avant de publier";
+    if (!loaded) return "Chargement de la page…";
     if (!page) return "Enregistrez la page pour pouvoir la publier";
     if (!nameValid) return "Renseignez un nom public pour publier la page.";
     if (!contactEmailValid)
@@ -158,10 +162,10 @@
     page ? `${window.location.origin}/cantines/${page.slug}` : "",
   );
   const logoServerUrl = $derived(
-    page?.logo ? `/api/files/team_pages/${page.id}/${page.logo}` : null,
+    page?.logo ? teamPageFileUrl(page.id, page.logo) : null,
   );
   const bannerServerUrl = $derived(
-    page?.banner ? `/api/files/team_pages/${page.id}/${page.banner}` : null,
+    page?.banner ? teamPageFileUrl(page.id, page.banner) : null,
   );
   const logoPreviewUrl = $derived(
     logoRemoved ? null : (logoPendingUrl ?? logoServerUrl),
@@ -273,8 +277,12 @@
     contactEmail = source?.contactEmail ?? "";
     publicEventsEnabled = source?.publicEventsEnabled ?? true;
     replyViaContactEmail = source?.replyViaContactEmail ?? false;
-    theme = source?.theme?.trim() ? source.theme : "enka";
-    headingSize = source?.headingSize?.trim() ? source.headingSize : "normal";
+    const rawTheme = source?.theme?.trim() ?? "";
+    theme = TEAM_PAGE_THEMES.includes(rawTheme) ? rawTheme : "enka";
+    const rawSize = source?.headingSize?.trim() ?? "";
+    headingSize = TEAM_PAGE_HEADING_SIZES.includes(rawSize)
+      ? rawSize
+      : "normal";
     headingUnderline = source?.headingUnderline ?? true;
     headingCapitalize = source?.headingCapitalize ?? false;
     sectionAboutTitle = source?.sectionAboutTitle?.trim()
@@ -357,71 +365,59 @@
   const FIELD_TAB: Record<string, Tab> = {
     "public-page-name": "contenu",
     "public-page-contact-email": "contenu",
-    "public-page-logo": "apparence",
-    "public-page-banner": "apparence",
   };
 
   const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
-  async function handleLogoSelect(file: File) {
+  async function selectImage(kind: "logo" | "banner", file: File) {
+    const max = kind === "logo" ? 512 : 1600;
+    const setError =
+      kind === "logo"
+        ? (v: string | null) => (logoError = v)
+        : (v: string | null) => (bannerError = v);
+    const getPendingUrl = () =>
+      kind === "logo" ? logoPendingUrl : bannerPendingUrl;
+    const setPending = (f: File | null, url: string | null) => {
+      if (kind === "logo") {
+        logoPendingFile = f;
+        logoPendingUrl = url;
+        logoRemoved = false;
+      } else {
+        bannerPendingFile = f;
+        bannerPendingUrl = url;
+        bannerRemoved = false;
+      }
+    };
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      logoError = "Format d'image non supporté (jpeg, png, webp).";
+      setError("Format d'image non supporté (jpeg, png, webp).");
       return;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      logoError = "Image trop volumineuse (2 Mo max).";
+      setError("Image trop volumineuse (2 Mo max).");
       return;
     }
-    logoError = null;
-    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
-    try {
-      const prepared = await prepareImage(file, 512);
-      logoPendingFile = prepared;
-      logoPendingUrl = URL.createObjectURL(prepared);
-    } catch {
-      logoPendingFile = file;
-      logoPendingUrl = URL.createObjectURL(file);
-    }
-    logoRemoved = false;
+    setError(null);
+    const prev = getPendingUrl();
+    if (prev) URL.revokeObjectURL(prev);
+    const prepared = await prepareImage(file, max);
+    setPending(prepared, URL.createObjectURL(prepared));
   }
 
-  async function handleBannerSelect(file: File) {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      bannerError = "Format d'image non supporté (jpeg, png, webp).";
-      return;
+  function removeImage(kind: "logo" | "banner") {
+    if (kind === "logo") {
+      if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
+      logoPendingFile = null;
+      logoPendingUrl = null;
+      logoRemoved = true;
+      logoError = null;
+    } else {
+      if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
+      bannerPendingFile = null;
+      bannerPendingUrl = null;
+      bannerRemoved = true;
+      bannerError = null;
     }
-    if (file.size > MAX_IMAGE_BYTES) {
-      bannerError = "Image trop volumineuse (2 Mo max).";
-      return;
-    }
-    bannerError = null;
-    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
-    try {
-      const prepared = await prepareImage(file, 1600);
-      bannerPendingFile = prepared;
-      bannerPendingUrl = URL.createObjectURL(prepared);
-    } catch {
-      bannerPendingFile = file;
-      bannerPendingUrl = URL.createObjectURL(file);
-    }
-    bannerRemoved = false;
-  }
-
-  function removeLogo() {
-    if (logoPendingUrl) URL.revokeObjectURL(logoPendingUrl);
-    logoPendingFile = null;
-    logoPendingUrl = null;
-    logoRemoved = true;
-    logoError = null;
-  }
-
-  function removeBanner() {
-    if (bannerPendingUrl) URL.revokeObjectURL(bannerPendingUrl);
-    bannerPendingFile = null;
-    bannerPendingUrl = null;
-    bannerRemoved = true;
-    bannerError = null;
   }
 
   onDestroy(() => {
@@ -843,10 +839,10 @@
             {logoError}
             {bannerError}
             disabled={saving || publishBusy || !isOwner}
-            onLogoSelect={handleLogoSelect}
-            onBannerSelect={handleBannerSelect}
-            onLogoRemove={removeLogo}
-            onBannerRemove={removeBanner}
+            onLogoSelect={(f) => selectImage("logo", f)}
+            onBannerSelect={(f) => selectImage("banner", f)}
+            onLogoRemove={() => removeImage("logo")}
+            onBannerRemove={() => removeImage("banner")}
           />
 
           {#if page}

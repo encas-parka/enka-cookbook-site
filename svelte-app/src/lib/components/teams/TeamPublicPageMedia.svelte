@@ -46,7 +46,10 @@
         data-role="public-page-banner-preview"
       />
     {:else}
-      <div class="mb-2 flex h-24 w-full items-center justify-center rounded-md border border-dashed opacity-60" data-role="public-page-banner-preview">
+      <div
+        class="mb-2 flex h-24 w-full items-center justify-center rounded-md border border-dashed opacity-60"
+        data-role="public-page-banner-preview"
+      >
         <ImageIcon size={24} />
       </div>
     {/if}
@@ -60,21 +63,27 @@
       onchange={(e) => handleFile(e, onBannerSelect)}
     />
     {#if bannerError}
-      <p id="public-page-banner-error" class="text-error text-xs" data-role="public-page-banner-error">
+      <p
+        id="public-page-banner-error"
+        class="text-error text-xs"
+        data-role="public-page-banner-error"
+      >
         {bannerError}
       </p>
     {/if}
-    <button
-      type="button"
-      class="btn btn-sm btn-ghost"
-      {disabled}
-      data-action="remove-banner"
-      data-role="public-page-banner-remove"
-      onclick={() => onBannerRemove?.()}
-    >
-      <X size={16} />
-      Retirer
-    </button>
+    {#if bannerPreviewUrl}
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        {disabled}
+        data-action="remove-banner"
+        data-role="public-page-banner-remove"
+        onclick={() => onBannerRemove?.()}
+      >
+        <X size={16} />
+        Retirer
+      </button>
+    {/if}
   </fieldset>
 
   <fieldset class="fieldset" {disabled} data-role="public-page-logo">
@@ -87,7 +96,10 @@
         data-role="public-page-logo-preview"
       />
     {:else}
-      <div class="mb-2 flex h-16 w-16 items-center justify-center rounded-md border border-dashed opacity-60" data-role="public-page-logo-preview">
+      <div
+        class="mb-2 flex h-16 w-16 items-center justify-center rounded-md border border-dashed opacity-60"
+        data-role="public-page-logo-preview"
+      >
         <ImageIcon size={20} />
       </div>
     {/if}
@@ -101,20 +113,26 @@
       onchange={(e) => handleFile(e, onLogoSelect)}
     />
     {#if logoError}
-      <p id="public-page-logo-error" class="text-error text-xs" data-role="public-page-logo-error">
+      <p
+        id="public-page-logo-error"
+        class="text-error text-xs"
+        data-role="public-page-logo-error"
+      >
         {logoError}
       </p>
     {/if}
-    <button
-      type="button"
-      class="btn btn-sm btn-ghost"
-      {disabled}
-      data-action="remove-logo"
-      data-role="public-page-logo-remove"
-      onclick={() => onLogoRemove?.()}
-    >
-      <X size={16} />
-      Retirer
-    </button>
+    {#if logoPreviewUrl}
+      <button
+        type="button"
+        class="btn btn-sm btn-ghost"
+        {disabled}
+        data-action="remove-logo"
+        data-role="public-page-logo-remove"
+        onclick={() => onLogoRemove?.()}
+      >
+        <X size={16} />
+        Retirer
+      </button>
+    {/if}
   </fieldset>
 </section>

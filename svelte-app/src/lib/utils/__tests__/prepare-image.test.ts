@@ -14,6 +14,12 @@ describe("prepare-image — géométrie", () => {
     expect(r.height).toBe(384);
   });
 
+  it("logo portrait : borne la plus grande dimension", () => {
+    const r = computeTargetDimensions(400, 2000, 512);
+    expect(r.width).toBe(102);
+    expect(r.height).toBe(512);
+  });
+
   it("ne grossit pas une image déjà plus petite", () => {
     const r = computeTargetDimensions(400, 300, 1600);
     expect(r.width).toBe(400);

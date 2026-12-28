@@ -48,15 +48,10 @@
     <h3 class="text-lg font-semibold">Thème de couleurs</h3>
     <fieldset class="fieldset" {disabled}>
       <legend class="fieldset-legend">Choisissez un thème</legend>
-      <div
-        class="grid grid-cols-3 gap-3 sm:grid-cols-3"
-        role="radiogroup"
-        aria-label="Thème de couleurs"
-        data-role="public-page-theme-group"
-      >
+      <div class="grid grid-cols-3 gap-3" data-role="public-page-theme-group">
         {#each TEAM_PAGE_THEMES as slug (slug)}
           <label
-            class="rounded-box flex cursor-pointer flex-col items-center gap-2 border p-2 transition
+            class="rounded-box has-[:focus-visible]:ring-primary flex cursor-pointer flex-col items-center gap-2 border p-2 transition has-[:focus-visible]:ring-2
               {theme === slug
               ? 'border-primary ring-primary/30 ring-2'
               : 'border-base-200'}"

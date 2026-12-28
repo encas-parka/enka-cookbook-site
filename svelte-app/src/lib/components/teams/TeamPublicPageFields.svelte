@@ -133,7 +133,7 @@
         {disabled}
         aria-label="Région"
         data-role="public-page-region"
-        onchange={() => onTouch?.("public-page-region")}
+        onchange={() => null}
       >
         <option value="">Choisir une région…</option>
         {#each TEAM_PAGE_REGIONS as option (option.slug)}
@@ -152,7 +152,7 @@
             itemToString={departmentLabel}
             onSelect={(item) => {
               department = item.label;
-              onTouch?.("public-page-department");
+              null;
             }}
             placeholder="Ex : Gironde"
             ariaLabel="Département"
@@ -173,7 +173,7 @@
           {disabled}
           aria-label="Ville"
           data-role="public-page-city"
-          oninput={() => onTouch?.("public-page-city")}
+          oninput={() => null}
         />
       </fieldset>
     </div>
@@ -195,7 +195,7 @@
         {disabled}
         aria-label="Votre cantine, en quelques mots"
         data-role="public-page-summary"
-        oninput={() => onTouch?.("public-page-summary")}></textarea>
+        oninput={() => null}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît en tête de votre page, sur votre carte dans l'annuaire des
@@ -217,7 +217,7 @@
         {disabled}
         aria-label="Présentation"
         data-role="public-page-body"
-        oninput={() => onTouch?.("public-page-body")}></textarea>
+        oninput={() => null}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans la section « À propos » de votre page, sous le résumé.</span
@@ -238,7 +238,7 @@
         {disabled}
         aria-label="Annonces"
         data-role="public-page-annonces"
-        oninput={() => onTouch?.("public-page-annonces")}></textarea>
+        oninput={() => null}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Apparaît dans une section « Annonces » de votre page, juste après la
@@ -271,7 +271,7 @@
           {disabled}
           aria-label="Titre de la section À propos"
           data-role="public-page-section-about-title"
-          oninput={() => onTouch?.("public-page-section-about-title")}
+          oninput={() => null}
         />
         <span class="fieldset-label text-xs"
           >{sectionAboutTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
@@ -288,7 +288,7 @@
           {disabled}
           aria-label="Titre de la section Annonces"
           data-role="public-page-section-annonces-title"
-          oninput={() => onTouch?.("public-page-section-annonces-title")}
+          oninput={() => null}
         />
         <span class="fieldset-label text-xs"
           >{sectionAnnoncesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
@@ -305,7 +305,7 @@
           {disabled}
           aria-label="Titre de la section Nos prochaines cantines"
           data-role="public-page-section-cantines-title"
-          oninput={() => onTouch?.("public-page-section-cantines-title")}
+          oninput={() => null}
         />
         <span class="fieldset-label text-xs"
           >{sectionCantinesTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
@@ -322,7 +322,7 @@
           {disabled}
           aria-label="Titre de la section Nous contacter"
           data-role="public-page-section-contact-title"
-          oninput={() => onTouch?.("public-page-section-contact-title")}
+          oninput={() => null}
         />
         <span class="fieldset-label text-xs"
           >{sectionContactTitle.length}/{TEAM_PAGE_SECTION_TITLE_MAX} caractères</span
@@ -342,7 +342,7 @@
         {disabled}
         aria-label="Introduction du formulaire de contact"
         data-role="public-page-contact-form-intro"
-        oninput={() => onTouch?.("public-page-contact-form-intro")}></textarea>
+        oninput={() => null}></textarea>
       <div class="flex flex-wrap justify-between gap-x-4 gap-y-1">
         <span class="fieldset-label text-xs"
           >Message affiché au-dessus du formulaire de contact.</span
@@ -368,7 +368,7 @@
           bind:checked={publicEventsEnabled}
           {disabled}
           data-role="public-page-events-toggle"
-          onchange={() => onTouch?.("public-page-events-toggle")}
+          onchange={() => null}
         />
         <span>Afficher les prochaines cantines</span>
       </label>
@@ -395,7 +395,7 @@
           bind:checked={contactFormEnabled}
           {disabled}
           data-role="public-page-contact-toggle"
-          onchange={() => onTouch?.("public-page-contact-toggle")}
+          onchange={() => null}
         />
         <span>Afficher le formulaire de contact</span>
       </label>
@@ -447,7 +447,7 @@
           bind:checked={replyViaContactEmail}
           {disabled}
           data-role="public-page-reply-via-email-toggle"
-          onchange={() => onTouch?.("public-page-reply-via-email-toggle")}
+          onchange={() => null}
         />
         <span>Recevoir les réponses par email</span>
       </label>

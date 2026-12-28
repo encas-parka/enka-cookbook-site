@@ -41,6 +41,11 @@ export const TEAM_PAGE_BODY_MAX = 2000;
 export const TEAM_PAGE_SECTION_TITLE_MAX = 40;
 export const TEAM_PAGE_CONTACT_FORM_INTRO_MAX = 300;
 
+/** URL relative d'un fichier stocké sur la page publique. */
+export function teamPageFileUrl(pageId: string, fileName: string): string {
+  return `/api/files/team_pages/${pageId}/${fileName}`;
+}
+
 /** Slugs de thème connus (vide/inconnu -> enka) — miroir de KNOWN_THEMES côté serveur. */
 export const TEAM_PAGE_THEMES: ReadonlyArray<string> = [
   "enka",

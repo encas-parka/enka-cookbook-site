@@ -4,29 +4,27 @@
 
 /**
  * TeamPublicPageEdit — configuration de la page publique d'une équipe
- * (page drill-in, owners seuls).
+ * (page drill-in).
  *
  * Seam : vraie page, vrai `teamPageStore` + service sur `FakePocketBase` (hors
  * sync), routeur simulé (guard de sortie capturé), `teamsStore` et
  * `globalState` simulés, toasts et presse-papier doublés.
  *
  * Contrats épinglés :
- *  - garde d'accès : non-owner et équipe inconnue affichent un message et ne
- *    déclenchent aucune lecture ;
+ *  - garde d'accès : membre non owner lit l'écran en lecture seule ; non-membre
+ *    garde le bandeau et ne déclenche aucune lecture ; équipe inconnue alerte ;
  *  - chargement, erreur + relance, page absente (formulaire de création) ;
- *  - création brouillon : payload borné aux champs éditables (dont nom, ville,
- *    département, annonces), préfill du nom depuis l'équipe, slug serveur en
- *    lecture seule, lien public et copie ;
+ *  - création brouillon : payload borné aux champs éditables, préfill du nom
+ *    depuis l'équipe, slug serveur en lecture seule, lien public et copie ;
  *  - update borné (jamais slug, team ni published) ;
  *  - en-tête : « Voir la page publique » quand publiée, « Voir les autres
  *    cantines » toujours visible en nouvel onglet ;
  *  - Enregistrer actif dès que le formulaire est sale, validation locale
- *    ordonnée au clic (nom puis email si formulaire actif), aucun écrit en cas
- *    d'échec, erreur effacée dès la saisie ;
- *  - publication bloquée avec raison affichée si sale, nom public ou email de
- *    contact manquant/invalide (formulaire actif), région facultative, permise
- *    sans email quand le formulaire est désactivé ;
- *  - bascule Publier/Masquer confirmée et badge ;
+ *    ordonnée au clic, aucun écrit en cas d'échec ;
+ *  - publication bloquée avec raison affichée ; bascule confirmée et badge ;
+ *  - deux onglets Contenu/Apparence, validation réactive + bascule d'onglet ;
+ *  - médias : sélection, retrait, relecture serveur, revoke, refus type/taille,
+ *    échec serveur au champ ;
  *  - garde de sortie si dirty (UnsavedChangesGuard).
  */
 
@@ -869,7 +867,7 @@ describe("TeamPublicPageEdit — garde de sortie", () => {
   });
 });
 
-describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation", () => {
+describe("TeamPublicPageEdit — cadre, accès, onglets, validation", () => {
   it("owner sans brouillon : bascule rendue désactivée avec raison, puis actionnable après création", async () => {
     const fake = currentFakePb();
     const target = mountPage();
@@ -1080,7 +1078,7 @@ describe("TeamPublicPageEdit — ticket 04 : cadre, accès, onglets, validation"
   });
 });
 
-describe("TeamPublicPageEdit — ticket 05 : champs textes, thème, titres", () => {
+describe("TeamPublicPageEdit — champs textes, thème, titres", () => {
   it("champs textes pré-remplis avec le défaut et lien public dans Apparence si slug", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord()]);
@@ -1133,7 +1131,7 @@ describe("TeamPublicPageEdit — ticket 05 : champs textes, thème, titres", () 
     ).not.toBeNull();
   });
 
-  it("les vignettes sont sélectionnables au clavier", async () => {
+  it("les neuf vignettes radio sont sélectionnables", async () => {
     const fake = currentFakePb();
     fake.seed("team_pages", [pageRecord()]);
     const target = mountPage();
@@ -1197,9 +1195,11 @@ describe("TeamPublicPageEdit — dirty dérivé (canon)", () => {
   });
 });
 
-describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
+describe("TeamPublicPageEdit — images logo et bannière", () => {
   const revokeSpy = vi.fn();
-  const createObjectURLSpy = vi.fn((blob: Blob) => `blob:preview-${Math.random()}`);
+  const createObjectURLSpy = vi.fn(
+    (blob: Blob) => `blob:preview-${Math.random()}`,
+  );
 
   beforeEach(() => {
     revokeSpy.mockClear();
@@ -1294,7 +1294,9 @@ describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
     removeBtn.click();
     flushSync();
 
-    const preview = target.querySelector('[data-role="public-page-logo-preview"]');
+    const preview = target.querySelector(
+      '[data-role="public-page-logo-preview"]',
+    );
     expect(preview?.tagName).not.toBe("IMG");
     expect(action(actions, "public-page-save").disabled).toBe(false);
   });
@@ -1348,9 +1350,7 @@ describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
         '[data-role="public-page-logo-preview"]',
       ) as HTMLImageElement | null;
       expect(preview?.tagName).toBe("IMG");
-      expect(preview?.getAttribute("src")).toContain(
-        "/api/files/team_pages/",
-      );
+      expect(preview?.getAttribute("src")).toContain("/api/files/team_pages/");
     });
   });
 
@@ -1385,9 +1385,9 @@ describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
       expect(revokeSpy.mock.calls.length).toBeGreaterThan(revokeBefore);
     });
 
+    const revokeAfterReplace = revokeSpy.mock.calls.length;
     cleanupSvelte();
-    // unmount revoke (pending url)
-    expect(revokeSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(revokeSpy.mock.calls.length).toBe(revokeAfterReplace + 1);
   });
 
   it("type refusé et fichier > 2 Mo : erreur au champ, pas d'aperçu, pas sale", async () => {
@@ -1480,9 +1480,7 @@ describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
     )!;
     contenuTab.click();
     flushSync();
-    await vi.waitFor(
-      () => contenuTab.getAttribute("aria-selected") === "true",
-    );
+    await vi.waitFor(() => contenuTab.getAttribute("aria-selected") === "true");
 
     action(actions, "public-page-save").click();
     await vi.waitFor(() => {
@@ -1496,5 +1494,141 @@ describe("TeamPublicPageEdit — ticket 06 : images logo et bannière", () => {
         ?.getAttribute("aria-selected"),
     ).toBe("true");
     expect(action(actions, "public-page-save").disabled).toBe(false);
+  });
+});
+
+describe("TeamPublicPageEdit — personnalisation Apparence et textes", () => {
+  it("les cinq textes par défaut sont pré-remplis", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const target = mountPage();
+    await waitForForm(target);
+
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-about-title").value,
+    ).toBe("À propos");
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-annonces-title")
+        .value,
+    ).toBe("Annonces");
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-cantines-title")
+        .value,
+    ).toBe("Nos prochaines cantines");
+    expect(
+      field<HTMLInputElement>(target, "public-page-section-contact-title")
+        .value,
+    ).toBe("Nous contacter");
+    const intro = target.querySelector<HTMLTextAreaElement>(
+      '[data-role="public-page-contact-form-intro"]',
+    );
+    expect(intro?.value).toBe(
+      "Vous souhaitez proposer à cette équipe de cuisiner pour un événement ? Écrivez-lui via ce formulaire.",
+    );
+  });
+
+  it("Enregistrer depuis Apparence porte thème, taille, soulignement, majuscules", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: Record<string, unknown>) => {
+          updates.push({ id, data });
+          return api.update(id, data);
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const apparenceTab = target.querySelector<HTMLButtonElement>(
+      '[data-tab="apparence"]',
+    )!;
+    apparenceTab.click();
+    flushSync();
+    await vi.waitFor(
+      () => apparenceTab.getAttribute("aria-selected") === "true",
+    );
+
+    // thème
+    const oceanRadio = target.querySelector<HTMLInputElement>(
+      '[data-role="public-page-theme-radio-ocean"]',
+    )!;
+    oceanRadio.click();
+    flushSync();
+
+    // taille
+    const sizeSelect = field<HTMLSelectElement>(
+      target,
+      "public-page-heading-size",
+    );
+    sizeSelect.value = "large";
+    sizeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+
+    // soulignement off
+    const underlineToggle = field<HTMLInputElement>(
+      target,
+      "public-page-heading-underline",
+    );
+    underlineToggle.click();
+    flushSync();
+
+    // majuscules on
+    const capToggle = field<HTMLInputElement>(
+      target,
+      "public-page-heading-capitalize",
+    );
+    capToggle.click();
+    flushSync();
+
+    expect(action(actions, "public-page-save").disabled).toBe(false);
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]!.data.theme).toBe("ocean");
+    expect(updates[0]!.data.headingSize).toBe("large");
+    expect(updates[0]!.data.headingUnderline).toBe(false);
+    expect(updates[0]!.data.headingCapitalize).toBe(true);
+  });
+
+  it("un champ texte vidé part en chaîne vide", async () => {
+    const fake = currentFakePb();
+    fake.seed("team_pages", [pageRecord()]);
+    const updates: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const original = fake.collection.bind(fake);
+    vi.spyOn(fake, "collection").mockImplementation((name: string) => {
+      const api = original(name);
+      if (name !== "team_pages") return api;
+      return {
+        ...api,
+        update: (id: string, data: Record<string, unknown>) => {
+          updates.push({ id, data });
+          return api.update(id, data);
+        },
+      };
+    });
+
+    const target = mountPage();
+    await waitForForm(target);
+    const actions = mountNavActionsProbe();
+
+    const input = field<HTMLInputElement>(
+      target,
+      "public-page-section-about-title",
+    );
+    // @ts-expect-error value set
+    input.value = "   ";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    action(actions, "public-page-save").click();
+    await vi.waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]!.data.sectionAboutTitle).toBe("");
   });
 });

@@ -23,7 +23,7 @@ const THEMES = [
   "cave",
 ];
 
-const DARK_THEMES = new Set(["nuit", "cave"]);
+// (pas de table speciale : la couleur de texte sur primaire vient de la feuille)
 
 const REQUIRED_VARS = [
   "--tp-bg",
@@ -32,6 +32,7 @@ const REQUIRED_VARS = [
   "--tp-blush",
   "--tp-primary",
   "--tp-primary-dark",
+  "--tp-on-primary",
   "--tp-accent",
   "--tp-text",
   "--tp-muted",
@@ -133,20 +134,17 @@ describe("palettes des themes", () => {
       if (t === "enka") continue;
       themeProps[t] = blocks[`.theme-${t}`] || {};
     }
-    const buttonFg = (t: string) =>
-      DARK_THEMES.has(t) ? "#000000" : "#ffffff";
-
     for (const t of THEMES) {
       const p = themeProps[t];
       const bg = parseColor(p["--tp-bg"]!);
       const primary = parseColor(p["--tp-primary"]!);
       const primaryDark = parseColor(p["--tp-primary-dark"]!);
+      const onPrimary = parseColor(p["--tp-on-primary"]!);
       const muted = parseColor(p["--tp-muted"]!);
       const text = parseColor(p["--tp-text"]!);
       const footerBg = parseColor(p["--tp-footer-bg"]!);
       const footerText = parseColor(p["--tp-footer-text"]!);
       const footerLink = parseColor(p["--tp-footer-link"]!);
-      const fg = parseColor(buttonFg(t))!;
 
       const pairs: [
         string,
@@ -157,8 +155,8 @@ describe("palettes des themes", () => {
         ["primary/bg", primary!, bg!],
         ["primaryDark/bg", primaryDark!, bg!],
         ["muted/bg", muted!, bg!],
-        ["fg/primary", fg, primary!],
-        ["fg/primaryDark", fg, primaryDark!],
+        ["onPrimary/primary", onPrimary!, primary!],
+        ["onPrimary/primaryDark", onPrimary!, primaryDark!],
         ["footerText/footerBg", footerText!, footerBg!],
         ["footerLink/footerBg", footerLink!, footerBg!],
       ];

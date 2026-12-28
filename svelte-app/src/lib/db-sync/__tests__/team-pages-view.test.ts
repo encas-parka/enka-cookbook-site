@@ -17,6 +17,15 @@ interface PageInput {
   body?: string;
   slug?: string;
   contactFormEnabled?: boolean;
+  theme?: string;
+  headingSize?: string;
+  headingUnderline?: boolean;
+  headingCapitalize?: boolean;
+  sectionAboutTitle?: string;
+  sectionAnnoncesTitle?: string;
+  sectionCantinesTitle?: string;
+  sectionContactTitle?: string;
+  contactFormIntro?: string;
 }
 
 interface DirectoryPageInput {
@@ -71,6 +80,12 @@ interface ViewModel {
     eventLocation: string;
   };
   assetBase?: string;
+  bodyClass?: string;
+  sectionAboutTitle?: string;
+  sectionAnnoncesTitle?: string;
+  sectionCantinesTitle?: string;
+  sectionContactTitle?: string;
+  contactFormIntro?: string;
   filtered?: boolean;
   selectedRegion?: string;
   showAllLink?: boolean;
@@ -82,6 +97,15 @@ const view = viewModule as unknown as {
   REGIONS: Array<{ slug: string; label: string }>;
   isKnownRegion: (slug: unknown) => boolean;
   truncateText: (value: string, max: number) => string;
+  resolveTheme: (slug: unknown) => string;
+  resolveHeadingSize: (size: unknown) => string;
+  KNOWN_THEMES: string[];
+  KNOWN_HEADING_SIZES: string[];
+  DEFAULT_SECTION_ABOUT_TITLE: string;
+  DEFAULT_SECTION_ANNONCES_TITLE: string;
+  DEFAULT_SECTION_CANTINES_TITLE: string;
+  DEFAULT_SECTION_CONTACT_TITLE: string;
+  DEFAULT_CONTACT_FORM_INTRO: string;
   buildTeamPageModel: (options: Record<string, unknown>) => ViewModel;
   buildDirectoryModel: (options: Record<string, unknown>) => ViewModel;
   buildNotFoundModel: (options: Record<string, unknown>) => ViewModel;
@@ -649,5 +673,81 @@ describe("truncateText et regions", () => {
     expect(view.REGIONS).toHaveLength(18);
     expect(view.isKnownRegion("bretagne")).toBe(true);
     expect(view.isKnownRegion("inconnue")).toBe(false);
+  });
+});
+
+describe("personnalisation : textes, theme, titres", () => {
+  it("resout les cinq textes : saisi (trim), vide et espaces -> defaut", () => {
+    const withValues = pageModel({
+      page: {
+        name: "Cantine",
+        slug: "cantine",
+        sectionAboutTitle: "  Mon apropos  ",
+        sectionAnnoncesTitle: "Actus",
+        sectionCantinesTitle: "",
+        sectionContactTitle: "   ",
+        contactFormIntro: "  Intro saisie  ",
+      },
+    });
+    expect(withValues.sectionAboutTitle).toBe("Mon apropos");
+    expect(withValues.sectionAnnoncesTitle).toBe("Actus");
+    expect(withValues.sectionCantinesTitle).toBe("Nos prochaines cantines");
+    expect(withValues.sectionContactTitle).toBe("Nous contacter");
+    expect(withValues.contactFormIntro).toBe("Intro saisie");
+    expect(withValues.page?.sectionAboutTitle).toBe("Mon apropos");
+    expect(withValues.page?.contactFormIntro).toBe("Intro saisie");
+  });
+
+  it("repli du theme et de la taille pour valeur inconnue ou vide", () => {
+    const m = pageModel({
+      page: {
+        name: "Cantine",
+        slug: "cantine",
+        theme: "inconnu",
+        headingSize: "xxl",
+      },
+    });
+    expect(m.page?.theme).toBe("enka");
+    expect(m.page?.headingSize).toBe("normal");
+    expect(view.resolveTheme("ocean")).toBe("ocean");
+    expect(view.resolveTheme("")).toBe("enka");
+    expect(view.resolveTheme("zzz")).toBe("enka");
+    expect(view.resolveHeadingSize("large")).toBe("large");
+    expect(view.resolveHeadingSize("")).toBe("normal");
+    expect(view.resolveHeadingSize("nope")).toBe("normal");
+  });
+
+  it("compose bodyClass : nominal, headingUnderline absent -> heading-underline, headingCapitalize -> heading-uppercase", () => {
+    const base = pageModel({
+      page: { name: "Cantine", slug: "cantine" },
+    });
+    expect(base.bodyClass).toBe(
+      "theme-enka heading-size-normal heading-underline",
+    );
+
+    const custom = pageModel({
+      page: {
+        name: "Cantine",
+        slug: "cantine",
+        theme: "ocean",
+        headingSize: "compact",
+        headingUnderline: false,
+        headingCapitalize: true,
+      },
+    });
+    expect(custom.bodyClass).toBe(
+      "theme-ocean heading-size-compact heading-uppercase",
+    );
+    expect(custom.bodyClass).not.toContain("heading-underline");
+  });
+
+  it("les defauts de textes sont exportes et coherents", () => {
+    expect(view.DEFAULT_SECTION_ABOUT_TITLE).toBe("À propos");
+    expect(view.DEFAULT_SECTION_ANNONCES_TITLE).toBe("Annonces");
+    expect(view.DEFAULT_SECTION_CANTINES_TITLE).toBe("Nos prochaines cantines");
+    expect(view.DEFAULT_SECTION_CONTACT_TITLE).toBe("Nous contacter");
+    expect(view.DEFAULT_CONTACT_FORM_INTRO).toContain("formulaire");
+    expect(view.KNOWN_THEMES).toHaveLength(9);
+    expect(view.KNOWN_HEADING_SIZES).toEqual(["compact", "normal", "large"]);
   });
 });

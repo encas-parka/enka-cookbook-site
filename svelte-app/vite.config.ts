@@ -109,9 +109,15 @@ export default defineConfig(({ mode }) => ({
 
   // Pages publiques d'equipes rendues par PocketBase (dev) : le HTML et le
   // sitemap passent par le proxy, les assets (CSS, polices, OG) restent
-  // servis par Vite depuis public/.
+  // servis par Vite depuis public/. `/api` suit le routage prod (une origine
+  // unique) : les URL de fichiers `/api/files/...` sont relatives dans le HTML
+  // public comme dans la SPA, et doivent joindre PocketBase.
   server: {
     proxy: {
+      "/api": {
+        target: "http://localhost:8090",
+        changeOrigin: false,
+      },
       "/cantines": {
         target: "http://localhost:8090",
         changeOrigin: false,
